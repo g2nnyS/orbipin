@@ -1,0 +1,38 @@
+# OS / editor
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# Go
+/server/bin/
+*.test
+*.out
+coverage.*
+
+# Runtime data & secrets
+/data/
+*.p8
+*.p12
+*.mobileprovision
+*.entitlements.local
+.env
+.env.*
+
+# Web
+/web/node_modules/
+/web/dist/
+/web/.DS_Store
+server/internal/webui/dist/*
+
+# Apple / Xcode
+/apple/build/
+/apple/DerivedData/
+/apple/*.xcodeproj/xcuserdata/
+/apple/*.xcworkspace/xcuserdata/
+*.xcuserstate
+*.xcresult
+
+# Tool output
+.screenshots/
+.tmp/
