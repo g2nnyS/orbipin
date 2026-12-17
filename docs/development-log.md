@@ -24,7 +24,7 @@
 - WebSocket 事件流、配对码、设备 Token、动作回传、Webhook、Token/凭据管理。
 - Skill 托管：`skills/SKILL.md` 通过 `go:embed` 打包，`GET /skill.md` 与 `GET /api/v1/skill` 动态注入 Server URL。
 - 修复：日志中间件包装 ResponseWriter 需实现 `http.Hijacker`（WebSocket 升级）；设备在线态仅由 WebSocket 连接决定。
-- Live Activity 数据裁剪：仅保留 `root` 与 4 个 Live 变体参与 4 KB 校验与 APNs 投递，避免 widget 变体挤占额度。
+- Live Activity 数据裁剪：仅保留 `root`、`data`、`lockScreen` 与 7 个灵动岛变体参与 4 KB 校验与 APNs 投递，避免 widget / 锁屏 accessory / 菜单栏变体挤占额度。
 
 ### 3. 测试
 - Go 测试覆盖：token/鉴权、程序生命周期、动作幂等、调度重启与错过槽位、租约恢复、Surface 过期/幂等、View/4 KB 校验、权限/fetch/secret、Webhook、WebSocket、APNs JWT/负载。
@@ -51,3 +51,11 @@
 - Web：新增 `lib/view.ts`（类型、绑定/条件解析、变体回退、能力约束、内联摘要），重写 `SurfacePreview` 覆盖全部原语与降级；Surfaces 页新增 12 种预览模式（含圆形/矩形/单行锁屏、灵动岛 compact 左右合并与 expanded 四区域、超大号），Playwright 逐模式截图走查。
 - Apple：共享 `OrbiPinCore` 重写 `ViewDocument`（JSONValue 层解析绑定/条件、`ViewNode` 公共属性 + NodeKind、16 变体回退、能力矩阵 `OrbiViewCapabilities`、图片 URL 收集），新增 `ImageCache`（Timeline 预取、降采样 PNG 缓存）；`OrbiPinUI` 重写 `NodeView` 覆盖全部原生原语与降级、锁屏内联摘要；Widgets 扩展支持系统四尺寸 + accessory 三形态；Live Activity 按灵动岛四区域独立渲染；示例程序与样例 Surface 全量迁移 v2。
 - 测试：Go 新增 View 绑定/条件/frame/新原语/4KB 用例；Apple 新增解析/绑定/回退/能力矩阵/全节点往返测试（macOS 逻辑测试 14 项通过），iOS App + Widgets 扩展构建通过；Web typecheck/build 通过。
+
+### 8. Apple 工程配置补全与模拟器验收
+- 工程配置：`project.yml` 启用 `NSSupportsLiveActivities`；`aps-environment` 改为 `$(APS_ENVIRONMENT)` 并由 Debug/Release 分别注入 `development`/`production`；为 iOS App 与 macOS App 生成 AppIcon 与品牌 `AccentColor`（浅色 `#377659` / 深色 `#59B185`），Widgets 共享同一 AccentColor；新增 macOS Widget Extension Target `OrbiPinMacWidgets` 并嵌入 `OrbiPinMac.app`，复用共享 Widget 实现（条件编译移除仅 iOS 可用的 accessory families 与 `LiveActivityIntent`），补齐 macOS 沙盒 / App Group / 网络权限。
+- 修复 Live Activity 4 KB 超限：`OrbiPinActivityAttributes.ContentState` 此前直接编码包含 16 个变体的完整 `ViewDocument`，样例 Surface 实测 7315 字节，超过 Apple 4 KB 上限导致系统未创建活动；新增 `ViewDocument.liveActivityView` 只保留 `root`、`lockScreen` 与 7 个灵动岛变体，编码降至 3040 字节，并补充单元测试锁定上限（macOS 逻辑测试 15 项通过）。
+- 修复品牌色在 Live Activity 中回落为系统蓝色：`OrbiPalette.brand` 改为显式动态色 `brandColor`，不再依赖扩展进程的 accent color 解析，App / Widget / Live Activity 统一为品牌绿。
+- Computer Use 模拟器端到端验证（iPhone 17 Pro, iOS 26.3）：配对、实时 Surface 渲染、锁屏 Live Activity（进度条/徽章/按钮均为品牌色）、点击“我到了”按钮触发 `LiveActivityIntent` 并使 Server 收到 `POST /api/v1/actions`（`action.received: mark-arrived`）、灵动岛 compact leading/trailing 正常显示。
+- 通过共享 `OrbiPinUI` 离屏渲染快照核对系统四尺寸、锁屏圆形/矩形/单行、菜单栏与内联摘要布局；系统小组件上屏需首页长按添加，Computer Use 不支持长按手势，留待手动/真机确认。
+- 真机签名、App Group 注册、APNs `.p8` 投递与 App Store Archive 仍需在 Apple Developer 账号侧完成，步骤见 `apple/README.md`。

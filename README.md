@@ -84,7 +84,7 @@ Apple 客户端结构、签名/APNs 配置、构建命令与真机待验证项�
 
 ## 文档
 
-- [protocol/README.md](protocol/README.md) — 协议 v1 完整契约
+- [protocol/README.md](protocol/README.md) — 协议与 View v2 完整契约
 - [docs/apple-capabilities.md](docs/apple-capabilities.md) — Apple 能力核对与真机清单
 - [examples/README.md](examples/README.md) — 示例程序与配置
 - [docs/third-party.md](docs/third-party.md) — 第三方依赖记录

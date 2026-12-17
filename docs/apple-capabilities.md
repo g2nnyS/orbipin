@@ -140,9 +140,20 @@
 
 ## 平台与系统版本（待真机核对）
 
-- OrbiPin.md 提到 macOS 27.3 起 Mac App 可创建独立 Live Activities；本次实现未启用独立 Mac Live Activity，macOS 端提供菜单栏（`MenuBarExtra`）与桌面入口。
+- OrbiPin.md 提到 macOS 27.3 起 Mac App 可创建独立 Live Activities；本次实现未启用独立 Mac Live Activity，macOS 端提供菜单栏（`MenuBarExtra`）与桌面小组件（`OrbiPinMacWidgets`）。
 - Live Activity 动画 ≤2 秒、Always-On 行为、`isDynamicIslandLimitedInWidth`（HIG 提及但当前 iPhoneOS 26.2 SDK swiftinterface 中未找到该环境值）等待真机/新 SDK 核对。
 - 签名、App Groups、推送能力已在工程中配置；实际投递、锁屏 vibrant 渲染与交互行为以真机验收为准。
+- **SDK 核对**：`WidgetKit` 的 `accessoryCircular` / `accessoryRectangular` / `accessoryInline` 标注为 `@available(macOS, unavailable)`，`systemExtraLarge` 标注为 `@available(iOS 15.0, macOS 14.0, visionOS 26.0)`；`AppIntents.LiveActivityIntent` 标注为 `@available(macOS, unavailable)`。因此 macOS Widget 扩展仅暴露四个系统尺寸，`LiveActivityIntent` 以 `#if os(iOS)` 隔离。`ActivityKit` 框架虽存在于 macOS SDK，但 `ActivityAttributes` / `Activity` 等类型均标注 `@available(macOS, unavailable)`。
+
+## 模拟器验证记录（2026-12-17）
+
+已在 iPhone 17 Pro（iOS 26.3）模拟器上连接本机 Server 实测：
+
+- 配对后 WebSocket 实时刷新，View v2 原语（symbol / 绑定 text / badge / 系统 timer / date / progress / sparkline）正确渲染。
+- 锁屏 Live Activity 卡片使用 `lockScreen` 变体渲染，进度条、徽章、按钮均为品牌色；点击按钮触发 `LiveActivityIntent`，Server 收到 `POST /api/v1/actions` 并记录 `action.received`。
+- 灵动岛 compact leading 显示 SF Symbol、compact trailing 显示系统倒计时；首次锁屏出现系统 Live Activity 授权提示，允许后正常展示。
+- 发现并修复：客户端 `ContentState` 曾编码完整 16 变体 `ViewDocument`（7315 字节 > 4 KB），现通过 `liveActivityView` 裁剪为 `root` + `lockScreen` + 7 个灵动岛变体（样例 3040 字节）。
+- 待真机确认：系统小组件上屏后的四尺寸 / 锁屏三形态 vibrant 渲染、Widget 内 `AppIntent` 交互、APNs 推送驱动 Timelines 与 Live Activity 更新、Mac 桌面小组件。
 
 ## 真机验收清单
 
