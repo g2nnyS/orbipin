@@ -1,0 +1,245 @@
+package apns
+
+import (
+	"bytes"
+	"context"
+	"crypto/ecdsa"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Config configures token-based APNs authentication.
+type Config struct {
+	KeyPath     string
+	KeyID       string
+	TeamID      string
+	Topic       string
+	Environment string // "sandbox" or "production"
+}
+
+type Client struct {
+	cfg      Config
+	http     *http.Client
+	key      *ecdsa.PrivateKey
+	mu       sync.Mutex
+	jwt      string
+	jwtTime  time.Time
+	disabled bool
+}
+
+func New(cfg Config) (*Client, error) {
+	if cfg.Environment == "" {
+		cfg.Environment = "sandbox"
+	}
+	c := &Client{
+		cfg: cfg,
+		http: &http.Client{
+			Timeout: 15 * time.Second,
+			Transport: &http.Transport{
+				ForceAttemptHTTP2: true,
+				TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12},
+			},
+		},
+	}
+	if cfg.KeyPath == "" || cfg.KeyID == "" || cfg.TeamID == "" || cfg.Topic == "" {
+		c.disabled = true
+		return c, nil
+	}
+	data, err := os.ReadFile(cfg.KeyPath)
+	if err != nil {
+		return nil, fmt.Errorf("read APNs key: %w", err)
+	}
+	block, _ := pem.Decode(data)
+	if block == nil {
+		return nil, errors.New("APNs key is not valid PEM")
+	}
+	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("parse APNs key: %w", err)
+	}
+	key, ok := parsed.(*ecdsa.PrivateKey)
+	if !ok {
+		return nil, errors.New("APNs key must be a P-256 EC private key")
+	}
+	c.key = key
+	return c, nil
+}
+
+func (c *Client) Configured() bool { return c != nil && !c.disabled }
+func (c *Client) Topic() string    { return c.cfg.Topic }
+func (c *Client) Environment() string { return c.cfg.Environment }
+
+func (c *Client) host() string {
+	if strings.EqualFold(c.cfg.Environment, "production") {
+		return "https://api.push.apple.com"
+	}
+	return "https://api.sandbox.push.apple.com"
+}
+
+func (c *Client) bearerToken(force bool) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	// APNs requires refreshing no more than once every 20 min and no less than once every 60 min.
+	if !force && c.jwt != "" && time.Since(c.jwtTime) < 45*time.Minute {
+		return c.jwt, nil
+	}
+	token, err := signJWT(c.cfg.TeamID, c.cfg.KeyID, c.key, time.Now())
+	if err != nil {
+		return "", err
+	}
+	c.jwt = token
+	c.jwtTime = time.Now()
+	return token, nil
+}
+
+func signJWT(teamID, keyID string, key *ecdsa.PrivateKey, now time.Time) (string, error) {
+	header := map[string]string{"alg": "ES256", "kid": keyID}
+	claims := map[string]any{"iss": teamID, "iat": now.Unix()}
+	hb, _ := json.Marshal(header)
+	cb, _ := json.Marshal(claims)
+	signingInput := base64.RawURLEncoding.EncodeToString(hb) + "." + base64.RawURLEncoding.EncodeToString(cb)
+	sum := sha256.Sum256([]byte(signingInput))
+	r, s, err := ecdsa.Sign(rand.Reader, key, sum[:])
+	if err != nil {
+		return "", err
+	}
+	sig := make([]byte, 64)
+	rb := r.Bytes()
+	sb := s.Bytes()
+	copy(sig[32-len(rb):32], rb)
+	copy(sig[64-len(sb):64], sb)
+	return signingInput + "." + base64.RawURLEncoding.EncodeToString(sig), nil
+}
+
+// SendOptions controls APNs headers.
+type SendOptions struct {
+	PushType string
+	Topic    string
+	Priority string
+}
+
+// Send posts one notification to APNs. It returns the APNs response status.
+func (c *Client) Send(ctx context.Context, deviceToken string, payload []byte, opts SendOptions) error {
+	if !c.Configured() {
+		return errors.New("APNs is not configured")
+	}
+	if len(payload) > 4096 {
+		return fmt.Errorf("APNs payload is %d bytes, exceeds 4096 byte limit", len(payload))
+	}
+	token, err := c.bearerToken(false)
+	if err != nil {
+		return err
+	}
+	status, reason, err := c.post(ctx, deviceToken, payload, opts, token)
+	if err != nil {
+		return err
+	}
+	if status == http.StatusForbidden && reason == "ExpiredProviderToken" {
+		token, err = c.bearerToken(true)
+		if err != nil {
+			return err
+		}
+		status, reason, err = c.post(ctx, deviceToken, payload, opts, token)
+		if err != nil {
+			return err
+		}
+	}
+	if status != http.StatusOK {
+		if reason == "" {
+			reason = http.StatusText(status)
+		}
+		return fmt.Errorf("APNs rejected request: %d %s", status, reason)
+	}
+	return nil
+}
+
+func (c *Client) post(ctx context.Context, deviceToken string, payload []byte, opts SendOptions, bearer string) (int, string, error) {
+	url := c.host() + "/3/device/" + deviceToken
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
+	if err != nil {
+		return 0, "", err
+	}
+	req.Header.Set("authorization", "bearer "+bearer)
+	req.Header.Set("apns-topic", opts.Topic)
+	req.Header.Set("apns-push-type", opts.PushType)
+	if opts.Priority != "" {
+		req.Header.Set("apns-priority", opts.Priority)
+	}
+	req.Header.Set("content-type", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return 0, "", err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	var parsed struct {
+		Reason string `json:"reason"`
+	}
+	_ = json.Unmarshal(body, &parsed)
+	if resp.StatusCode != http.StatusOK && parsed.Reason == "" {
+		parsed.Reason = strings.TrimSpace(string(body))
+	}
+	return resp.StatusCode, parsed.Reason, nil
+}
+
+// WidgetPayload returns the WidgetKit push payload.
+func WidgetPayload() []byte {
+	return []byte(`{"aps":{"content-changed":true}}`)
+}
+
+// WidgetTopic returns the APNs topic for WidgetKit pushes.
+func (c *Client) WidgetTopic() string { return c.cfg.Topic + ".push-type.widgets" }
+
+// LiveActivityTopic returns the APNs topic for Live Activity pushes.
+func (c *Client) LiveActivityTopic() string { return c.cfg.Topic + ".push-type.liveactivity" }
+
+// LiveActivityContentState mirrors the Swift ContentState.
+type LiveActivityContentState struct {
+	SurfaceID string          `json:"surfaceId"`
+	Version   int             `json:"version"`
+	Title     string          `json:"title"`
+	View      json.RawMessage `json:"view"`
+	UpdatedAt string          `json:"updatedAt"`
+}
+
+type LiveActivityAttributes struct {
+	SurfaceID string `json:"surfaceId"`
+}
+
+type liveAlert struct {
+	Title string `json:"title"`
+}
+
+// LiveActivityPayload builds a start/update/end APNs payload for ActivityKit.
+func LiveActivityPayload(event string, attrs LiveActivityAttributes, state LiveActivityContentState, includeStartFields bool, alertTitle string) ([]byte, error) {
+	aps := map[string]any{
+		"timestamp":     time.Now().Unix(),
+		"event":         event,
+		"content-state": state,
+	}
+	if event == "end" {
+		// Keep the final state visible briefly; the app removes it explicitly when it can.
+	}
+	if includeStartFields {
+		aps["attributes-type"] = "OrbiPinActivityAttributes"
+		aps["attributes"] = attrs
+		aps["input-push-token"] = 1
+	}
+	if event == "start" && alertTitle != "" {
+		aps["alert"] = liveAlert{Title: alertTitle}
+	}
+	return json.Marshal(map[string]any{"aps": aps})
+}

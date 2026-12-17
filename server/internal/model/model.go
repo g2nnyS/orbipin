@@ -1,0 +1,273 @@
+package model
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// Time formatting helpers ---------------------------------------------------
+
+func NowMs() int64 { return time.Now().UnixMilli() }
+
+func FormatMs(ms int64) string {
+	return time.UnixMilli(ms).UTC().Format(time.RFC3339Nano)
+}
+
+func FormatMsPtr(ms *int64) *string {
+	if ms == nil {
+		return nil
+	}
+	s := FormatMs(*ms)
+	return &s
+}
+
+func ParseTime(s string) (int64, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0, fmt.Errorf("empty time")
+	}
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		t, err = time.Parse(time.RFC3339, s)
+		if err != nil {
+			return 0, err
+		}
+	}
+	return t.UnixMilli(), nil
+}
+
+// Permissions ---------------------------------------------------------------
+
+type Permissions struct {
+	HTTP     []string `json:"http"`
+	State    bool     `json:"state"`
+	Surfaces bool     `json:"surfaces"`
+	Secrets  []string `json:"secrets"`
+}
+
+func DefaultPermissions() Permissions {
+	return Permissions{HTTP: []string{}, State: true, Surfaces: true, Secrets: []string{}}
+}
+
+func (p *Permissions) UnmarshalJSON(b []byte) error {
+	type alias struct {
+		HTTP     []string `json:"http"`
+		State    *bool    `json:"state"`
+		Surfaces *bool    `json:"surfaces"`
+		Secrets  []string `json:"secrets"`
+	}
+	var a alias
+	if err := json.Unmarshal(b, &a); err != nil {
+		return err
+	}
+	p.HTTP = normalizeHosts(a.HTTP)
+	p.Secrets = normalizeTrimmed(a.Secrets, false)
+	p.State = true
+	p.Surfaces = true
+	if a.State != nil {
+		p.State = *a.State
+	}
+	if a.Surfaces != nil {
+		p.Surfaces = *a.Surfaces
+	}
+	return nil
+}
+
+func normalizeHosts(in []string) []string {
+	return normalizeTrimmed(in, true)
+}
+
+// normalizeTrimmed dedupes list values. Hosts are lowercased; secrets keep case.
+func normalizeTrimmed(in []string, lower bool) []string {
+	out := make([]string, 0, len(in))
+	seen := map[string]bool{}
+	for _, v := range in {
+		v = strings.TrimSpace(v)
+		if lower {
+			v = strings.ToLower(v)
+		}
+		if v == "" || seen[v] {
+			continue
+		}
+		seen[v] = true
+		out = append(out, v)
+	}
+	return out
+}
+
+func (p Permissions) Normalize() Permissions {
+	p.HTTP = normalizeHosts(p.HTTP)
+	p.Secrets = normalizeTrimmed(p.Secrets, false)
+	return p
+}
+
+// Programs ------------------------------------------------------------------
+
+type Trigger struct {
+	ID             string         `json:"id"`
+	Kind           string         `json:"kind"`
+	Config         map[string]any `json:"config"`
+	Enabled        bool           `json:"enabled"`
+	NextRunAt      *string        `json:"nextRunAt"`
+	WebhookURL     string         `json:"webhookUrl,omitempty"`
+	WebhookKey     string         `json:"-"`
+	ProgramID      string         `json:"-"`
+	NextRunAtMs    *int64         `json:"-"`
+	ProgramEnabled bool           `json:"-"`
+}
+
+type ProgramSummary struct {
+	ID            string      `json:"id"`
+	Name          string      `json:"name"`
+	Enabled       bool        `json:"enabled"`
+	LatestVersion int         `json:"latestVersion"`
+	Permissions   Permissions `json:"permissions"`
+	Triggers      []Trigger   `json:"triggers"`
+	CreatedAt     string      `json:"createdAt"`
+	UpdatedAt     string      `json:"updatedAt"`
+}
+
+type ProgramVersion struct {
+	Version     int         `json:"version"`
+	Source      string      `json:"source"`
+	Permissions Permissions `json:"permissions"`
+	CreatedAt   string      `json:"createdAt"`
+}
+
+type ProgramDetail struct {
+	ProgramSummary
+	Source   string           `json:"source"`
+	Versions []ProgramVersion `json:"versions"`
+}
+
+type ProgramInput struct {
+	Name        *string         `json:"name"`
+	Source      *string         `json:"source"`
+	Permissions *Permissions    `json:"permissions"`
+	Triggers    *[]TriggerInput `json:"triggers"`
+	Enabled     *bool           `json:"enabled"`
+}
+
+type TriggerInput struct {
+	Kind   string         `json:"kind"`
+	Config map[string]any `json:"config"`
+}
+
+// Surfaces ------------------------------------------------------------------
+
+type Surface struct {
+	ID            string          `json:"id"`
+	ProgramID     *string         `json:"programId"`
+	Key           *string         `json:"key"`
+	Title         string          `json:"title"`
+	Presentations []string        `json:"presentations"`
+	View          json.RawMessage `json:"view"`
+	Status        string          `json:"status"`
+	Version       int             `json:"version"`
+	ExpiresAt     string          `json:"expiresAt"`
+	CreatedAt     string          `json:"createdAt"`
+	UpdatedAt     string          `json:"updatedAt"`
+	EndedAt       string          `json:"endedAt"`
+}
+
+type SurfaceInput struct {
+	Key           *string         `json:"key"`
+	Title         *string         `json:"title"`
+	Presentations []string        `json:"presentations"`
+	View          json.RawMessage `json:"view"`
+	ExpiresAt     *string         `json:"expiresAt"`
+}
+
+// Events --------------------------------------------------------------------
+
+type Event struct {
+	ID        string          `json:"id"`
+	Type      string          `json:"type"`
+	Level     string          `json:"level"`
+	ProgramID *string         `json:"programId"`
+	SurfaceID *string         `json:"surfaceId"`
+	DeviceID  *string         `json:"deviceId"`
+	Message   string          `json:"message"`
+	Data      json.RawMessage `json:"data"`
+	CreatedAt string          `json:"createdAt"`
+}
+
+type EventFilter struct {
+	Limit     int
+	BeforeID  string
+	Type      string
+	ProgramID string
+	SurfaceID string
+}
+
+// Devices -------------------------------------------------------------------
+
+type DeviceCapabilities struct {
+	Widgets         bool `json:"widgets"`
+	LiveActivities  bool `json:"liveActivities"`
+	DynamicIsland   bool `json:"dynamicIsland"`
+	LockScreen      bool `json:"lockScreen"`
+	MenuBar         bool `json:"menuBar"`
+}
+
+type DevicePush struct {
+	App               bool    `json:"app"`
+	Widget            bool    `json:"widget"`
+	LiveActivityStart bool    `json:"liveActivityStart"`
+	UpdatedAt         *string `json:"updatedAt"`
+}
+
+type Device struct {
+	ID           string             `json:"id"`
+	Name         string             `json:"name"`
+	Platform     string             `json:"platform"`
+	Model        string             `json:"model"`
+	OSVersion    string             `json:"osVersion"`
+	Capabilities DeviceCapabilities `json:"capabilities"`
+	Online       bool               `json:"online"`
+	LastSeenAt   *string            `json:"lastSeenAt"`
+	CreatedAt    string             `json:"createdAt"`
+	RevokedAt    *string            `json:"revokedAt"`
+	Push         DevicePush         `json:"push"`
+}
+
+type TokenMeta struct {
+	ID        string  `json:"id"`
+	Name      string  `json:"name"`
+	Kind      string  `json:"kind"`
+	DeviceID  *string `json:"deviceId,omitempty"`
+	CreatedAt string  `json:"createdAt"`
+	RevokedAt *string `json:"revokedAt"`
+}
+
+type SecretMeta struct {
+	Name      string `json:"name"`
+	UpdatedAt string `json:"updatedAt"`
+}
+
+type LiveActivityRecord struct {
+	ID         string
+	DeviceID   string
+	SurfaceID  string
+	ActivityID string
+	PushToken  string
+	Ended      bool
+}
+
+type Job struct {
+	ID             string
+	ProgramID      string
+	TriggerID      *string
+	Kind           string
+	Payload        json.RawMessage
+	IdempotencyKey string
+	RunAtMs        int64
+	ExpiresAtMs    *int64
+	Status         string
+	Attempts       int
+	MaxAttempts    int
+	LeaseUntilMs   *int64
+	LastError      string
+}
