@@ -3,6 +3,7 @@ import { Boxes, LayoutDashboard, ListTree, LogOut, Moon, Settings, Smartphone, S
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { t } from "@/lib/i18n";
 import { useConnected } from "@/lib/realtime";
 
 const nav = [
@@ -13,16 +14,15 @@ const nav = [
   { to: "/settings", label: "Settings", icon: Settings },
 ];
 
-function NavItems({ onNavigate }: { onNavigate?: () => void }) {
+function NavItems() {
   return (
-    <nav className="flex flex-col gap-0.5" aria-label="Primary">
+    <nav className="flex flex-col gap-0.5" aria-label={t("Primary")}>
       {nav.map((item) => {
         const Icon = item.icon;
         return (
           <NavLink
             key={item.to}
             to={item.to}
-            onClick={onNavigate}
             className={({ isActive }) =>
               cn(
                 "flex h-8 items-center gap-2 rounded-md px-2.5 text-sm transition-colors",
@@ -33,7 +33,7 @@ function NavItems({ onNavigate }: { onNavigate?: () => void }) {
             }
           >
             <Icon className="size-4" strokeWidth={1.8} />
-            {item.label}
+            {t(item.label)}
           </NavLink>
         );
       })}
@@ -70,24 +70,24 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
               className={cn("size-1.5 rounded-full", connected ? "bg-success" : "bg-muted-foreground/50")}
               aria-hidden
             />
-            {connected ? "Live" : "Reconnecting"}
+            {connected ? t("Live") : t("Reconnecting")}
           </div>
           <div className="flex items-center gap-1">
             <button
               type="button"
               onClick={toggleTheme}
-              aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
-              title={dark ? "Light mode" : "Dark mode"}
+              aria-label={dark ? t("Switch to light mode") : t("Switch to dark mode")}
+              title={dark ? t("Light mode") : t("Dark mode")}
               className="inline-flex h-8 flex-1 items-center gap-2 rounded-md px-2.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
             >
               {dark ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
-              {dark ? "Light" : "Dark"}
+              {dark ? t("Light") : t("Dark")}
             </button>
             <button
               type="button"
               onClick={onSignOut}
-              aria-label="Sign out"
-              title="Sign out"
+              aria-label={t("Sign out")}
+              title={t("Sign out")}
               className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
             >
               <LogOut className="size-3.5" />
@@ -102,12 +102,12 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
           <div className="flex items-center gap-1">
             <span
               className={cn("mr-1 size-1.5 rounded-full", connected ? "bg-success" : "bg-muted-foreground/50")}
-              aria-label={connected ? "Live" : "Reconnecting"}
+              aria-label={connected ? t("Live") : t("Reconnecting")}
             />
             <button
               type="button"
               onClick={toggleTheme}
-              aria-label="Toggle theme"
+              aria-label={t("Toggle theme")}
               className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
             >
               {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
@@ -115,7 +115,7 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
             <button
               type="button"
               onClick={onSignOut}
-              aria-label="Sign out"
+              aria-label={t("Sign out")}
               className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
             >
               <LogOut className="size-4" />
@@ -137,7 +137,7 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
                 }
               >
                 <Icon className="size-3.5" strokeWidth={1.8} />
-                {item.label}
+                {t(item.label)}
               </NavLink>
             );
           })}
@@ -153,16 +153,10 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
   );
 }
 
-export function PageHeader({
-  title,
-  children,
-}: {
-  title: string;
-  children?: ReactNode;
-}) {
+export function PageHeader({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="mb-5 flex min-h-8 flex-wrap items-center justify-between gap-3">
-      <h1 className="text-base font-medium tracking-tight">{title}</h1>
+      <h1 className="text-base font-medium tracking-tight">{t(title)}</h1>
       {children ? <div className="flex flex-wrap items-center gap-2">{children}</div> : null}
     </div>
   );

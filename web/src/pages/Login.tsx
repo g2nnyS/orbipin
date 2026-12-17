@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { ArrowRight } from "lucide-react";
 import { api, setToken as storeToken, type Settings } from "@/lib/api";
+import { t } from "@/lib/i18n";
 import { errorMessage } from "@/lib/hooks";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
@@ -21,7 +22,7 @@ export function Login({
     e.preventDefault();
     const token = value.trim();
     if (!token) {
-      setError("Enter an admin token");
+      setError(t("Enter an admin token"));
       return;
     }
     setBusy(true);
@@ -33,7 +34,7 @@ export function Login({
     } catch (err) {
       storeToken("");
       const status = (err as { status?: number }).status;
-      setError(status === 403 ? "Admin token required" : errorMessage(err));
+      setError(status === 403 ? t("Admin token required") : errorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -44,7 +45,7 @@ export function Login({
       <form onSubmit={submit} className="w-full max-w-[340px]">
         <div className="mb-6 text-base font-semibold tracking-tight">OrbiPin</div>
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="token">Admin token</Label>
+          <Label htmlFor="token">{t("Admin token")}</Label>
           <Input
             id="token"
             name="token"
@@ -65,12 +66,12 @@ export function Login({
             </p>
           ) : (
             <p id="token-hint" className="text-xs text-muted-foreground">
-              Stored in <span className="font-mono">data/bootstrap-token</span> on first start.
+              {t("Stored in {path} on first start.", { path: "data/bootstrap-token" })}
             </p>
           )}
         </div>
         <Button type="submit" className="mt-4 w-full" disabled={busy}>
-          {busy ? "Checking…" : "Connect"}
+          {busy ? t("Checking…") : t("Connect")}
           <ArrowRight />
         </Button>
       </form>

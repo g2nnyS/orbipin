@@ -1,4 +1,5 @@
 /* Protocol v1 types and HTTP client. */
+import { t } from "./i18n";
 
 export type NodeType =
   | "stack"
@@ -265,22 +266,22 @@ export function wsUrl(token: string) {
   return `${proto}//${window.location.host}/api/v1/ws?token=${encodeURIComponent(token)}`;
 }
 
-export function triggerSummary(t: Trigger): string {
-  switch (t.kind) {
+export function triggerSummary(trigger: Trigger): string {
+  switch (trigger.kind) {
     case "interval": {
-      const secs = Number(t.config?.everySeconds ?? 0);
-      if (secs >= 86400) return `every ${secs / 86400}d`;
-      if (secs >= 3600) return `every ${secs / 3600}h`;
-      if (secs >= 60) return `every ${secs / 60}m`;
-      return `every ${secs}s`;
+      const secs = Number(trigger.config?.everySeconds ?? 0);
+      if (secs >= 86400) return t("every {n}d", { n: secs / 86400 });
+      if (secs >= 3600) return t("every {n}h", { n: secs / 3600 });
+      if (secs >= 60) return t("every {n}m", { n: secs / 60 });
+      return t("every {n}s", { n: secs });
     }
     case "cron":
-      return `cron ${String(t.config?.expr ?? "")}`;
+      return `cron ${String(trigger.config?.expr ?? "")}`;
     case "webhook":
       return "webhook";
     case "action":
-      return `action ${String(t.config?.actionId ?? "")}`;
+      return t("action {id}", { id: String(trigger.config?.actionId ?? "") });
     default:
-      return t.kind;
+      return trigger.kind;
   }
 }

@@ -37,6 +37,7 @@ import {
   Zap,
 } from "lucide-react";
 import type { ColorToken, VariantKey, ViewDocument, ViewNode } from "@/lib/api";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 const textColor: Record<ColorToken, string> = {
@@ -406,7 +407,7 @@ export function SurfacePreview({
 }) {
   const node = view?.variants?.[variant] ?? view?.root;
   if (!node) {
-    return <div className={cn("flex items-center justify-center text-xs", className)}>Empty</div>;
+    return <div className={cn("flex items-center justify-center text-xs", className)}>{t("Empty")}</div>;
   }
   return (
     <div

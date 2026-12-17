@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Play, RefreshCw, Save, Trash2 } from "lucide-react";
 import { api, triggerSummary, type OrbEvent, type ProgramDetail, type Trigger } from "@/lib/api";
+import { t } from "@/lib/i18n";
 import { errorMessage, useAsync, useCopy } from "@/lib/hooks";
 import { useRealtime } from "@/lib/realtime";
 import { cn, formatRelativeTime, formatTime, shortId } from "@/lib/utils";
@@ -115,10 +116,10 @@ export function ProgramDetailPage() {
     let parsedTriggers: { kind: string; config: Record<string, unknown> }[];
     try {
       const parsed: unknown = JSON.parse(triggersText);
-      if (!Array.isArray(parsed)) throw new Error("Triggers must be a JSON array");
+      if (!Array.isArray(parsed)) throw new Error(t("Triggers must be a JSON array"));
       parsedTriggers = parsed as { kind: string; config: Record<string, unknown> }[];
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Invalid triggers JSON");
+      setActionError(err instanceof Error ? err.message : t("Invalid triggers JSON"));
       return;
     }
     setBusy(true);
@@ -132,7 +133,7 @@ export function ProgramDetailPage() {
         },
       });
       detailQ.setData(updated);
-      flash("Saved");
+      flash(t("Saved"));
     } catch (err) {
       setActionError(errorMessage(err));
     } finally {
@@ -162,7 +163,7 @@ export function ProgramDetailPage() {
     setBusy(true);
     try {
       await api(`/api/v1/programs/${encodeURIComponent(id)}/run`, { method: "POST", body: {} });
-      flash("Run queued");
+      flash(t("Run queued"));
       window.setTimeout(() => eventsQ.reload(), 600);
     } catch (err) {
       setActionError(errorMessage(err));
@@ -192,21 +193,21 @@ export function ProgramDetailPage() {
     setSecrets(v.permissions.secrets.join(", "));
     setStatePerm(v.permissions.state);
     setSurfacesPerm(v.permissions.surfaces);
-    flash(`Loaded v${version}`);
+    flash(t("Loaded v{version}", { version }));
   };
 
   if (detailQ.error) {
     return (
       <div>
         <div className="mb-4">
-          <Button variant="ghost" size="icon" onClick={() => navigate("/programs")} aria-label="Back to programs">
+          <Button variant="ghost" size="icon" onClick={() => navigate("/programs")} aria-label={t("Back to programs")}>
             <ArrowLeft />
           </Button>
         </div>
         <div className="flex items-center gap-3 text-sm text-destructive">
           {errorMessage(detailQ.error)}
           <Button variant="outline" size="sm" onClick={detailQ.reload}>
-            Retry
+            {t("Retry")}
           </Button>
         </div>
       </div>
@@ -214,14 +215,14 @@ export function ProgramDetailPage() {
   }
 
   if (!detail) {
-    return <div className="py-10 text-xs text-muted-foreground">Loading…</div>;
+    return <div className="py-10 text-xs text-muted-foreground">{t("Loading…")}</div>;
   }
 
   return (
     <div>
       <div className="mb-5 flex min-h-8 flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2">
-          <Button variant="ghost" size="icon" onClick={() => navigate("/programs")} aria-label="Back to programs">
+          <Button variant="ghost" size="icon" onClick={() => navigate("/programs")} aria-label={t("Back to programs")}>
             <ArrowLeft />
           </Button>
           <h1 className="truncate text-base font-medium tracking-tight">{detail.name}</h1>
@@ -232,24 +233,24 @@ export function ProgramDetailPage() {
             <Switch
               checked={detail.enabled}
               onCheckedChange={toggleEnabled}
-              aria-label="Program enabled"
+              aria-label={t("Program enabled")}
             />
-            {detail.enabled ? "Enabled" : "Disabled"}
+            {detail.enabled ? t("Enabled") : t("Disabled")}
           </div>
           <Button variant="outline" size="sm" onClick={run} disabled={busy || !detail.enabled}>
             <Play />
-            Run
+            {t("Run")}
           </Button>
           <Button size="sm" onClick={save} disabled={!dirty || busy}>
             <Save />
-            Save
+            {t("Save")}
           </Button>
           <Button
             variant="ghost"
             size="icon-sm"
             onClick={reload}
-            aria-label="Refresh"
-            title="Refresh"
+            aria-label={t("Refresh")}
+            title={t("Refresh")}
           >
             <RefreshCw />
           </Button>
@@ -271,7 +272,7 @@ export function ProgramDetailPage() {
         <div className="min-w-0 space-y-7">
           <section>
             <div className="mb-2 flex items-center justify-between">
-              <Label htmlFor="source">Source</Label>
+              <Label htmlFor="source">{t("Source")}</Label>
               <span className="font-mono text-2xs text-muted-foreground">
                 v{detail.latestVersion} · {detail.updatedAt ? formatRelativeTime(detail.updatedAt) : ""}
               </span>
@@ -287,7 +288,7 @@ export function ProgramDetailPage() {
           </section>
 
           <section>
-            <div className="mb-2 text-xs font-medium text-muted-foreground">Versions</div>
+            <div className="mb-2 text-xs font-medium text-muted-foreground">{t("Versions")}</div>
             <div className="divide-y divide-border/60 border-y border-border/60">
               {detail.versions.map((v) => (
                 <div key={v.version} className="flex items-center justify-between gap-3 py-2 text-xs">
@@ -296,7 +297,7 @@ export function ProgramDetailPage() {
                     <span className="text-muted-foreground">{formatTime(v.createdAt)}</span>
                   </div>
                   <Button variant="ghost" size="xs" onClick={() => loadVersion(v.version)}>
-                    Load
+                    {t("Load")}
                   </Button>
                 </div>
               ))}
@@ -304,20 +305,20 @@ export function ProgramDetailPage() {
           </section>
 
           <section>
-            <div className="mb-2 text-xs font-medium text-muted-foreground">Recent activity</div>
+            <div className="mb-2 text-xs font-medium text-muted-foreground">{t("Recent activity")}</div>
             {eventsQ.loading && !eventsQ.data ? (
-              <div className="text-xs text-muted-foreground">Loading…</div>
+              <div className="text-xs text-muted-foreground">{t("Loading…")}</div>
             ) : (eventsQ.data?.events.length ?? 0) === 0 ? (
-              <div className="border-y border-border/60 py-4 text-xs text-muted-foreground">No runs yet</div>
+              <div className="border-y border-border/60 py-4 text-xs text-muted-foreground">{t("No runs yet")}</div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[520px] text-xs">
                   <thead>
                     <tr className="border-b border-border text-left text-muted-foreground">
-                      <th className="py-1.5 pr-3 font-normal">Time</th>
-                      <th className="py-1.5 pr-3 font-normal">Type</th>
-                      <th className="py-1.5 pr-3 font-normal">Level</th>
-                      <th className="py-1.5 font-normal">Message</th>
+                      <th className="py-1.5 pr-3 font-normal">{t("Time")}</th>
+                      <th className="py-1.5 pr-3 font-normal">{t("Type")}</th>
+                      <th className="py-1.5 pr-3 font-normal">{t("Level")}</th>
+                      <th className="py-1.5 font-normal">{t("Message")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -349,7 +350,7 @@ export function ProgramDetailPage() {
                               )}
                               aria-hidden
                             />
-                            {ev.level}
+                            {t(ev.level)}
                           </span>
                         </td>
                         <td className="max-w-[260px] truncate py-1.5 text-muted-foreground" title={ev.message}>
@@ -366,7 +367,7 @@ export function ProgramDetailPage() {
 
         <aside className="min-w-0 space-y-6">
           <section>
-            <div className="mb-2 text-xs font-medium text-muted-foreground">Details</div>
+            <div className="mb-2 text-xs font-medium text-muted-foreground">{t("Details")}</div>
             <dl className="space-y-1.5 border-t border-border/60 pt-2 text-xs">
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-muted-foreground">ID</dt>
@@ -375,21 +376,21 @@ export function ProgramDetailPage() {
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-3">
-                <dt className="text-muted-foreground">Updated</dt>
+                <dt className="text-muted-foreground">{t("Updated")}</dt>
                 <dd>{formatRelativeTime(detail.updatedAt)}</dd>
               </div>
               <div className="flex items-center justify-between gap-3">
-                <dt className="text-muted-foreground">Created</dt>
+                <dt className="text-muted-foreground">{t("Created")}</dt>
                 <dd>{formatRelativeTime(detail.createdAt)}</dd>
               </div>
             </dl>
           </section>
 
           <section>
-            <div className="mb-2 text-xs font-medium text-muted-foreground">Permissions</div>
+            <div className="mb-2 text-xs font-medium text-muted-foreground">{t("Permissions")}</div>
             <div className="space-y-3 border-t border-border/60 pt-3">
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="http-hosts">Allowed hosts</Label>
+                <Label htmlFor="http-hosts">{t("Allowed hosts")}</Label>
                 <Input
                   id="http-hosts"
                   value={hosts}
@@ -400,7 +401,7 @@ export function ProgramDetailPage() {
                 />
               </div>
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="secret-names">Secrets</Label>
+                <Label htmlFor="secret-names">{t("Secrets")}</Label>
                 <Input
                   id="secret-names"
                   value={secrets}
@@ -411,11 +412,11 @@ export function ProgramDetailPage() {
                 />
               </div>
               <div className="flex items-center justify-between">
-                <Label htmlFor="perm-state">State</Label>
+                <Label htmlFor="perm-state">{t("State")}</Label>
                 <Switch id="perm-state" checked={statePerm} onCheckedChange={setStatePerm} />
               </div>
               <div className="flex items-center justify-between">
-                <Label htmlFor="perm-surfaces">Surfaces</Label>
+                <Label htmlFor="perm-surfaces">{t("Surfaces")}</Label>
                 <Switch id="perm-surfaces" checked={surfacesPerm} onCheckedChange={setSurfacesPerm} />
               </div>
             </div>
@@ -423,7 +424,7 @@ export function ProgramDetailPage() {
 
           <section>
             <div className="mb-2 flex items-center justify-between">
-              <Label htmlFor="triggers-json">Triggers</Label>
+              <Label htmlFor="triggers-json">{t("Triggers")}</Label>
               <span className="text-2xs text-muted-foreground">{detail.triggers.length}</span>
             </div>
             <Textarea
@@ -435,27 +436,31 @@ export function ProgramDetailPage() {
             />
             {detail.triggers.length > 0 ? (
               <div className="mt-2 flex flex-wrap gap-1.5">
-                {detail.triggers.map((t) => (
-                  <Badge key={t.id} tone="outline">
-                    {triggerSummary(t)}
-                    {t.nextRunAt ? ` · ${formatRelativeTime(t.nextRunAt)}` : ""}
+                {detail.triggers.map((trigger) => (
+                  <Badge key={trigger.id} tone="outline">
+                    {triggerSummary(trigger)}
+                    {trigger.nextRunAt ? ` · ${formatRelativeTime(trigger.nextRunAt)}` : ""}
                   </Badge>
                 ))}
               </div>
             ) : null}
             {webhookTriggers.length > 0 ? (
               <div className="mt-3 space-y-2">
-                {webhookTriggers.map((t) => (
-                  <div key={t.id} className="flex items-center gap-1.5">
+                {webhookTriggers.map((trigger) => (
+                  <div key={trigger.id} className="flex items-center gap-1.5">
                     <Input
                       readOnly
-                      value={t.webhookUrl ?? ""}
+                      value={trigger.webhookUrl ?? ""}
                       onFocus={(e) => e.currentTarget.select()}
                       className="h-7 font-mono text-2xs"
-                      aria-label="Webhook URL"
+                      aria-label={t("Webhook URL")}
                     />
-                    <Button variant="outline" size="xs" onClick={() => copy(t.webhookUrl ?? "", t.id)}>
-                      {copied === t.id ? "Copied" : "Copy"}
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      onClick={() => copy(trigger.webhookUrl ?? "", trigger.id)}
+                    >
+                      {copied === trigger.id ? t("Copied") : t("Copy")}
                     </Button>
                   </div>
                 ))}
@@ -466,7 +471,7 @@ export function ProgramDetailPage() {
           <section className="border-t border-border/60 pt-4">
             <Button variant="destructive" size="sm" onClick={() => setConfirmDelete(true)} disabled={busy}>
               <Trash2 />
-              Delete program
+              {t("Delete program")}
             </Button>
           </section>
         </aside>
@@ -475,15 +480,15 @@ export function ProgramDetailPage() {
       <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Delete {detail.name}?</DialogTitle>
-            <DialogDescription>Its active surfaces will be ended and pending jobs cancelled.</DialogDescription>
+            <DialogTitle>{t("Delete {name}?", { name: detail.name })}</DialogTitle>
+            <DialogDescription>{t("Its active surfaces will be ended and pending jobs cancelled.")}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" size="sm" onClick={() => setConfirmDelete(false)}>
-              Cancel
+              {t("Cancel")}
             </Button>
             <Button variant="destructive" size="sm" onClick={remove} disabled={busy}>
-              Delete
+              {t("Delete")}
             </Button>
           </DialogFooter>
         </DialogContent>

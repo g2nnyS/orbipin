@@ -35,3 +35,6 @@ coverage.*
 # Tool output
 .screenshots/
 .tmp/
+
+# TypeScript
+*.tsbuildinfo

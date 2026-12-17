@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Laptop, Pencil, Plus, RefreshCw, Smartphone, Tablet, UserX } from "lucide-react";
 import { api, type Device } from "@/lib/api";
+import { t } from "@/lib/i18n";
 import { errorMessage, useAsync, useCopy } from "@/lib/hooks";
 import { useRealtime } from "@/lib/realtime";
 import { cn, formatRelativeTime, formatTime } from "@/lib/utils";
@@ -25,7 +26,7 @@ function PlatformIcon({ platform }: { platform: string }) {
 
 function PushItem({ label, active }: { label: string; active: boolean }) {
   return (
-    <span className="inline-flex items-center gap-1 text-2xs text-muted-foreground" title={`${label} push`}>
+    <span className="inline-flex items-center gap-1 text-2xs text-muted-foreground" title={t("{label} push", { label })}>
       <span className={cn("size-1.5 rounded-full", active ? "bg-success" : "bg-muted-foreground/30")} aria-hidden />
       {label}
     </span>
@@ -124,12 +125,12 @@ export function DevicesPage() {
   return (
     <div>
       <PageHeader title="Devices">
-        <Button variant="outline" size="icon" onClick={devicesQ.reload} aria-label="Refresh" title="Refresh">
+        <Button variant="outline" size="icon" onClick={devicesQ.reload} aria-label={t("Refresh")} title={t("Refresh")}>
           <RefreshCw />
         </Button>
         <Button size="sm" onClick={openPair}>
           <Plus />
-          Pair device
+          {t("Pair device")}
         </Button>
       </PageHeader>
 
@@ -143,25 +144,25 @@ export function DevicesPage() {
         <div className="flex items-center gap-3 py-6 text-sm text-destructive">
           {errorMessage(devicesQ.error)}
           <Button variant="outline" size="sm" onClick={devicesQ.reload}>
-            Retry
+            {t("Retry")}
           </Button>
         </div>
       ) : devicesQ.loading && !devicesQ.data ? (
-        <div className="py-10 text-xs text-muted-foreground">Loading…</div>
+        <div className="py-10 text-xs text-muted-foreground">{t("Loading…")}</div>
       ) : devices.length === 0 ? (
         <div className="rounded-md border border-dashed border-border py-12 text-center text-xs text-muted-foreground">
-          No devices
+          {t("No devices")}
         </div>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] text-sm">
             <thead>
               <tr className="border-b border-border text-left text-xs text-muted-foreground">
-                <th className="py-2 pr-4 font-normal">Device</th>
-                <th className="py-2 pr-4 font-normal">Status</th>
-                <th className="py-2 pr-4 font-normal">Push</th>
-                <th className="py-2 pr-4 font-normal">Paired</th>
-                <th className="py-2 pr-0 text-right font-normal">Actions</th>
+                <th className="py-2 pr-4 font-normal">{t("Device")}</th>
+                <th className="py-2 pr-4 font-normal">{t("Status")}</th>
+                <th className="py-2 pr-4 font-normal">{t("Push")}</th>
+                <th className="py-2 pr-4 font-normal">{t("Paired")}</th>
+                <th className="py-2 pr-0 text-right font-normal">{t("Actions")}</th>
               </tr>
             </thead>
             <tbody>
@@ -177,7 +178,7 @@ export function DevicesPage() {
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
                             <span className="max-w-[180px] truncate font-medium">{d.name}</span>
-                            {revoked ? <Badge tone="neutral">Revoked</Badge> : null}
+                            {revoked ? <Badge tone="neutral">{t("Revoked")}</Badge> : null}
                           </div>
                           <div className="truncate text-2xs text-muted-foreground">
                             {[d.model, d.osVersion].filter(Boolean).join(" · ") || d.platform}
@@ -194,14 +195,20 @@ export function DevicesPage() {
                           )}
                           aria-hidden
                         />
-                        {revoked ? "—" : d.online ? "Online" : d.lastSeenAt ? formatRelativeTime(d.lastSeenAt) : "Never seen"}
+                        {revoked
+                          ? "—"
+                          : d.online
+                            ? t("Online")
+                            : d.lastSeenAt
+                              ? t("Offline · {time}", { time: formatRelativeTime(d.lastSeenAt) })
+                              : t("Never seen")}
                       </span>
                     </td>
                     <td className="py-2.5 pr-4">
                       <div className="flex flex-wrap items-center gap-2.5">
-                        <PushItem label="App" active={d.push.app} />
-                        <PushItem label="Widget" active={d.push.widget} />
-                        <PushItem label="Live" active={d.push.liveActivityStart} />
+                        <PushItem label={t("App")} active={d.push.app} />
+                        <PushItem label={t("Widget")} active={d.push.widget} />
+                        <PushItem label={t("Live Activity")} active={d.push.liveActivityStart} />
                       </div>
                     </td>
                     <td className="py-2.5 pr-4 text-xs text-muted-foreground">{formatRelativeTime(d.createdAt)}</td>
@@ -212,8 +219,8 @@ export function DevicesPage() {
                             <Button
                               variant="ghost"
                               size="icon-sm"
-                              aria-label={`Rename ${d.name}`}
-                              title="Rename"
+                              aria-label={t("Rename {name}", { name: d.name })}
+                              title={t("Rename")}
                               onClick={() => {
                                 setRenameTarget(d);
                                 setRenameValue(d.name);
@@ -224,8 +231,8 @@ export function DevicesPage() {
                             <Button
                               variant="ghost"
                               size="icon-sm"
-                              aria-label={`Revoke ${d.name}`}
-                              title="Revoke"
+                              aria-label={t("Revoke {name}", { name: d.name })}
+                              title={t("Revoke")}
                               onClick={() => setRevokeTarget(d)}
                             >
                               <UserX />
@@ -245,8 +252,8 @@ export function DevicesPage() {
       <Dialog open={pairOpen} onOpenChange={setPairOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Pair device</DialogTitle>
-            <DialogDescription>Enter this code in the OrbiPin app.</DialogDescription>
+            <DialogTitle>{t("Pair device")}</DialogTitle>
+            <DialogDescription>{t("Enter this code in the OrbiPin app.")}</DialogDescription>
           </DialogHeader>
           {pairError ? (
             <p role="alert" className="text-xs text-destructive">
@@ -255,19 +262,21 @@ export function DevicesPage() {
           ) : (
             <div className="space-y-4">
               <div className="rounded-md border border-border bg-muted/40 py-4 text-center">
-                <div className="font-mono text-2xl font-medium tracking-[0.35em]" aria-label="Pairing code">
+                <div className="font-mono text-2xl font-medium tracking-[0.35em]" aria-label={t("Pairing code")}>
                   {pairCode || "······"}
                 </div>
                 <div className="mt-1.5 text-xs text-muted-foreground">
-                  {pairExpires ? `Expires in ${formatCountdown(pairExpires - now)}` : "Generating…"}
+                  {pairExpires
+                    ? t("Expires in {time}", { time: formatCountdown(pairExpires - now) })
+                    : t("Generating…")}
                 </div>
               </div>
               <div>
-                <Label htmlFor="pair-server">Server URL</Label>
+                <Label htmlFor="pair-server">{t("Server URL")}</Label>
                 <div className="mt-1.5 flex items-center gap-1.5">
                   <Input id="pair-server" readOnly value={serverUrl} className="font-mono text-xs" />
                   <Button variant="outline" size="sm" onClick={() => copy(serverUrl, "server")}>
-                    {copied === "server" ? "Copied" : "Copy"}
+                    {copied === "server" ? t("Copied") : t("Copy")}
                   </Button>
                 </div>
               </div>
@@ -275,10 +284,10 @@ export function DevicesPage() {
           )}
           <DialogFooter>
             <Button variant="outline" size="sm" onClick={generateCode}>
-              New code
+              {t("New code")}
             </Button>
             <Button size="sm" onClick={() => setPairOpen(false)}>
-              Done
+              {t("Done")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -287,10 +296,10 @@ export function DevicesPage() {
       <Dialog open={Boolean(renameTarget)} onOpenChange={(open) => !open && setRenameTarget(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Rename device</DialogTitle>
+            <DialogTitle>{t("Rename device")}</DialogTitle>
           </DialogHeader>
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="device-name">Name</Label>
+            <Label htmlFor="device-name">{t("Name")}</Label>
             <Input
               id="device-name"
               value={renameValue}
@@ -301,10 +310,10 @@ export function DevicesPage() {
           </div>
           <DialogFooter>
             <Button variant="outline" size="sm" onClick={() => setRenameTarget(null)}>
-              Cancel
+              {t("Cancel")}
             </Button>
             <Button size="sm" onClick={rename} disabled={busy || !renameValue.trim()}>
-              Save
+              {t("Save")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -313,15 +322,15 @@ export function DevicesPage() {
       <Dialog open={Boolean(revokeTarget)} onOpenChange={(open) => !open && setRevokeTarget(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Revoke {revokeTarget?.name}?</DialogTitle>
-            <DialogDescription>The device token stops working immediately.</DialogDescription>
+            <DialogTitle>{t("Revoke {name}?", { name: revokeTarget?.name ?? "" })}</DialogTitle>
+            <DialogDescription>{t("The device token stops working immediately.")}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" size="sm" onClick={() => setRevokeTarget(null)}>
-              Cancel
+              {t("Cancel")}
             </Button>
             <Button variant="destructive" size="sm" onClick={revoke} disabled={busy}>
-              Revoke
+              {t("Revoke")}
             </Button>
           </DialogFooter>
         </DialogContent>

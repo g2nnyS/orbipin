@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import { RefreshCw, Square } from "lucide-react";
 import { api, type ProgramSummary, type Surface, type VariantKey } from "@/lib/api";
+import { t } from "@/lib/i18n";
 import { errorMessage, useAsync, useCopy } from "@/lib/hooks";
 import { useRealtime } from "@/lib/realtime";
 import { cn, formatRelativeTime, formatTime } from "@/lib/utils";
@@ -119,7 +120,7 @@ export function SurfacesPage() {
   return (
     <div>
       <PageHeader title="Surfaces">
-        <div className="inline-flex rounded-md bg-muted p-0.5" role="group" aria-label="Status filter">
+        <div className="inline-flex rounded-md bg-muted p-0.5" role="group" aria-label={t("Status filter")}>
           {(["active", "ended", "all"] as const).map((key) => (
             <button
               key={key}
@@ -127,15 +128,15 @@ export function SurfacesPage() {
               aria-pressed={filter === key}
               onClick={() => setFilter(key)}
               className={cn(
-                "h-7 rounded px-2.5 text-xs font-medium capitalize transition-colors",
+                "h-7 rounded px-2.5 text-xs font-medium transition-colors",
                 filter === key ? "bg-surface text-foreground" : "text-muted-foreground hover:text-foreground",
               )}
             >
-              {key}
+              {t(key === "active" ? "Active" : key === "ended" ? "Ended" : "All")}
             </button>
           ))}
         </div>
-        <Button variant="outline" size="icon" onClick={surfacesQ.reload} aria-label="Refresh" title="Refresh">
+        <Button variant="outline" size="icon" onClick={surfacesQ.reload} aria-label={t("Refresh")} title={t("Refresh")}>
           <RefreshCw />
         </Button>
       </PageHeader>
@@ -144,32 +145,32 @@ export function SurfacesPage() {
         <div className="flex items-center gap-3 py-6 text-sm text-destructive">
           {errorMessage(surfacesQ.error)}
           <Button variant="outline" size="sm" onClick={surfacesQ.reload}>
-            Retry
+            {t("Retry")}
           </Button>
         </div>
       ) : surfacesQ.loading && !surfacesQ.data ? (
-        <div className="py-10 text-xs text-muted-foreground">Loading…</div>
+        <div className="py-10 text-xs text-muted-foreground">{t("Loading…")}</div>
       ) : all.length === 0 ? (
         <div className="rounded-md border border-dashed border-border py-12 text-center text-xs text-muted-foreground">
-          No surfaces
+          {t("No surfaces")}
         </div>
       ) : (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_420px]">
           <div className="min-w-0">
             {filtered.length === 0 ? (
               <div className="rounded-md border border-dashed border-border py-10 text-center text-xs text-muted-foreground">
-                No surfaces
+                {t("No surfaces")}
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[560px] text-sm">
                   <thead>
                     <tr className="border-b border-border text-left text-xs text-muted-foreground">
-                      <th className="py-2 pr-4 font-normal">Title</th>
-                      <th className="py-2 pr-4 font-normal">Program</th>
-                      <th className="py-2 pr-4 font-normal">Presentations</th>
-                      <th className="py-2 pr-4 font-normal">Status</th>
-                      <th className="py-2 pr-0 text-right font-normal">Updated</th>
+                      <th className="py-2 pr-4 font-normal">{t("Title")}</th>
+                      <th className="py-2 pr-4 font-normal">{t("Program")}</th>
+                      <th className="py-2 pr-4 font-normal">{t("Presentations")}</th>
+                      <th className="py-2 pr-4 font-normal">{t("Status")}</th>
+                      <th className="py-2 pr-0 text-right font-normal">{t("Updated")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -189,13 +190,13 @@ export function SurfacesPage() {
                           </div>
                         </td>
                         <td className="max-w-[130px] truncate py-2.5 pr-4 text-xs text-muted-foreground">
-                          {sf.programId ? (programNames.get(sf.programId) ?? "Program") : "Direct"}
+                          {sf.programId ? (programNames.get(sf.programId) ?? t("Program")) : t("Direct")}
                         </td>
                         <td className="py-2.5 pr-4">
                           <div className="flex flex-wrap gap-1">
-                            {sf.presentations.includes("widget") ? <Badge tone="outline">Widget</Badge> : null}
+                            {sf.presentations.includes("widget") ? <Badge tone="outline">{t("Widget")}</Badge> : null}
                             {sf.presentations.includes("live_activity") ? (
-                              <Badge tone="outline">Live Activity</Badge>
+                              <Badge tone="outline">{t("Live Activity")}</Badge>
                             ) : null}
                           </div>
                         </td>
@@ -208,7 +209,7 @@ export function SurfacesPage() {
                               )}
                               aria-hidden
                             />
-                            {sf.status === "active" ? "Active" : "Ended"}
+                            {sf.status === "active" ? t("Active") : t("Ended")}
                           </span>
                         </td>
                         <td className="py-2.5 pr-0 text-right text-xs text-muted-foreground">
@@ -230,18 +231,18 @@ export function SurfacesPage() {
                     <h2 className="truncate text-sm font-medium">{selected.title}</h2>
                     <Badge tone="mono">v{selected.version}</Badge>
                     <Badge tone={selected.status === "active" ? "success" : "neutral"}>
-                      {selected.status === "active" ? "Active" : "Ended"}
+                      {selected.status === "active" ? t("Active") : t("Ended")}
                     </Badge>
                   </div>
                   {selected.status === "active" ? (
                     <Button variant="outline" size="xs" onClick={() => setConfirmEnd(true)}>
                       <Square />
-                      End
+                      {t("End")}
                     </Button>
                   ) : null}
                 </div>
 
-                <div className="mb-3 flex flex-wrap gap-1" role="tablist" aria-label="Preview size">
+                <div className="mb-3 flex flex-wrap gap-1" role="tablist" aria-label={t("Preview size")}>
                   {MODES.map((m) => (
                     <button
                       key={m.key}
@@ -256,7 +257,7 @@ export function SurfacesPage() {
                           : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
                       )}
                     >
-                      {m.label}
+                      {t(m.label)}
                     </button>
                   ))}
                 </div>
@@ -289,14 +290,14 @@ export function SurfacesPage() {
                         onClick={() => copy(selected.id, "id")}
                         className="shrink-0 text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
                       >
-                        {copied === "id" ? "Copied" : "Copy"}
+                        {copied === "id" ? t("Copied") : t("Copy")}
                       </button>
                     </dd>
                   </div>
                   <div className="flex items-center justify-between gap-3">
-                    <dt className="text-muted-foreground">Program</dt>
+                    <dt className="text-muted-foreground">{t("Program")}</dt>
                     <dd className="truncate">
-                      {selected.programId ? (programNames.get(selected.programId) ?? selected.programId) : "Direct"}
+                      {selected.programId ? (programNames.get(selected.programId) ?? selected.programId) : t("Direct")}
                     </dd>
                   </div>
                   {selected.key ? (
@@ -306,18 +307,18 @@ export function SurfacesPage() {
                     </div>
                   ) : null}
                   <div className="flex items-center justify-between gap-3">
-                    <dt className="text-muted-foreground">Updated</dt>
+                    <dt className="text-muted-foreground">{t("Updated")}</dt>
                     <dd>{formatTime(selected.updatedAt)}</dd>
                   </div>
                   {selected.expiresAt ? (
                     <div className="flex items-center justify-between gap-3">
-                      <dt className="text-muted-foreground">Expires</dt>
+                      <dt className="text-muted-foreground">{t("Expires")}</dt>
                       <dd>{formatTime(selected.expiresAt)}</dd>
                     </div>
                   ) : null}
                   {selected.endedAt ? (
                     <div className="flex items-center justify-between gap-3">
-                      <dt className="text-muted-foreground">Ended</dt>
+                      <dt className="text-muted-foreground">{t("Ended at")}</dt>
                       <dd>{formatTime(selected.endedAt)}</dd>
                     </div>
                   ) : null}
@@ -331,7 +332,7 @@ export function SurfacesPage() {
               </div>
             ) : (
               <div className="rounded-md border border-dashed border-border py-12 text-center text-xs text-muted-foreground">
-                Select a surface
+                {t("Select a surface")}
               </div>
             )}
           </aside>
@@ -341,15 +342,15 @@ export function SurfacesPage() {
       <Dialog open={confirmEnd} onOpenChange={setConfirmEnd}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>End {selected?.title}?</DialogTitle>
-            <DialogDescription>The surface will disappear from devices.</DialogDescription>
+            <DialogTitle>{t("End {title}?", { title: selected?.title ?? "" })}</DialogTitle>
+            <DialogDescription>{t("The surface will disappear from devices.")}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" size="sm" onClick={() => setConfirmEnd(false)}>
-              Cancel
+              {t("Cancel")}
             </Button>
             <Button variant="destructive" size="sm" onClick={endSurface} disabled={busy}>
-              End surface
+              {t("End surface")}
             </Button>
           </DialogFooter>
         </DialogContent>

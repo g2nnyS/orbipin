@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { api, getToken, setToken as storeToken, type Settings } from "@/lib/api";
+import { t } from "@/lib/i18n";
 import { errorMessage } from "@/lib/hooks";
 import { RealtimeProvider } from "@/lib/realtime";
 import { AppShell } from "@/components/layout/AppShell";
@@ -30,7 +31,7 @@ export default function App() {
         const status = (err as { status?: number }).status;
         storeToken("");
         setTokenState("");
-        setAuthError(status === 403 ? "Admin token required" : errorMessage(err));
+        setAuthError(status === 403 ? t("Admin token required") : errorMessage(err));
         setChecking(false);
       });
     return () => {
@@ -45,7 +46,7 @@ export default function App() {
   }, []);
 
   if (checking) {
-    return <div className="flex h-full items-center justify-center text-xs text-muted-foreground">Connecting…</div>;
+    return <div className="flex h-full items-center justify-center text-xs text-muted-foreground">{t("Connecting…")}</div>;
   }
 
   if (!token) {

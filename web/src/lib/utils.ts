@@ -1,5 +1,6 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
+import { t } from "./i18n";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -7,17 +8,17 @@ export function cn(...inputs: ClassValue[]) {
 
 export function formatRelativeTime(iso?: string | null, now = Date.now()) {
   if (!iso) return "—";
-  const t = new Date(iso).getTime();
-  if (Number.isNaN(t)) return "—";
-  const diff = t - now;
+  const ts = new Date(iso).getTime();
+  if (Number.isNaN(ts)) return "—";
+  const diff = ts - now;
   const abs = Math.abs(diff);
-  if (abs < 45_000) return diff <= 0 ? "just now" : "in <1 min";
+  if (abs < 45_000) return diff <= 0 ? t("just now") : t("in <1 min");
   const minutes = Math.round(abs / 60_000);
-  if (minutes < 60) return diff < 0 ? `${minutes}m ago` : `in ${minutes}m`;
+  if (minutes < 60) return diff < 0 ? t("{n}m ago", { n: minutes }) : t("in {n}m", { n: minutes });
   const hours = Math.round(minutes / 60);
-  if (hours < 24) return diff < 0 ? `${hours}h ago` : `in ${hours}h`;
+  if (hours < 24) return diff < 0 ? t("{n}h ago", { n: hours }) : t("in {n}h", { n: hours });
   const days = Math.round(hours / 24);
-  return diff < 0 ? `${days}d ago` : `in ${days}d`;
+  return diff < 0 ? t("{n}d ago", { n: days }) : t("in {n}d", { n: days });
 }
 
 export function formatTime(iso?: string | null) {

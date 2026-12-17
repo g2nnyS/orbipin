@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Copy, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { api, type SecretMeta, type Settings, type TokenMeta } from "@/lib/api";
+import { t } from "@/lib/i18n";
 import { errorMessage, useAsync, useCopy } from "@/lib/hooks";
 import { formatTime } from "@/lib/utils";
 import { PageHeader } from "@/components/layout/AppShell";
@@ -100,11 +101,11 @@ export function SettingsPage() {
     e.preventDefault();
     const name = secretName.trim();
     if (!/^[A-Za-z0-9_]{1,64}$/.test(name)) {
-      setSecretError("Use letters, digits and underscores");
+      setSecretError(t("Use letters, digits and underscores"));
       return;
     }
     if (!secretValue) {
-      setSecretError("Value is required");
+      setSecretError(t("Value is required"));
       return;
     }
     setSecretBusy(true);
@@ -146,7 +147,7 @@ export function SettingsPage() {
   return (
     <div>
       <PageHeader title="Settings">
-        <Button variant="outline" size="icon" onClick={reload} aria-label="Refresh" title="Refresh">
+        <Button variant="outline" size="icon" onClick={reload} aria-label={t("Refresh")} title={t("Refresh")}>
           <RefreshCw />
         </Button>
       </PageHeader>
@@ -155,94 +156,94 @@ export function SettingsPage() {
         <div className="flex items-center gap-3 py-6 text-sm text-destructive">
           {errorMessage(settingsError)}
           <Button variant="outline" size="sm" onClick={settingsQ.reload}>
-            Retry
+            {t("Retry")}
           </Button>
         </div>
       ) : null}
 
       <div className="max-w-[760px] space-y-7">
-        <Section title="Server">
+        <Section title={t("Server")}>
           {settings ? (
             <dl className="divide-y divide-border/50">
-              <Row label="Version">
+              <Row label={t("Version")}>
                 <span className="font-mono">{settings.version}</span>
               </Row>
-              <Row label="Public URL">
+              <Row label={t("Public URL")}>
                 <span className="truncate font-mono text-2xs">{settings.publicUrl}</span>
               </Row>
               <Row label="APNs">
                 {settings.apns.configured ? (
                   <>
-                    <Badge tone="success">Configured</Badge>
+                    <Badge tone="success">{t("Configured")}</Badge>
                     <span className="text-muted-foreground">
                       {settings.apns.environment}
                       {settings.apns.topic ? ` · ${settings.apns.topic}` : ""}
                     </span>
                   </>
                 ) : (
-                  <Badge tone="neutral">Not configured</Badge>
+                  <Badge tone="neutral">{t("Not configured")}</Badge>
                 )}
               </Row>
-              <Row label="Program timeout">
+              <Row label={t("Program timeout")}>
                 <span className="font-mono">{settings.limits.programTimeoutMs} ms</span>
               </Row>
-              <Row label="Memory limit">
+              <Row label={t("Memory limit")}>
                 <span className="font-mono">{Math.round(settings.limits.memoryLimitBytes / (1024 * 1024))} MB</span>
               </Row>
-              <Row label="Live Activity limit">
+              <Row label={t("Live Activity limit")}>
                 <span className="font-mono">{settings.limits.liveActivityMaxBytes} bytes</span>
               </Row>
             </dl>
           ) : (
-            <div className="text-xs text-muted-foreground">Loading…</div>
+            <div className="text-xs text-muted-foreground">{t("Loading…")}</div>
           )}
         </Section>
 
         <Section
-          title="Agent tokens"
+          title={t("Agent tokens")}
           action={
             <Button size="xs" variant="outline" onClick={() => setTokenDialog(true)}>
               <Plus />
-              Create token
+              {t("Create token")}
             </Button>
           }
         >
           {tokensQ.error ? (
             <div className="text-xs text-destructive">{errorMessage(tokensQ.error)}</div>
           ) : (tokensQ.data?.tokens.length ?? 0) === 0 ? (
-            <div className="text-xs text-muted-foreground">No tokens</div>
+            <div className="text-xs text-muted-foreground">{t("No tokens")}</div>
           ) : (
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-border text-left text-muted-foreground">
-                  <th className="py-1.5 pr-3 font-normal">Name</th>
-                  <th className="py-1.5 pr-3 font-normal">Kind</th>
-                  <th className="py-1.5 pr-3 font-normal">Created</th>
-                  <th className="py-1.5 pr-3 font-normal">Status</th>
+                  <th className="py-1.5 pr-3 font-normal">{t("Name")}</th>
+                  <th className="py-1.5 pr-3 font-normal">{t("Kind")}</th>
+                  <th className="py-1.5 pr-3 font-normal">{t("Created")}</th>
+                  <th className="py-1.5 pr-3 font-normal">{t("Status")}</th>
                   <th className="py-1.5 text-right font-normal" />
                 </tr>
               </thead>
               <tbody>
-                {(tokensQ.data?.tokens ?? []).map((t) => (
-                  <tr key={t.id} className="border-b border-border/50">
-                    <td className="py-2 pr-3 font-medium">{t.name}</td>
-                    <td className="py-2 pr-3 font-mono text-muted-foreground">{t.kind}</td>
-                    <td className="py-2 pr-3 text-muted-foreground">{formatTime(t.createdAt)}</td>
+                {(tokensQ.data?.tokens ?? []).map((token) => (
+                  <tr key={token.id} className="border-b border-border/50">
+                    <td className="py-2 pr-3 font-medium">{token.name}</td>
+                    <td className="py-2 pr-3 font-mono text-muted-foreground">{token.kind}</td>
+                    <td className="py-2 pr-3 text-muted-foreground">{formatTime(token.createdAt)}</td>
                     <td className="py-2 pr-3">
-                      {t.revokedAt ? (
-                        <Badge tone="neutral">Revoked</Badge>
+                      {token.revokedAt ? (
+                        <Badge tone="neutral">{t("Revoked")}</Badge>
                       ) : (
-                        <Badge tone="success">Active</Badge>
+                        <Badge tone="success">{t("Valid")}</Badge>
                       )}
                     </td>
                     <td className="py-2 text-right">
-                      {!t.revokedAt && t.kind !== "admin" ? (
+                      {!token.revokedAt && token.kind !== "admin" ? (
                         <Button
                           variant="ghost"
                           size="icon-sm"
-                          aria-label={`Revoke ${t.name}`}
-                          title="Revoke"
-                          onClick={() => setConfirm({ kind: "token", id: t.id, name: t.name })}
+                          aria-label={t("Revoke {name}", { name: token.name })}
+                          title={t("Revoke")}
+                          onClick={() => setConfirm({ kind: "token", id: token.id, name: token.name })}
                         >
                           <Trash2 />
                         </Button>
@@ -255,10 +256,10 @@ export function SettingsPage() {
           )}
         </Section>
 
-        <Section title="Data source credentials">
+        <Section title={t("Data source credentials")}>
           <form onSubmit={saveSecret} className="mb-4 flex flex-wrap items-end gap-2">
             <div className="flex min-w-[150px] flex-1 flex-col gap-1.5">
-              <Label htmlFor="secret-name">Name</Label>
+              <Label htmlFor="secret-name">{t("Name")}</Label>
               <Input
                 id="secret-name"
                 value={secretName}
@@ -269,7 +270,7 @@ export function SettingsPage() {
               />
             </div>
             <div className="flex min-w-[180px] flex-[1.4] flex-col gap-1.5">
-              <Label htmlFor="secret-value">Value</Label>
+              <Label htmlFor="secret-value">{t("Value")}</Label>
               <Input
                 id="secret-value"
                 type="password"
@@ -280,7 +281,7 @@ export function SettingsPage() {
               />
             </div>
             <Button type="submit" size="sm" variant="outline" disabled={secretBusy}>
-              Save
+              {t("Save")}
             </Button>
           </form>
           {secretError ? (
@@ -291,7 +292,7 @@ export function SettingsPage() {
           {secretsQ.error ? (
             <div className="text-xs text-destructive">{errorMessage(secretsQ.error)}</div>
           ) : (secretsQ.data?.secrets.length ?? 0) === 0 ? (
-            <div className="text-xs text-muted-foreground">No credentials</div>
+            <div className="text-xs text-muted-foreground">{t("No credentials")}</div>
           ) : (
             <table className="w-full text-xs">
               <tbody>
@@ -303,8 +304,8 @@ export function SettingsPage() {
                       <Button
                         variant="ghost"
                         size="icon-sm"
-                        aria-label={`Delete ${s.name}`}
-                        title="Delete"
+                        aria-label={t("Delete {name}", { name: s.name })}
+                        title={t("Delete")}
                         onClick={() => setConfirm({ kind: "secret", id: s.name, name: s.name })}
                       >
                         <Trash2 />
@@ -317,14 +318,14 @@ export function SettingsPage() {
           )}
         </Section>
 
-        <Section title="Agent skill">
+        <Section title={t("Agent skill")}>
           <div className="flex items-center gap-1.5">
             <Input
               readOnly
               value={`${window.location.origin}/skill.md`}
               onFocus={(e) => e.currentTarget.select()}
               className="font-mono text-xs"
-              aria-label="Skill URL"
+              aria-label={t("Skill URL")}
             />
             <Button
               variant="outline"
@@ -332,7 +333,7 @@ export function SettingsPage() {
               onClick={() => copy(`${window.location.origin}/skill.md`, "skill")}
             >
               <Copy />
-              {copied === "skill" ? "Copied" : "Copy"}
+              {copied === "skill" ? t("Copied") : t("Copy")}
             </Button>
           </div>
         </Section>
@@ -341,7 +342,7 @@ export function SettingsPage() {
       <Dialog open={tokenDialog} onOpenChange={(open) => (open ? setTokenDialog(true) : closeTokenDialog())}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Create agent token</DialogTitle>
+            <DialogTitle>{t("Create agent token")}</DialogTitle>
           </DialogHeader>
           {newToken ? (
             <div className="space-y-3">
@@ -349,16 +350,16 @@ export function SettingsPage() {
                 <div className="break-all font-mono text-xs leading-5">{newToken}</div>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs text-muted-foreground">Shown once.</span>
+                <span className="text-xs text-muted-foreground">{t("Shown once.")}</span>
                 <Button variant="outline" size="sm" onClick={() => copy(newToken, "new-token")}>
                   <Copy />
-                  {copied === "new-token" ? "Copied" : "Copy"}
+                  {copied === "new-token" ? t("Copied") : t("Copy")}
                 </Button>
               </div>
             </div>
           ) : (
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="token-name">Name</Label>
+              <Label htmlFor="token-name">{t("Name")}</Label>
               <Input
                 id="token-name"
                 value={tokenName}
@@ -376,15 +377,15 @@ export function SettingsPage() {
           <DialogFooter>
             {newToken ? (
               <Button size="sm" onClick={closeTokenDialog}>
-                Done
+                {t("Done")}
               </Button>
             ) : (
               <>
                 <Button variant="outline" size="sm" onClick={closeTokenDialog}>
-                  Cancel
+                  {t("Cancel")}
                 </Button>
                 <Button size="sm" onClick={createToken} disabled={tokenBusy || !tokenName.trim()}>
-                  Create
+                  {t("Create")}
                 </Button>
               </>
             )}
@@ -396,20 +397,22 @@ export function SettingsPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {confirm?.kind === "token" ? `Revoke ${confirm?.name}?` : `Delete ${confirm?.name}?`}
+              {confirm?.kind === "token"
+                ? t("Revoke {name}?", { name: confirm?.name ?? "" })
+                : t("Delete {name}?", { name: confirm?.name ?? "" })}
             </DialogTitle>
             <DialogDescription>
               {confirm?.kind === "token"
-                ? "Requests using this token will be rejected."
-                : "Programs using it will receive null."}
+                ? t("Requests using this token will be rejected.")
+                : t("Programs using it will receive null.")}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" size="sm" onClick={() => setConfirm(null)}>
-              Cancel
+              {t("Cancel")}
             </Button>
             <Button variant="destructive" size="sm" onClick={doConfirm} disabled={confirmBusy}>
-              {confirm?.kind === "token" ? "Revoke" : "Delete"}
+              {confirm?.kind === "token" ? t("Revoke") : t("Delete")}
             </Button>
           </DialogFooter>
         </DialogContent>

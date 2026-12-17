@@ -2,12 +2,12 @@ import { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { RefreshCw } from "lucide-react";
 import { api, triggerSummary, type OrbEvent, type ProgramSummary } from "@/lib/api";
+import { t } from "@/lib/i18n";
 import { errorMessage, useAsync } from "@/lib/hooks";
 import { useRealtime } from "@/lib/realtime";
 import { formatRelativeTime, cn } from "@/lib/utils";
 import { PageHeader } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 
 interface RunInfo {
   level: string;
@@ -57,7 +57,7 @@ export function ProgramsPage() {
   return (
     <div>
       <PageHeader title="Programs">
-        <Button variant="outline" size="icon" onClick={reload} aria-label="Refresh" title="Refresh">
+        <Button variant="outline" size="icon" onClick={reload} aria-label={t("Refresh")} title={t("Refresh")}>
           <RefreshCw />
         </Button>
       </PageHeader>
@@ -66,32 +66,32 @@ export function ProgramsPage() {
         <div className="flex items-center gap-3 py-6 text-sm text-destructive">
           {errorMessage(programsQ.error)}
           <Button variant="outline" size="sm" onClick={programsQ.reload}>
-            Retry
+            {t("Retry")}
           </Button>
         </div>
       ) : programsQ.loading && !programsQ.data ? (
-        <div className="py-10 text-xs text-muted-foreground">Loading…</div>
+        <div className="py-10 text-xs text-muted-foreground">{t("Loading…")}</div>
       ) : programs.length === 0 ? (
         <div className="rounded-md border border-dashed border-border py-12 text-center text-xs text-muted-foreground">
-          No programs
+          {t("No programs")}
         </div>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[720px] border-collapse text-sm">
             <thead>
               <tr className="border-b border-border text-left text-xs text-muted-foreground">
-                <th className="py-2 pr-4 font-normal">Name</th>
-                <th className="py-2 pr-4 font-normal">Status</th>
-                <th className="py-2 pr-4 font-normal">Triggers</th>
-                <th className="py-2 pr-4 font-normal">Version</th>
-                <th className="py-2 pr-4 font-normal">Last run</th>
-                <th className="py-2 pr-0 font-normal text-right">Updated</th>
+                <th className="py-2 pr-4 font-normal">{t("Name")}</th>
+                <th className="py-2 pr-4 font-normal">{t("Status")}</th>
+                <th className="py-2 pr-4 font-normal">{t("Triggers")}</th>
+                <th className="py-2 pr-4 font-normal">{t("Version")}</th>
+                <th className="py-2 pr-4 font-normal">{t("Last run")}</th>
+                <th className="py-2 pr-0 text-right font-normal">{t("Updated")}</th>
               </tr>
             </thead>
             <tbody>
               {programs.map((p) => {
                 const run = lastRuns.get(p.id);
-                const triggers = p.triggers.map(triggerSummary).join(" · ") || "manual";
+                const triggers = p.triggers.map(triggerSummary).join(" · ") || t("manual");
                 return (
                   <tr
                     key={p.id}
@@ -110,7 +110,7 @@ export function ProgramsPage() {
                           )}
                           aria-hidden
                         />
-                        {p.enabled ? "Enabled" : "Disabled"}
+                        {p.enabled ? t("Enabled") : t("Disabled")}
                       </span>
                     </td>
                     <td className="max-w-[280px] truncate py-2.5 pr-4 text-xs text-muted-foreground" title={triggers}>
@@ -150,13 +150,6 @@ export function ProgramsPage() {
           </table>
         </div>
       )}
-
-      {programsQ.data && eventsQ.error ? (
-        <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
-          Last run unavailable
-          <Badge tone="outline">events</Badge>
-        </div>
-      ) : null}
     </div>
   );
 }

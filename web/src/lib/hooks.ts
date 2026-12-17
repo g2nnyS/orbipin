@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DependencyList } from "react";
 import { ApiError } from "./api";
+import { t } from "./i18n";
 
 export function useAsync<T>(loader: (signal: AbortSignal) => Promise<T>, deps: DependencyList) {
   const [data, setData] = useState<T | null>(null);
@@ -58,7 +59,28 @@ export function useCopy(timeout = 1400) {
 }
 
 export function errorMessage(err: unknown): string {
-  if (err instanceof ApiError) return err.message || err.code;
+  if (err instanceof ApiError) {
+    switch (err.code) {
+      case "network_error":
+        return t("Cannot reach server");
+      case "unauthorized":
+        return t("Unauthorized");
+      case "invalid_code":
+        return t("Pairing code is invalid or expired");
+      case "program_disabled":
+        return t("Program is disabled");
+      case "surface_ended":
+        return t("Surface has ended");
+      case "surface_not_active":
+        return t("Surface is not active");
+      case "program_not_found":
+        return t("Program not found");
+      case "device_not_found":
+        return t("Device not found");
+      default:
+        return err.message || err.code;
+    }
+  }
   if (err instanceof Error) return err.message;
-  return "Something went wrong";
+  return t("Something went wrong");
 }
