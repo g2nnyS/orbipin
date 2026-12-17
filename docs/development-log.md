@@ -59,3 +59,9 @@
 - Computer Use 模拟器端到端验证（iPhone 17 Pro, iOS 26.3）：配对、实时 Surface 渲染、锁屏 Live Activity（进度条/徽章/按钮均为品牌色）、点击“我到了”按钮触发 `LiveActivityIntent` 并使 Server 收到 `POST /api/v1/actions`（`action.received: mark-arrived`）、灵动岛 compact leading/trailing 正常显示。
 - 通过共享 `OrbiPinUI` 离屏渲染快照核对系统四尺寸、锁屏圆形/矩形/单行、菜单栏与内联摘要布局；系统小组件上屏需首页长按添加，Computer Use 不支持长按手势，留待手动/真机确认。
 - 真机签名、App Group 注册、APNs `.p8` 投递与 App Store Archive 仍需在 Apple Developer 账号侧完成，步骤见 `apple/README.md`。
+
+### 9. 协议一致性与交互体验打磨
+- Live Activity 编码口径对齐服务端：`ViewDocument` 解码时保留原始 JSON（含 `data`/`$ref`/`when`），`liveActivityView` 对原始文档做同样的 4 KB 裁剪且不展开绑定值；客户端本地创建活动实际编码约 3856 字节，与服务端 `CheckLiveActivitySize` 计算一致，避免绑定反复引用导致服务端放行但客户端超限。新增单测覆盖“重复绑定展开会超 4 KB 但原始裁剪安全”（macOS 逻辑测试 16 项通过）。
+- iOS 配对体验：配对码使用数字键盘并限定 6 位数字、输入满 6 位自动提交、成功/失败触觉反馈、编辑时清除旧错误。
+- macOS 配对页改为居中布局与品牌色主按钮，配对码规则与 iOS 一致；用 Computer Use 实测配对成功并渲染卡片列表。
+- App 卡片预览 `toggle` 增加乐观更新与失败回滚，Computer Use 实测开启状态即时切换（0 → 1）且 Server 收到 `POST /api/v1/actions`（202）。

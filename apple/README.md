@@ -50,8 +50,10 @@ xcodebuild -project OrbiPin.xcodeproj -scheme OrbiPinMac \
 
 已在 iPhone 17 Pro（iOS 26.3）模拟器配合本机 Server 完成端到端走查：
 
-- 配对流程（服务器地址 + 配对码）成功，WebSocket 连接态与推送注册态正常显示；Server 发布新 Surface 后 App 列表实时更新并渲染 View v2 原语（symbol/text/badge/timer/date/progress/sparkline）。
+- 配对流程（服务器地址 + 配对码）成功：配对码输入仅允许数字、最多 6 位并在第 6 位自动提交，成功后触觉反馈；WebSocket 连接态与推送注册态正常显示；Server 发布新 Surface 后 App 列表实时更新并渲染 View v2 原语（symbol/text/badge/timer/date/progress/sparkline/toggle/button）。
+- App 内 `toggle` 切换即时乐观更新（AX 状态 0 → 1），同时回传 `POST /api/v1/actions`（202）；失败时回滚本地开关状态。
 - Live Activity 在锁屏与灵动岛正常呈现：锁屏卡片使用 `lockScreen` 变体并显示品牌色进度条与按钮，`LiveActivityIntent` 按钮点击回传 `POST /api/v1/actions`（Server 记录 `action.received`）；灵动岛 compact leading 显示 SF Symbol、compact trailing 显示系统计时器。
+- macOS App 使用 Computer Use 实际配对并渲染卡片列表（品牌色进度条/徽章/Sparkline），配对页居中、品牌色主按钮。
 - 小组件四尺寸与锁屏三形态通过共享 `OrbiPinUI` 渲染快照核对；系统小组件上屏需首页长按添加（Computer Use 不支持长按手势），留待手动确认。
 
 ## 工作机制
@@ -62,7 +64,7 @@ xcodebuild -project OrbiPin.xcodeproj -scheme OrbiPinMac \
 4. **通用 Renderer**：`NodeView` 用原生 SwiftUI 渲染 `hstack/vstack/zstack/grid/spacer/divider`、`text/symbol/image/shape/badge`、`timer/date/progress/gauge/sparkline`、`button/toggle/link`，统一处理 `frame` / `padding` / 字体设计（`default`/`rounded`/`serif`/`monospaced`）/ 语义色；品牌色由 `OrbiPalette.brandColor` 显式提供动态色，App、Widget 与 Live Activity 表现一致。
 5. **能力约束与降级**：`OrbiViewCapabilities` 按展示面派生能力（交互、Link、远程图片、单行、内联折叠）。不支持的按钮/开关降级为静态控件，Link 降级为普通文本，远程图片降级为 `photo` 占位图；锁屏单行形态折叠为系统 `Label`/`Text` 摘要。
 6. **Widget**：`AppIntentTimelineProvider` 拉取设备状态，通过 `WidgetFamily.orbiVariant` 选择系统四尺寸或锁屏三形态变体（macOS 扩展仅暴露四尺寸系统 Widget）；Timeline 加载阶段用 `ImageCache` 预取并降采样远程图片到共享容器（超时/失败回退占位）。Widget 内按钮与开关使用预编译 `OrbiPinActionIntent` 回传 `POST /api/v1/actions`。
-7. **Live Activity**：`OrbiPinActivityAttributes` 仅含 `surfaceId`；`ContentState` 字段与服务端 APNs `content-state` 严格一致（`surfaceId`、`version`、`title`、`view`、`updatedAt`）。`ContentState.view` 使用 `ViewDocument.liveActivityView` 仅编码 `root`、`lockScreen` 与 7 个灵动岛变体（样例编码后约 3 KB，满足 Apple 4 KB 上限）。锁屏使用 `lockScreen` 变体；灵动岛分别使用 `islandMinimal`、`islandCompactLeading/Trailing` 与 `islandExpandedLeading/Trailing/Center/Bottom` 四个独立区域；交互使用 `LiveActivityIntent`。
+7. **Live Activity**：`OrbiPinActivityAttributes` 仅含 `surfaceId`；`ContentState` 字段与服务端 APNs `content-state` 严格一致（`surfaceId`、`version`、`title`、`view`、`updatedAt`）。`ContentState.view` 使用 `ViewDocument.liveActivityView` 仅保留 `root`、`data`、`lockScreen` 与 7 个灵动岛变体，并保留原始 `data`/`$ref` 绑定不展开，与服务端 4 KB 校验口径一致（样例编码后约 3.8 KB，满足 Apple 4 KB 上限）。锁屏使用 `lockScreen` 变体；灵动岛分别使用 `islandMinimal`、`islandCompactLeading/Trailing` 与 `islandExpandedLeading/Trailing/Center/Bottom` 四个独立区域；交互使用 `LiveActivityIntent`。
 8. **系统计时与日期**：`timer` 使用 `Text(timerInterval:pauseTime:countsDown:showsHours:)`，`date` 的 `relative`/`offset` 使用 `Text(date, style:)`，均由系统自动刷新，不轮询服务器；`sparkline` 使用 SwiftUI `Shape` 绘制。
 9. **语言**：资源按系统语言自动切换英文与简体中文（`en.lproj`、`zh-Hans.lproj`），应用内不提供手动语言开关。
 
