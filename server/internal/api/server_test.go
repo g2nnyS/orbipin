@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gorilla/websocket"
+
 	"github.com/orbipin/orbipin/server/internal/api"
 	"github.com/orbipin/orbipin/server/internal/apns"
 	"github.com/orbipin/orbipin/server/internal/bus"
@@ -67,7 +69,7 @@ func (e *testEnv) boot() {
 		e.t.Fatalf("api: %v", err)
 	}
 	e.srv = srv
-	e.httpSrv = httptest.NewServer(srv.Handler())
+	e.httpSrv = httptest.NewServer(api.WithLogging(srv.Handler()))
 }
 
 func (e *testEnv) restart() {
@@ -209,6 +211,53 @@ func eventData(t *testing.T, ev map[string]any) map[string]any {
 		t.Fatalf("event data is not object: %v", ev)
 	}
 	return m
+}
+
+func TestWebSocketStreamsEvents(t *testing.T) {
+	e := newTestEnv(t)
+	wsURL := "ws" + strings.TrimPrefix(e.httpSrv.URL, "http") + "/api/v1/ws?token=" + testAdminToken
+	conn, resp, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		status := 0
+		if resp != nil {
+			status = resp.StatusCode
+		}
+		t.Fatalf("dial websocket: %v (status=%d)", err, status)
+	}
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	var hello map[string]any
+	if err := conn.ReadJSON(&hello); err != nil {
+		t.Fatalf("read hello: %v", err)
+	}
+	if hello["type"] != "hello" {
+		t.Fatalf("expected hello, got %v", hello)
+	}
+	// Pairing a device broadcasts events to connected subscribers.
+	e.mustStatus(201, "POST", "/api/v1/pairing-codes", testAdminToken, nil)
+	// Trigger an event via pairing; reuse a fresh code.
+	out := e.mustStatus(201, "POST", "/api/v1/pairing-codes", testAdminToken, nil)
+	code, _ := out["code"].(string)
+	e.mustStatus(200, "POST", "/api/v1/pair", "", map[string]any{
+		"code": code, "name": "WS iPhone", "platform": "ios",
+	})
+	gotEvent := false
+	for i := 0; i < 4; i++ {
+		var msg map[string]any
+		if err := conn.ReadJSON(&msg); err != nil {
+			t.Fatalf("read ws message: %v", err)
+		}
+		if msg["type"] == "event" {
+			ev, _ := msg["event"].(map[string]any)
+			if ev != nil && ev["type"] == "device.paired" {
+				gotEvent = true
+				break
+			}
+		}
+	}
+	if !gotEvent {
+		t.Fatal("did not receive device.paired event over websocket")
+	}
 }
 
 func TestAuthSkillAndTokens(t *testing.T) {
