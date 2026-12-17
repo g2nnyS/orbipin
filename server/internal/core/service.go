@@ -133,9 +133,7 @@ func (s *Service) ListDevices() ([]model.Device, error) {
 		return nil, err
 	}
 	for i := range devices {
-		if s.IsDeviceOnline(devices[i].ID) {
-			devices[i].Online = true
-		}
+		devices[i].Online = s.IsDeviceOnline(devices[i].ID)
 	}
 	return devices, nil
 }
