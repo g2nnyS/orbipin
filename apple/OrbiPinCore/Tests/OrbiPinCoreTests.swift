@@ -359,6 +359,47 @@ final class OrbiPinCoreTests: XCTestCase {
         XCTAssertEqual(document.node(for: .widgetSmall), document.root)
     }
 
+    private struct ActivityContentStateEnvelope: Encodable {
+        let surfaceId: String
+        let version: Int
+        let title: String
+        let view: ViewDocument
+        let updatedAt: String
+    }
+
+    func testLiveActivityViewDropsWidgetAndMenuBarVariants() throws {
+        let url = try XCTUnwrap(
+            Bundle(for: OrbiPinCoreTests.self).url(forResource: "sample-surface", withExtension: "json")
+        )
+        let fixture = try JSONDecoder().decode(SampleFixture.self, from: Data(contentsOf: url))
+        let filtered = fixture.view.liveActivityView
+
+        XCTAssertNotNil(filtered.variants?.lockScreen)
+        XCTAssertNotNil(filtered.variants?.islandCompactLeading)
+        XCTAssertNotNil(filtered.variants?.islandCompactTrailing)
+        XCTAssertNotNil(filtered.variants?.islandExpandedBottom)
+        XCTAssertNil(filtered.variants?.widgetSmall)
+        XCTAssertNil(filtered.variants?.widgetMedium)
+        XCTAssertNil(filtered.variants?.widgetLarge)
+        XCTAssertNil(filtered.variants?.widgetExtraLarge)
+        XCTAssertNil(filtered.variants?.lockScreenCircular)
+        XCTAssertNil(filtered.variants?.lockScreenRectangular)
+        XCTAssertNil(filtered.variants?.lockScreenInline)
+        XCTAssertNil(filtered.variants?.menuBar)
+        XCTAssertEqual(filtered.root, fixture.view.root)
+
+        // The encoded ContentState payload must fit Apple's 4 KB limit.
+        let envelope = ActivityContentStateEnvelope(
+            surfaceId: "srf_abc",
+            version: 1,
+            title: fixture.title,
+            view: filtered,
+            updatedAt: "2026-12-17T06:10:00Z"
+        )
+        let encoded = try JSONEncoder().encode(envelope)
+        XCTAssertLessThanOrEqual(encoded.count, 4096, "Live Activity content state is \(encoded.count) bytes")
+    }
+
     func testImageURLCollection() {
         let doc = ViewDocument(
             root: ViewNode(kind: .hstack(HStackNode(children: [

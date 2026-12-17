@@ -1,5 +1,10 @@
 import OrbiPinCore
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Controlled semantic palette. All colors are system dynamic colors so they adapt
 /// to light and dark appearance and system rendering modes without gradients or decoration.
@@ -12,10 +17,30 @@ public struct OrbiPalette {
     public var warning: Color
     public var danger: Color
 
+    /// Brand accent shared with the Web Dashboard tokens (light `#377659`, dark `#59B185`).
+    /// Resolved explicitly so the renderer renders identically in the app, widgets and
+    /// Live Activities without depending on bundle accent-color resolution.
+    public static let brandColor: Color = {
+        #if canImport(UIKit)
+        return Color(uiColor: UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(red: 0x59 / 255.0, green: 0xB1 / 255.0, blue: 0x85 / 255.0, alpha: 1)
+                : UIColor(red: 0x37 / 255.0, green: 0x76 / 255.0, blue: 0x59 / 255.0, alpha: 1)
+        })
+        #else
+        return Color(nsColor: NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            return isDark
+                ? NSColor(srgbRed: 0x59 / 255.0, green: 0xB1 / 255.0, blue: 0x85 / 255.0, alpha: 1)
+                : NSColor(srgbRed: 0x37 / 255.0, green: 0x76 / 255.0, blue: 0x59 / 255.0, alpha: 1)
+        })
+        #endif
+    }()
+
     public init(
         text: Color = .primary,
         muted: Color = .secondary,
-        brand: Color = .accentColor,
+        brand: Color = OrbiPalette.brandColor,
         accent: Color = .indigo,
         success: Color = .green,
         warning: Color = .orange,

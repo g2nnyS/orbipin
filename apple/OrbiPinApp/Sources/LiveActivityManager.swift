@@ -241,7 +241,7 @@ final class LiveActivityManager {
             surfaceId: surface.id,
             version: surface.version,
             title: surface.title,
-            view: surface.view,
+            view: surface.view.liveActivityView,
             updatedAt: surface.updatedAt
         )
     }

@@ -960,6 +960,29 @@ public struct ViewDocument: Equatable, Hashable, Sendable {
         }
         return ordered
     }
+
+    /// Returns a copy limited to `root` and the Lock Screen / Dynamic Island variants,
+    /// matching the protocol's Live Activity content-state subset and 4 KB budget.
+    public var liveActivityView: ViewDocument {
+        guard let variants else {
+            return self
+        }
+        let selected = ViewVariants(
+            lockScreen: variants.lockScreen,
+            islandMinimal: variants.islandMinimal,
+            islandCompactLeading: variants.islandCompactLeading,
+            islandCompactTrailing: variants.islandCompactTrailing,
+            islandExpandedLeading: variants.islandExpandedLeading,
+            islandExpandedTrailing: variants.islandExpandedTrailing,
+            islandExpandedCenter: variants.islandExpandedCenter,
+            islandExpandedBottom: variants.islandExpandedBottom
+        )
+        return ViewDocument(
+            version: version,
+            root: root,
+            variants: selected.isEmpty ? nil : selected
+        )
+    }
 }
 
 extension ViewDocument: Codable {
