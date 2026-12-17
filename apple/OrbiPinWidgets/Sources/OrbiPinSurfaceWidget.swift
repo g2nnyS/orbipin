@@ -13,11 +13,18 @@ struct OrbiPinSurfaceWidget: Widget {
             provider: OrbiPinTimelineProvider()
         ) { entry in
             OrbiPinWidgetEntryView(entry: entry)
-                .containerBackground(.fill.tertiary, for: .widget)
         }
         .configurationDisplayName("OrbiPin")
         .description("widget.gallery.description")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge])
+        .supportedFamilies([
+            .systemSmall,
+            .systemMedium,
+            .systemLarge,
+            .systemExtraLarge,
+            .accessoryCircular,
+            .accessoryRectangular,
+            .accessoryInline,
+        ])
     }
 }
 
@@ -25,17 +32,47 @@ struct OrbiPinWidgetEntryView: View {
     @Environment(\.widgetFamily) private var family
     let entry: OrbiPinWidgetEntry
 
+    private var isAccessory: Bool {
+        switch family {
+        case .accessoryCircular, .accessoryRectangular, .accessoryInline:
+            return true
+        default:
+            return false
+        }
+    }
+
     var body: some View {
+        if isAccessory {
+            content
+                .containerBackground(.clear, for: .widget)
+        } else {
+            content
+                .containerBackground(.fill.tertiary, for: .widget)
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         switch entry.status {
         case .surface:
             if let surface = entry.surface {
-                OrbiPinView(
-                    document: surface.view,
-                    variant: variant,
-                    surfaceId: surface.id,
-                    interaction: WidgetInteraction.make()
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                if family == .accessoryInline {
+                    OrbiPinInlineView(document: surface.view, fallbackText: surface.title)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    OrbiPinView(
+                        document: surface.view,
+                        variant: family.orbiVariant,
+                        surfaceId: surface.id,
+                        interaction: WidgetInteraction.make(),
+                        context: .widget
+                    )
+                    .frame(
+                        maxWidth: .infinity,
+                        maxHeight: .infinity,
+                        alignment: family == .accessoryCircular ? .center : .topLeading
+                    )
+                }
             } else {
                 messageView("widget.state.ended")
             }
@@ -53,27 +90,27 @@ struct OrbiPinWidgetEntryView: View {
         }
     }
 
-    private var variant: ViewVariant {
-        switch family {
-        case .systemSmall:
-            return .widgetSmall
-        case .systemMedium:
-            return .widgetMedium
-        case .systemLarge:
-            return .widgetLarge
-        case .systemExtraLarge:
-            return .widgetExtraLarge
-        default:
-            return .widgetMedium
-        }
-    }
-
     private func messageView(_ key: String) -> some View {
         Text(LocalizedStringKey(key))
             .font(.system(.subheadline, design: .default))
             .foregroundStyle(.secondary)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+    }
+}
+
+extension WidgetFamily {
+    var orbiVariant: ViewVariant {
+        switch self {
+        case .systemSmall: return .widgetSmall
+        case .systemMedium: return .widgetMedium
+        case .systemLarge: return .widgetLarge
+        case .systemExtraLarge: return .widgetExtraLarge
+        case .accessoryCircular: return .lockScreenCircular
+        case .accessoryRectangular: return .lockScreenRectangular
+        case .accessoryInline: return .lockScreenInline
+        default: return .widgetMedium
+        }
     }
 }
 

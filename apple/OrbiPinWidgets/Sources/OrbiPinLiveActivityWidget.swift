@@ -18,7 +18,8 @@ struct OrbiPinLiveActivityWidget: Widget {
             document: state.view,
             variant: .lockScreen,
             surfaceId: state.surfaceId,
-            interaction: LiveActivityInteraction.make()
+            interaction: LiveActivityInteraction.make(),
+            context: .liveActivity
         )
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -28,60 +29,87 @@ struct OrbiPinLiveActivityWidget: Widget {
     private func dynamicIslandContent(state: OrbiPinActivityAttributes.ContentState) -> DynamicIsland {
         let document = state.view
         let interaction = LiveActivityInteraction.make()
-        let compact = IslandSplit.split(document.node(for: .islandCompact))
         return DynamicIsland {
-            DynamicIslandExpandedRegion(.bottom) {
-                OrbiPinView(
+            DynamicIslandExpandedRegion(.leading) {
+                expandedRegion(
                     document: document,
-                    variant: .islandExpanded,
+                    variant: .islandExpandedLeading,
                     surfaceId: state.surfaceId,
                     interaction: interaction
                 )
-                .padding(.top, 2)
+            }
+            DynamicIslandExpandedRegion(.trailing) {
+                expandedRegion(
+                    document: document,
+                    variant: .islandExpandedTrailing,
+                    surfaceId: state.surfaceId,
+                    interaction: interaction
+                )
+            }
+            DynamicIslandExpandedRegion(.center) {
+                expandedRegion(
+                    document: document,
+                    variant: .islandExpandedCenter,
+                    surfaceId: state.surfaceId,
+                    interaction: interaction
+                )
+            }
+            DynamicIslandExpandedRegion(.bottom) {
+                expandedRegion(
+                    document: document,
+                    variant: .islandExpandedBottom,
+                    surfaceId: state.surfaceId,
+                    interaction: interaction
+                )
             }
         } compactLeading: {
             OrbiPinView(
-                node: compact.leading,
+                document: document,
+                variant: .islandCompactLeading,
                 surfaceId: state.surfaceId,
-                interaction: interaction
+                interaction: interaction,
+                context: .liveActivity
             )
         } compactTrailing: {
-            if let trailing = compact.trailing {
-                OrbiPinView(
-                    node: trailing,
-                    surfaceId: state.surfaceId,
-                    interaction: interaction
-                )
-            }
+            OrbiPinView(
+                document: document,
+                variant: .islandCompactTrailing,
+                surfaceId: state.surfaceId,
+                interaction: interaction,
+                context: .liveActivity
+            )
         } minimal: {
             OrbiPinView(
                 document: document,
                 variant: .islandMinimal,
                 surfaceId: state.surfaceId,
-                interaction: interaction
+                interaction: interaction,
+                context: .liveActivity
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func expandedRegion(
+        document: ViewDocument,
+        variant: ViewVariant,
+        surfaceId: String,
+        interaction: OrbiPinInteraction
+    ) -> some View {
+        if let node = document.node(for: variant) {
+            OrbiPinView(
+                node: node,
+                variant: variant,
+                surfaceId: surfaceId,
+                interaction: interaction,
+                context: .liveActivity
             )
         }
     }
 }
 
-/// Splits the single horizontal `islandCompact` node into the leading and trailing
-/// compact Dynamic Island regions: the first child leads, the rest trail.
-enum IslandSplit {
-    static func split(_ node: ViewNode) -> (leading: ViewNode, trailing: ViewNode?) {
-        if case .stack(let stack) = node, stack.resolvedDirection == .horizontal, !stack.children.isEmpty {
-            let leading = stack.children[0]
-            let rest = Array(stack.children.dropFirst())
-            let trailing: ViewNode? = rest.isEmpty
-                ? nil
-                : .stack(StackNode(direction: .horizontal, gap: stack.gap, align: stack.align, children: rest))
-            return (leading, trailing)
-        }
-        return (node, nil)
-    }
-}
-
 /// Live Activity buttons and toggles use `LiveActivityIntent`, which the system runs
-/// in the app process.
+/// in the app process. Unsupported regions degrade to static controls in the renderer.
 enum LiveActivityInteraction {
     static func make() -> OrbiPinInteraction {
         OrbiPinInteraction(

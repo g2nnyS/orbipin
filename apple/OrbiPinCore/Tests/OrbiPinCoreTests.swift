@@ -23,72 +23,258 @@ final class OrbiPinCoreTests: XCTestCase {
         XCTAssertEqual(fixture.key, "ai-class-next")
         XCTAssertEqual(fixture.title, "人工智能技术基础")
         XCTAssertEqual(fixture.presentations, [.widget, .liveActivity])
-        XCTAssertEqual(fixture.view.version, 1)
+        XCTAssertEqual(fixture.view.version, 2)
 
-        guard case .stack(let root) = fixture.view.root else {
-            return XCTFail("root should be a stack")
+        guard case .vstack(let root) = fixture.view.root.kind else {
+            return XCTFail("root should be a vstack")
         }
-        XCTAssertEqual(root.resolvedDirection, .vertical)
         XCTAssertEqual(root.resolvedGap, 8)
-        XCTAssertEqual(root.children.count, 4)
+        // The conditional location note is hidden (showLocationChange = false).
+        XCTAssertEqual(root.children.count, 5)
 
-        // First row: symbol, text, spacer, badge
-        guard case .stack(let row) = root.children[0] else {
-            return XCTFail("first child should be a horizontal stack")
+        // Header row: symbol, bound text, spacer, badge.
+        guard case .hstack(let header) = root.children[0].kind else {
+            return XCTFail("first child should be an hstack")
         }
-        XCTAssertEqual(row.resolvedDirection, .horizontal)
-        XCTAssertEqual(row.resolvedAlign, .center)
-        XCTAssertEqual(row.children.count, 4)
+        XCTAssertEqual(header.resolvedAlign, .center)
+        XCTAssertEqual(header.children.count, 4)
+        guard case .text(let headerText) = header.children[1].kind else {
+            return XCTFail("expected bound header text")
+        }
+        XCTAssertEqual(headerText.text, "人工智能技术基础")
+        guard case .badge(let location) = header.children[3].kind else {
+            return XCTFail("expected location badge")
+        }
+        XCTAssertEqual(location.text, "A302")
 
-        // Timer node target parses RFC 3339 with offset.
-        guard case .stack(let timerRow) = root.children[1],
-              case .timer(let timer) = timerRow.children[1]
+        // Timer row: label, timer, spacer, bound date.
+        guard case .hstack(let timerRow) = root.children[1].kind,
+              case .timer(let timer) = timerRow.children[1].kind
         else {
             return XCTFail("expected timer node")
         }
         XCTAssertNotNil(timer.targetDate)
         XCTAssertEqual(timer.resolvedDirection, .down)
         XCTAssertEqual(timer.resolvedStyle, .title)
+        XCTAssertEqual(timer.weight, .semibold)
+        XCTAssertEqual(timer.design, .rounded)
+        guard case .date(let dateNode) = timerRow.children[3].kind else {
+            return XCTFail("expected date node")
+        }
+        XCTAssertEqual(dateNode.resolvedFormat, .time)
+        XCTAssertNotNil(dateNode.dateValue)
 
-        // Variant resolution and root fallback.
-        guard case .stack(let small) = fixture.view.node(for: .widgetSmall) else {
-            return XCTFail("widgetSmall variant should be a stack")
+        // Progress and sparkline use values bound from data.
+        guard case .progress(let progress) = root.children[2].kind else {
+            return XCTFail("expected progress node")
+        }
+        XCTAssertEqual(progress.value, 0.35, accuracy: 0.0001)
+        guard case .sparkline(let sparkline) = root.children[3].kind else {
+            return XCTFail("expected sparkline node")
+        }
+        XCTAssertEqual(sparkline.values.count, 7)
+        XCTAssertEqual(sparkline.resolvedStyle, .line)
+
+        // Arrived = false keeps the button and drops the arrived badge.
+        guard case .hstack(let actions) = root.children[4].kind else {
+            return XCTFail("expected action row")
+        }
+        let kinds = actions.children.map { child -> String in
+            switch child.kind {
+            case .button: return "button"
+            case .badge: return "badge"
+            case .spacer: return "spacer"
+            case .link: return "link"
+            default: return "other"
+            }
+        }
+        XCTAssertEqual(kinds, ["button", "spacer", "link"])
+        guard case .button(let button) = actions.children[0].kind else {
+            return XCTFail("expected arrive button")
+        }
+        XCTAssertEqual(button.actionId, "mark-arrived")
+
+        // Independent per-surface variants.
+        guard case .vstack(let small) = fixture.view.node(for: .widgetSmall)?.kind else {
+            return XCTFail("widgetSmall variant should be a vstack")
         }
         XCTAssertEqual(small.children.count, 3)
-        XCTAssertEqual(fixture.view.node(for: .lockScreen), fixture.view.root)
-        XCTAssertEqual(fixture.view.node(for: .menuBar), fixture.view.variants?.menuBar)
+        guard case .hstack(let smallTimerRow) = small.children[2].kind,
+              case .shape(let dot) = smallTimerRow.children[0].kind
+        else {
+            return XCTFail("widgetSmall should contain a dot shape and timer")
+        }
+        XCTAssertEqual(dot.resolvedKind, .circle)
+        XCTAssertEqual(smallTimerRow.children[0].common.frame?.width, .points(8))
+        XCTAssertEqual(smallTimerRow.children[0].common.frame?.height, .points(8))
+
+        guard case .gauge(let circularGauge) = fixture.view.node(for: .lockScreenCircular)?.kind else {
+            return XCTFail("lockScreenCircular variant should be a gauge")
+        }
+        XCTAssertEqual(circularGauge.value, 0.35, accuracy: 0.0001)
+        XCTAssertEqual(fixture.view.node(for: .lockScreenRectangular)?.kind.isVStack, true)
+
+        guard case .symbol = fixture.view.node(for: .islandMinimal)?.kind else {
+            return XCTFail("islandMinimal variant should be a symbol")
+        }
+        guard case .symbol = fixture.view.node(for: .islandCompactLeading)?.kind else {
+            return XCTFail("islandCompactLeading should exist")
+        }
+        guard case .timer = fixture.view.node(for: .islandCompactTrailing)?.kind else {
+            return XCTFail("islandCompactTrailing should be a timer")
+        }
+        guard case .hstack(let expandedLeading) = fixture.view.node(for: .islandExpandedLeading)?.kind else {
+            return XCTFail("islandExpandedLeading should exist")
+        }
+        XCTAssertEqual(expandedLeading.children.count, 2)
+        guard case .date = fixture.view.node(for: .islandExpandedTrailing)?.kind else {
+            return XCTFail("islandExpandedTrailing should be a date")
+        }
+        guard case .hstack(let expandedBottom) = fixture.view.node(for: .islandExpandedBottom)?.kind else {
+            return XCTFail("islandExpandedBottom should exist")
+        }
+        // 距上课, timer, spacer, button (arrived = false drops the badge)
+        XCTAssertEqual(expandedBottom.children.count, 4)
+
+        guard case .hstack(let menuBar) = fixture.view.node(for: .menuBar)?.kind else {
+            return XCTFail("menuBar variant should be an hstack")
+        }
+        XCTAssertEqual(menuBar.children.count, 2)
+    }
+
+    // MARK: - Data binding & conditions
+
+    func testDataBindingConditionResolutionAndMissingRef() throws {
+        let json = """
+        {
+          "version": 2,
+          "data": {
+            "title": "Hello",
+            "progress": 0.5,
+            "tone": "success",
+            "trend": [1, 2, 3],
+            "room": "A302",
+            "flag": true,
+            "count": 3
+          },
+          "root": {
+            "type": "vstack",
+            "children": [
+              { "type": "text", "text": { "$ref": "title" }, "color": { "$ref": "tone" } },
+              { "type": "progress", "value": { "$ref": "progress" } },
+              { "type": "sparkline", "values": { "$ref": "trend" }, "frame": { "width": "fill", "height": 32 } },
+              { "type": "button", "label": "Go", "actionId": "go", "params": { "room": { "$ref": "room" } }, "disabled": { "$ref": "flag" } },
+              { "type": "badge", "text": "always" },
+              { "type": "text", "text": "hidden", "when": { "ref": "flag", "op": "eq", "value": false } },
+              { "type": "text", "text": "shown", "when": { "all": [{ "ref": "count", "op": "gte", "value": 3 }, { "not": { "ref": "missing" } }] } }
+            ]
+          }
+        }
+        """
+        let document = try JSONDecoder().decode(ViewDocument.self, from: Data(json.utf8))
+        guard case .vstack(let root) = document.root.kind else { return XCTFail("root vstack expected") }
+        XCTAssertEqual(root.children.count, 6)
+        guard case .text(let text) = root.children[0].kind else { return XCTFail("text expected") }
+        XCTAssertEqual(text.text, "Hello")
+        XCTAssertEqual(text.resolvedColor, .success)
+        guard case .progress(let progress) = root.children[1].kind else { return XCTFail("progress expected") }
+        XCTAssertEqual(progress.value, 0.5, accuracy: 0.0001)
+        guard case .sparkline(let sparkline) = root.children[2].kind else { return XCTFail("sparkline expected") }
+        XCTAssertEqual(sparkline.values, [1, 2, 3])
+        guard case .button(let button) = root.children[3].kind else { return XCTFail("button expected") }
+        XCTAssertEqual(button.params, ["room": "A302"])
+        XCTAssertEqual(button.disabled, true)
+        guard case .text(let shown) = root.children[5].kind else { return XCTFail("conditionally shown text expected") }
+        XCTAssertEqual(shown.text, "shown")
+
+        let missingRef = Data(#"{"version":2,"root":{"type":"text","text":{"$ref":"nope"}}}"#.utf8)
+        XCTAssertThrowsError(try JSONDecoder().decode(ViewDocument.self, from: missingRef))
+
+        let hiddenRoot = Data(#"{"version":2,"data":{"on":false},"root":{"type":"vstack","children":[{"type":"text","text":"x","when":{"ref":"on"}}]}}"#.utf8)
+        let hiddenDoc = try JSONDecoder().decode(ViewDocument.self, from: hiddenRoot)
+        guard case .vstack(let emptyRoot) = hiddenDoc.root.kind else { return XCTFail("vstack expected") }
+        XCTAssertTrue(emptyRoot.children.isEmpty)
+    }
+
+    func testVariantFallbackRules() throws {
+        let lock = ViewNode(kind: .text(TextNode(text: "Lock")))
+        let minimal = ViewNode(kind: .symbol(SymbolNode(name: "graduationcap.fill")))
+        let document = ViewDocument(
+            root: ViewNode(kind: .text(TextNode(text: "Root"))),
+            variants: ViewVariants(lockScreen: lock, islandMinimal: minimal)
+        )
+        // Compact leading falls back to islandMinimal, trailing is omitted.
+        XCTAssertEqual(document.node(for: .islandCompactLeading), minimal)
+        XCTAssertNil(document.node(for: .islandCompactTrailing))
+        // No expanded regions defined: bottom falls back to lockScreen, others nil.
+        XCTAssertEqual(document.node(for: .islandExpandedBottom), lock)
+        XCTAssertNil(document.node(for: .islandExpandedLeading))
+        XCTAssertNil(document.node(for: .islandExpandedCenter))
+        // Widget variants and lock screen widget variants fall back to root.
+        XCTAssertEqual(document.node(for: .widgetSmall), document.root)
+        XCTAssertEqual(document.node(for: .lockScreenInline), document.root)
+        XCTAssertEqual(document.node(for: .menuBar), document.root)
+
+        // Once any expanded region exists, other regions are omitted instead of falling back.
+        let custom = ViewNode(kind: .text(TextNode(text: "Custom")))
+        let withRegion = ViewDocument(
+            root: document.root,
+            variants: ViewVariants(lockScreen: lock, islandExpandedCenter: custom)
+        )
+        XCTAssertEqual(withRegion.node(for: .islandExpandedCenter), custom)
+        XCTAssertNil(withRegion.node(for: .islandExpandedBottom))
+        XCTAssertNil(withRegion.node(for: .islandExpandedLeading))
     }
 
     // MARK: - Round trip
 
     func testViewDocumentRoundTripAllNodeTypes() throws {
+        let frame = FrameSpec(width: .points(32), height: .points(32))
+        let fillFrame = FrameSpec(width: .fill, height: .points(28), maxWidth: 200)
         let children: [ViewNode] = [
-            .text(TextNode(text: "Title", style: .title, weight: .semibold, color: .brand, align: .center, maxLines: 2)),
-            .symbol(SymbolNode(name: "graduationcap.fill", size: .small, color: .muted)),
-            .spacer,
-            .divider,
-            .timer(TimerNode(target: "2026-12-17T14:00:00+08:00", direction: .down, style: .title, weight: .medium, color: .text)),
-            .progress(ProgressNode(value: 0.35, color: .brand)),
-            .gauge(GaugeNode(value: 0.5, style: .circular, color: .success)),
-            .badge(BadgeNode(text: "A302", tone: .brand)),
-            .button(ButtonNode(label: "我到了", actionId: "mark-arrived", params: ["room": "A302"], style: .primary, symbol: "checkmark", disabled: false)),
-            .toggle(ToggleNode(label: "通知", isOn: true, actionId: "toggle-notify", params: ["scope": "class"], symbol: "bell")),
-            .link(LinkNode(label: "详情", url: "orbipin://surface/ai-class-next", symbol: "arrow.up.right"))
+            ViewNode(kind: .hstack(HStackNode(gap: 8, align: .center, children: [
+                ViewNode(kind: .text(TextNode(text: "Title", style: .headline, weight: .semibold, design: .rounded, color: .brand, align: .center, maxLines: 2))),
+                ViewNode(kind: .symbol(SymbolNode(name: "graduationcap.fill", size: .small, weight: .medium, color: .muted))),
+            ]))),
+            ViewNode(kind: .vstack(VStackNode(gap: 4, align: .leading, children: [ViewNode(kind: .spacer(SpacerNode(minLength: 4)))])), padding: 8),
+            ViewNode(kind: .zstack(ZStackNode(align: .bottomTrailing, children: [
+                ViewNode(kind: .shape(ShapeNode(kind: .roundedRectangle, color: .brand, opacity: 0.1, cornerRadius: .medium)), frame: fillFrame),
+            ]))),
+            ViewNode(kind: .grid(GridNode(columns: 2, gap: 8, align: .center, children: [
+                ViewNode(kind: .badge(BadgeNode(text: "A302", tone: .brand))),
+                ViewNode(kind: .divider),
+            ]))),
+            ViewNode(kind: .image(ImageNode(source: .url("https://example.com/a.png"), fit: .fill, cornerRadius: .medium, alt: "Alt")), frame: frame),
+            ViewNode(kind: .timer(TimerNode(target: "2026-12-17T14:00:00+08:00", direction: .down, style: .title, weight: .bold, design: .monospaced, color: .accent))),
+            ViewNode(kind: .date(DateNode(date: "2026-12-17T14:00:00+08:00", format: .relative, style: .callout, weight: .regular, design: .serif, color: .success))),
+            ViewNode(kind: .progress(ProgressNode(value: 0.35, color: .brand))),
+            ViewNode(kind: .gauge(GaugeNode(value: 0.5, style: .circular, color: .warning))),
+            ViewNode(kind: .sparkline(SparklineNode(values: [0.1, 0.4, 0.2], style: .bar, color: .accent)), frame: fillFrame),
+            ViewNode(kind: .button(ButtonNode(label: "我到了", actionId: "mark-arrived", params: ["room": "A302"], style: .primary, symbol: "checkmark", disabled: false))),
+            ViewNode(kind: .toggle(ToggleNode(label: "通知", isOn: true, actionId: "toggle-notify", params: ["scope": "class"], symbol: "bell"))),
+            ViewNode(kind: .link(LinkNode(label: "详情", url: "orbipin://surface/ai-class-next", symbol: "arrow.up.right"))),
         ]
-        let variants = ViewVariants(
-            widgetSmall: .stack(StackNode(direction: .vertical, gap: 4, align: .leading, children: [.badge(BadgeNode(text: "A302"))])),
-            widgetMedium: .text(TextNode(text: "medium")),
-            widgetLarge: .text(TextNode(text: "large")),
-            widgetExtraLarge: .text(TextNode(text: "extraLarge")),
-            lockScreen: .stack(StackNode(children: [.divider])),
-            islandMinimal: .symbol(SymbolNode(name: "graduationcap.fill")),
-            islandCompact: .stack(StackNode(direction: .horizontal, gap: 4, align: .center, children: [.text(TextNode(text: "A302"))])),
-            islandExpanded: .stack(StackNode(children: [.progress(ProgressNode(value: 0.1))])),
-            menuBar: .text(TextNode(text: "A302", style: .caption))
-        )
+        var variants = ViewVariants()
+        variants.widgetSmall = ViewNode(kind: .vstack(VStackNode(children: [ViewNode(kind: .badge(BadgeNode(text: "A302")))])))
+        variants.widgetMedium = ViewNode(kind: .text(TextNode(text: "medium")))
+        variants.widgetLarge = ViewNode(kind: .text(TextNode(text: "large")))
+        variants.widgetExtraLarge = ViewNode(kind: .text(TextNode(text: "extraLarge")))
+        variants.lockScreen = ViewNode(kind: .vstack(VStackNode(children: [ViewNode(kind: .divider)])))
+        variants.lockScreenCircular = ViewNode(kind: .gauge(GaugeNode(value: 0.2)))
+        variants.lockScreenRectangular = ViewNode(kind: .text(TextNode(text: "rect")))
+        variants.lockScreenInline = ViewNode(kind: .text(TextNode(text: "inline")))
+        variants.islandMinimal = ViewNode(kind: .symbol(SymbolNode(name: "graduationcap.fill")))
+        variants.islandCompactLeading = ViewNode(kind: .symbol(SymbolNode(name: "graduationcap.fill")))
+        variants.islandCompactTrailing = ViewNode(kind: .text(TextNode(text: "00:10")))
+        variants.islandExpandedLeading = ViewNode(kind: .text(TextNode(text: "lead")))
+        variants.islandExpandedTrailing = ViewNode(kind: .date(DateNode(date: "2026-12-17T14:00:00Z")))
+        variants.islandExpandedCenter = ViewNode(kind: .text(TextNode(text: "center")))
+        variants.islandExpandedBottom = ViewNode(kind: .hstack(HStackNode(children: [ViewNode(kind: .progress(ProgressNode(value: 0.1)))])))
+        variants.menuBar = ViewNode(kind: .text(TextNode(text: "A302", style: .caption)))
+
         let document = ViewDocument(
-            version: 1,
-            root: .stack(StackNode(direction: .vertical, gap: 8, align: .leading, children: children)),
+            version: 2,
+            root: ViewNode(kind: .vstack(VStackNode(gap: 8, align: .leading, children: children))),
             variants: variants
         )
 
@@ -96,68 +282,147 @@ final class OrbiPinCoreTests: XCTestCase {
         encoder.outputFormatting = [.sortedKeys]
         let data = try encoder.encode(document)
 
-        // Ensure discriminator keys are present.
         let jsonObject = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         let root = try XCTUnwrap(jsonObject["root"] as? [String: Any])
-        XCTAssertEqual(root["type"] as? String, "stack")
+        XCTAssertEqual(root["type"] as? String, "vstack")
         let rootChildren = try XCTUnwrap(root["children"] as? [[String: Any]])
         let types = rootChildren.compactMap { $0["type"] as? String }
         XCTAssertEqual(types, [
-            "text", "symbol", "spacer", "divider", "timer", "progress",
-            "gauge", "badge", "button", "toggle", "link"
+            "hstack", "vstack", "zstack", "grid", "image", "timer", "date",
+            "progress", "gauge", "sparkline", "button", "toggle", "link",
         ])
+        let firstRow = try XCTUnwrap(rootChildren[0]["children"] as? [[String: Any]])
+        XCTAssertEqual(firstRow.compactMap { $0["type"] as? String }, ["text", "symbol"])
+        let gridChildren = try XCTUnwrap(rootChildren[3]["children"] as? [[String: Any]])
+        XCTAssertEqual(gridChildren.compactMap { $0["type"] as? String }, ["badge", "divider"])
+        XCTAssertEqual(rootChildren[4]["frame"] as? [String: Any] != nil, true)
 
         let decoded = try JSONDecoder().decode(ViewDocument.self, from: data)
         XCTAssertEqual(decoded, document)
 
-        // Button params and round-tripped defaults survive.
-        guard case .stack(let decodedRoot) = decoded.root,
-              case .button(let button) = decodedRoot.children[8]
+        guard case .vstack(let decodedRoot) = decoded.root.kind,
+              case .button(let button) = decodedRoot.children[10].kind,
+              case .image(let image) = decodedRoot.children[4].kind
         else {
-            return XCTFail("expected button node")
+            return XCTFail("expected decoded payloads")
         }
         XCTAssertEqual(button.params, ["room": "A302"])
         XCTAssertEqual(button.resolvedStyle, .primary)
+        XCTAssertEqual(image.source, .url("https://example.com/a.png"))
+        XCTAssertEqual(image.resolvedCornerRadius, .medium)
 
-        // Variant encode uses object keys, not an array.
         let variantsObject = try XCTUnwrap(jsonObject["variants"] as? [String: Any])
-        XCTAssertEqual(variantsObject.count, 9)
-        XCTAssertNotNil(variantsObject["islandCompact"])
+        XCTAssertEqual(variantsObject.count, 16)
+        XCTAssertNotNil(variantsObject["islandCompactLeading"])
+        XCTAssertNotNil(variantsObject["lockScreenCircular"])
     }
 
     func testViewDocumentRejectsUnsupportedTypeAndEnum() {
-        let unknownType = Data(#"{"version":1,"root":{"type":"script","code":"x"}}"#.utf8)
+        let unknownType = Data(#"{"version":2,"root":{"type":"script","code":"x"}}"#.utf8)
         XCTAssertThrowsError(try JSONDecoder().decode(ViewDocument.self, from: unknownType))
 
-        let badEnum = Data(#"{"version":1,"root":{"type":"text","text":"x","color":"magenta"}}"#.utf8)
+        let badEnum = Data(#"{"version":2,"root":{"type":"text","text":"x","color":"magenta"}}"#.utf8)
         XCTAssertThrowsError(try JSONDecoder().decode(ViewDocument.self, from: badEnum))
 
-        let missingChildren = Data(#"{"version":1,"root":{"type":"stack"}}"#.utf8)
+        let missingChildren = Data(#"{"version":2,"root":{"type":"vstack"}}"#.utf8)
         XCTAssertThrowsError(try JSONDecoder().decode(ViewDocument.self, from: missingChildren))
+
+        let badImage = Data(#"{"version":2,"root":{"type":"image","source":{"kind":"remote","url":"x"},"frame":{"width":8,"height":8}}}"#.utf8)
+        XCTAssertThrowsError(try JSONDecoder().decode(ViewDocument.self, from: badImage))
     }
 
     func testLockScreenFilteredViewSubsetDecodes() throws {
-        // Server filters content-state.view for Live Activities to root + lockScreen/island variants.
+        // Server filters content-state.view for Live Activities to root + data + lockScreen/island variants.
         let json = """
         {
-          "version": 1,
+          "version": 2,
+          "data": { "room": "A302", "target": "2026-12-17T14:00:00+08:00" },
           "root": { "type": "text", "text": "Root" },
           "variants": {
-            "lockScreen": { "type": "text", "text": "Lock" },
+            "lockScreen": { "type": "text", "text": { "$ref": "room" } },
             "islandMinimal": { "type": "symbol", "name": "graduationcap.fill" },
-            "islandCompact": { "type": "stack", "direction": "horizontal", "gap": 4, "children": [
+            "islandCompactLeading": { "type": "hstack", "gap": 4, "children": [
               { "type": "symbol", "name": "graduationcap.fill" },
-              { "type": "text", "text": "A302", "style": "body", "weight": "semibold" }
+              { "type": "text", "text": { "$ref": "room" }, "style": "body", "weight": "semibold" }
             ] },
-            "islandExpanded": { "type": "text", "text": "Expanded" }
+            "islandCompactTrailing": { "type": "timer", "target": { "$ref": "target" } },
+            "islandExpandedBottom": { "type": "progress", "value": 0.25 }
           }
         }
         """
         let document = try JSONDecoder().decode(ViewDocument.self, from: Data(json.utf8))
-        XCTAssertEqual(document.variants?.widgetSmall, nil)
-        XCTAssertEqual(document.node(for: .lockScreen), .text(TextNode(text: "Lock")))
-        XCTAssertEqual(document.node(for: .islandExpanded), .text(TextNode(text: "Expanded")))
-        XCTAssertEqual(document.node(for: .widgetSmall), .text(TextNode(text: "Root")))
+        XCTAssertNil(document.variants?.widgetSmall)
+        XCTAssertEqual(document.node(for: .lockScreen), ViewNode(kind: .text(TextNode(text: "A302"))))
+        XCTAssertNil(document.node(for: .islandExpandedLeading))
+        XCTAssertNotNil(document.node(for: .islandExpandedBottom))
+        XCTAssertEqual(document.node(for: .islandCompactTrailing)?.kind.isTimer, true)
+        XCTAssertEqual(document.node(for: .widgetSmall), document.root)
+    }
+
+    func testImageURLCollection() {
+        let doc = ViewDocument(
+            root: ViewNode(kind: .hstack(HStackNode(children: [
+                ViewNode(kind: .image(ImageNode(source: .url("https://example.com/a.png"))), frame: FrameSpec(width: .points(20), height: .points(20))),
+                ViewNode(kind: .image(ImageNode(source: .asset("logo"))), frame: FrameSpec(width: .points(20), height: .points(20))),
+            ]))),
+            variants: ViewVariants(lockScreen: ViewNode(kind: .image(ImageNode(source: .url("https://example.com/a.png"))), frame: FrameSpec(width: .fill, height: .points(40))))
+        )
+        XCTAssertEqual(doc.imageURLs(), ["https://example.com/a.png"])
+    }
+
+    func testCapabilitiesPerVariant() {
+        for variant in [ViewVariant.widgetSmall, .widgetMedium, .widgetLarge, .widgetExtraLarge] {
+            let widget = OrbiViewCapabilities.capabilities(for: variant, context: .widget)
+            XCTAssertTrue(widget.interactive)
+            XCTAssertTrue(widget.links)
+            XCTAssertTrue(widget.remoteImages)
+            XCTAssertFalse(widget.asyncImageLoading)
+            XCTAssertFalse(widget.singleLine)
+            let app = OrbiViewCapabilities.capabilities(for: variant, context: .app)
+            XCTAssertTrue(app.asyncImageLoading)
+        }
+        let circular = OrbiViewCapabilities.capabilities(for: .lockScreenCircular)
+        XCTAssertTrue(circular.interactive)
+        XCTAssertFalse(circular.links)
+        XCTAssertTrue(circular.singleLine)
+
+        let rect = OrbiViewCapabilities.capabilities(for: .lockScreenRectangular)
+        XCTAssertTrue(rect.interactive)
+        XCTAssertTrue(rect.links)
+        XCTAssertFalse(rect.singleLine)
+
+        let inline = OrbiViewCapabilities.capabilities(for: .lockScreenInline)
+        XCTAssertFalse(inline.interactive)
+        XCTAssertFalse(inline.links)
+        XCTAssertFalse(inline.remoteImages)
+        XCTAssertTrue(inline.singleLine)
+        XCTAssertTrue(inline.inlineSummary)
+
+        let lock = OrbiViewCapabilities.capabilities(for: .lockScreen, context: .app)
+        XCTAssertTrue(lock.interactive)
+        XCTAssertTrue(lock.links)
+        XCTAssertFalse(lock.remoteImages)
+        XCTAssertFalse(lock.asyncImageLoading)
+
+        for variant in [ViewVariant.islandMinimal, .islandCompactLeading, .islandCompactTrailing] {
+            let caps = OrbiViewCapabilities.capabilities(for: variant)
+            XCTAssertFalse(caps.interactive)
+            XCTAssertFalse(caps.links)
+            XCTAssertFalse(caps.remoteImages)
+            XCTAssertTrue(caps.singleLine)
+        }
+        for variant in [ViewVariant.islandExpandedLeading, .islandExpandedTrailing, .islandExpandedCenter, .islandExpandedBottom] {
+            let caps = OrbiViewCapabilities.capabilities(for: variant)
+            XCTAssertTrue(caps.interactive)
+            XCTAssertTrue(caps.links)
+            XCTAssertFalse(caps.remoteImages)
+            XCTAssertFalse(caps.singleLine)
+        }
+        let menuBar = OrbiViewCapabilities.capabilities(for: .menuBar)
+        XCTAssertFalse(menuBar.interactive)
+        XCTAssertFalse(menuBar.links)
+        XCTAssertFalse(menuBar.remoteImages)
+        XCTAssertTrue(menuBar.singleLine)
     }
 
     // MARK: - Live Activity content state
@@ -165,9 +430,9 @@ final class OrbiPinCoreTests: XCTestCase {
     #if os(iOS)
     func testContentStateJSONKeysAreExact() throws {
         let document = ViewDocument(
-            version: 1,
-            root: .text(TextNode(text: "Hello", style: .body)),
-            variants: ViewVariants(lockScreen: .text(TextNode(text: "Lock")))
+            version: 2,
+            root: ViewNode(kind: .text(TextNode(text: "Hello", style: .body))),
+            variants: ViewVariants(lockScreen: ViewNode(kind: .text(TextNode(text: "Lock"))))
         )
         let state = OrbiPinActivityAttributes.ContentState(
             surfaceId: "srf_abc",
@@ -198,7 +463,7 @@ final class OrbiPinCoreTests: XCTestCase {
           "surfaceId": "srf_abc",
           "version": 3,
           "title": "人工智能技术基础",
-          "view": { "version": 1, "root": { "type": "text", "text": "Hello", "style": "body" }, "variants": { "lockScreen": { "type": "text", "text": "Lock" } } },
+          "view": { "version": 2, "data": {"x": "Hello"}, "root": { "type": "text", "text": { "$ref": "x" }, "style": "body" }, "variants": { "lockScreen": { "type": "text", "text": "Lock" } } },
           "updatedAt": "2026-12-17T06:10:00Z"
         }
         """
@@ -308,7 +573,7 @@ final class OrbiPinCoreTests: XCTestCase {
             id: "srf_1",
             title: "Test",
             presentations: [.widget],
-            view: ViewDocument(root: .text(TextNode(text: "Hi"))),
+            view: ViewDocument(root: ViewNode(kind: .text(TextNode(text: "Hi")))),
             status: .active,
             version: 1,
             createdAt: "2026-12-17T06:00:00Z",
@@ -323,5 +588,17 @@ final class OrbiPinCoreTests: XCTestCase {
         XCTAssertEqual(store.pendingWidgetPushToken(), "abcdef")
         store.uploadedWidgetPushToken = "abcdef"
         XCTAssertNil(store.pendingWidgetPushToken())
+    }
+}
+
+private extension NodeKind {
+    var isVStack: Bool {
+        if case .vstack = self { return true }
+        return false
+    }
+
+    var isTimer: Bool {
+        if case .timer = self { return true }
+        return false
     }
 }

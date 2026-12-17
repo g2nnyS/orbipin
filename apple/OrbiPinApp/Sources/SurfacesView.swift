@@ -115,7 +115,8 @@ private struct SurfacePreview: View {
             document: surface.view,
             variant: .widgetMedium,
             surfaceId: surface.id,
-            interaction: interaction
+            interaction: interaction,
+            context: .app
         )
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)

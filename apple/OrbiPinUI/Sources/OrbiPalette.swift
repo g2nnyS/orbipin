@@ -2,7 +2,7 @@ import OrbiPinCore
 import SwiftUI
 
 /// Controlled semantic palette. All colors are system dynamic colors so they adapt
-/// to light and dark appearance without gradients or decoration.
+/// to light and dark appearance and system rendering modes without gradients or decoration.
 public struct OrbiPalette {
     public var text: Color
     public var muted: Color
@@ -61,30 +61,60 @@ extension FontWeight {
         case .regular: return .regular
         case .medium: return .medium
         case .semibold: return .semibold
+        case .bold: return .bold
+        }
+    }
+}
+
+extension FontDesign {
+    var swiftUIDesign: Font.Design {
+        switch self {
+        case .default: return .default
+        case .rounded: return .rounded
+        case .serif: return .serif
+        case .monospaced: return .monospaced
         }
     }
 }
 
 enum OrbiTypography {
-    static func font(style: TextStyle, weight: FontWeight) -> Font {
+    static func swiftUITextStyle(_ style: TextStyle) -> Font.TextStyle {
         switch style {
-        case .title:
-            return .system(.title3, design: .default, weight: weight.swiftUIWeight)
-        case .body:
-            return .system(.body, design: .default, weight: weight.swiftUIWeight)
-        case .caption:
-            return .system(.caption, design: .default, weight: weight.swiftUIWeight)
-        case .code:
-            return .system(.subheadline, design: .monospaced, weight: weight.swiftUIWeight)
+        case .largeTitle: return .largeTitle
+        case .title: return .title3
+        case .headline: return .headline
+        case .subheadline: return .subheadline
+        case .body: return .body
+        case .callout: return .callout
+        case .footnote: return .footnote
+        case .caption: return .caption
+        case .code: return .subheadline
         }
     }
 
-    static func symbolFont(_ size: SymbolSize) -> Font {
-        switch size {
-        case .small: return .system(.subheadline)
-        case .medium: return .system(.title3)
-        case .large: return .system(.title)
+    static func resolvedDesign(style: TextStyle, design: FontDesign?) -> Font.Design {
+        if let design {
+            return design.swiftUIDesign
         }
+        return style == .code ? .monospaced : .default
+    }
+
+    static func font(style: TextStyle, weight: FontWeight? = nil, design: FontDesign? = nil) -> Font {
+        .system(
+            swiftUITextStyle(style),
+            design: resolvedDesign(style: style, design: design),
+            weight: weight?.swiftUIWeight
+        )
+    }
+
+    static func symbolFont(_ size: SymbolSize, weight: FontWeight? = nil) -> Font {
+        let textStyle: Font.TextStyle
+        switch size {
+        case .small: textStyle = .subheadline
+        case .medium: textStyle = .title3
+        case .large: textStyle = .title
+        }
+        return .system(textStyle, weight: weight?.swiftUIWeight)
     }
 
     static func textAlignment(_ align: NodeAlign) -> TextAlignment {
@@ -111,11 +141,45 @@ enum OrbiTypography {
         }
     }
 
-    static func verticalAlignment(_ align: NodeAlign) -> VerticalAlignment {
+    static func verticalAlignment(_ align: HStackAlign) -> VerticalAlignment {
         switch align {
-        case .leading: return .top
+        case .top: return .top
         case .center: return .center
-        case .trailing: return .bottom
+        case .bottom: return .bottom
+        }
+    }
+
+    static func zStackAlignment(_ align: ZStackAlign) -> Alignment {
+        switch align {
+        case .topLeading: return .topLeading
+        case .top: return .top
+        case .topTrailing: return .topTrailing
+        case .leading: return .leading
+        case .center: return .center
+        case .trailing: return .trailing
+        case .bottomLeading: return .bottomLeading
+        case .bottom: return .bottom
+        case .bottomTrailing: return .bottomTrailing
+        }
+    }
+}
+
+enum OrbiRadius {
+    static func points(for token: CornerRadiusToken) -> CGFloat {
+        switch token {
+        case .none: return 0
+        case .small: return 8
+        case .medium: return 12
+        case .large: return 20
+        case .full: return 999
+        }
+    }
+
+    static func points(for token: ShapeCornerRadius) -> CGFloat {
+        switch token {
+        case .small: return 8
+        case .medium: return 12
+        case .large: return 20
         }
     }
 }

@@ -33,6 +33,10 @@ struct OrbiPinTimelineProvider: AppIntentTimelineProvider {
 
     func timeline(for configuration: OrbiPinWidgetConfigurationIntent, in context: Context) async -> Timeline<OrbiPinWidgetEntry> {
         let entry = await loadEntry(targetId: configuration.surface?.id, timeout: 6)
+        if let surface = entry.surface {
+            // Widgets cannot load remote images asynchronously; prefetch into the shared cache.
+            await ImageCache.shared.prefetch(urls: surface.view.imageURLs(), timeout: 2.5)
+        }
         let next = Date().addingTimeInterval(15 * 60)
         return Timeline(entries: [entry], policy: .after(next))
     }

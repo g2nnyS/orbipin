@@ -1,32 +1,83 @@
 import OrbiPinCore
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
-struct NodeView: View {
-    let node: ViewNode
+struct NodeRenderEnvironment {
     let surfaceId: String
     let palette: OrbiPalette
     let interaction: OrbiPinInteraction
-    let inHorizontalStack: Bool
+    let capabilities: OrbiViewCapabilities
+    let context: OrbiRenderContext
+}
+
+struct NodeView: View {
+    let node: ViewNode
+    let env: NodeRenderEnvironment
+
+    var body: some View {
+        content
+            .padding(CGFloat(node.common.padding ?? 0))
+            .modifier(FrameModifier(spec: node.common.frame, alignment: frameAlignment))
+    }
+
+    private var frameAlignment: Alignment {
+        switch node.kind {
+        case .text(let text):
+            return OrbiTypography.alignment(text.resolvedAlign)
+        case .vstack(let stack):
+            return OrbiTypography.alignment(stack.resolvedAlign)
+        case .grid(let grid):
+            return OrbiTypography.alignment(grid.resolvedAlign)
+        case .hstack(let stack):
+            switch stack.resolvedAlign {
+            case .top: return Alignment(horizontal: .center, vertical: .top)
+            case .center: return Alignment(horizontal: .center, vertical: .center)
+            case .bottom: return Alignment(horizontal: .center, vertical: .bottom)
+            }
+        case .zstack(let stack):
+            return OrbiTypography.zStackAlignment(stack.resolvedAlign)
+        default:
+            return .center
+        }
+    }
 
     @ViewBuilder
-    var body: some View {
-        switch node {
-        case .stack(let stack):
-            stackView(stack)
-        case .spacer:
-            Spacer(minLength: 0)
+    private var content: some View {
+        switch node.kind {
+        case .hstack(let stack):
+            hStackView(stack)
+        case .vstack(let stack):
+            vStackView(stack)
+        case .zstack(let stack):
+            zStackView(stack)
+        case .grid(let grid):
+            gridView(grid)
+        case .spacer(let spacer):
+            Spacer(minLength: CGFloat(spacer.resolvedMinLength))
         case .divider:
             Divider()
         case .text(let text):
             textView(text)
         case .symbol(let symbol):
             symbolView(symbol)
+        case .image(let image):
+            imageView(image)
+        case .shape(let shape):
+            shapeView(shape)
         case .timer(let timer):
-            TimerView(node: timer, palette: palette)
+            TimerView(node: timer, palette: env.palette)
+        case .date(let date):
+            DateView(node: date, palette: env.palette)
         case .progress(let progress):
             progressView(progress)
         case .gauge(let gauge):
             gaugeView(gauge)
+        case .sparkline(let sparkline):
+            sparklineView(sparkline, hasExplicitHeight: hasExplicitHeight)
         case .badge(let badge):
             badgeView(badge)
         case .button(let button):
@@ -40,101 +91,211 @@ struct NodeView: View {
 
     // MARK: - Layout
 
-    @ViewBuilder
-    private func stackView(_ stack: StackNode) -> some View {
-        let spacing = CGFloat(stack.resolvedGap)
-        if stack.resolvedDirection == .horizontal {
-            HStack(alignment: OrbiTypography.verticalAlignment(stack.resolvedAlign), spacing: spacing) {
-                ForEach(Array(stack.children.enumerated()), id: \.offset) { _, child in
-                    NodeView(
-                        node: child,
-                        surfaceId: surfaceId,
-                        palette: palette,
-                        interaction: interaction,
-                        inHorizontalStack: true
-                    )
-                }
+    private func hStackView(_ stack: HStackNode) -> some View {
+        HStack(alignment: OrbiTypography.verticalAlignment(stack.resolvedAlign), spacing: CGFloat(stack.resolvedGap)) {
+            ForEach(Array(stack.children.enumerated()), id: \.offset) { _, child in
+                NodeView(node: child, env: env)
             }
-        } else {
-            VStack(alignment: OrbiTypography.horizontalAlignment(stack.resolvedAlign), spacing: spacing) {
-                ForEach(Array(stack.children.enumerated()), id: \.offset) { _, child in
-                    NodeView(
-                        node: child,
-                        surfaceId: surfaceId,
-                        palette: palette,
-                        interaction: interaction,
-                        inHorizontalStack: false
-                    )
-                }
+        }
+    }
+
+    private func vStackView(_ stack: VStackNode) -> some View {
+        VStack(alignment: OrbiTypography.horizontalAlignment(stack.resolvedAlign), spacing: CGFloat(stack.resolvedGap)) {
+            ForEach(Array(stack.children.enumerated()), id: \.offset) { _, child in
+                NodeView(node: child, env: env)
+            }
+        }
+    }
+
+    private func zStackView(_ stack: ZStackNode) -> some View {
+        ZStack(alignment: OrbiTypography.zStackAlignment(stack.resolvedAlign)) {
+            ForEach(Array(stack.children.enumerated()), id: \.offset) { _, child in
+                NodeView(node: child, env: env)
+            }
+        }
+    }
+
+    private func gridView(_ grid: GridNode) -> some View {
+        let gap = CGFloat(grid.resolvedGap)
+        let columns = Array(repeating: GridItem(.flexible(minimum: 0), spacing: gap), count: grid.resolvedColumns)
+        return LazyVGrid(
+            columns: columns,
+            alignment: OrbiTypography.horizontalAlignment(grid.resolvedAlign),
+            spacing: gap
+        ) {
+            ForEach(Array(grid.children.enumerated()), id: \.offset) { _, child in
+                NodeView(node: child, env: env)
+                    .frame(maxWidth: .infinity, alignment: OrbiTypography.alignment(grid.resolvedAlign))
             }
         }
     }
 
     // MARK: - Text & symbols
 
+    private func textView(_ text: TextNode) -> some View {
+        let lineLimit = text.resolvedMaxLines ?? (env.capabilities.singleLine ? 1 : nil)
+        return Text(text.text)
+            .font(OrbiTypography.font(style: text.resolvedStyle, weight: text.weight, design: text.design))
+            .foregroundStyle(paletteColor(text.resolvedColor))
+            .multilineTextAlignment(OrbiTypography.textAlignment(text.resolvedAlign))
+            .lineLimit(lineLimit)
+    }
+
+    private func symbolView(_ symbol: SymbolNode) -> some View {
+        Image(systemName: symbol.name)
+            .font(OrbiTypography.symbolFont(symbol.resolvedSize, weight: symbol.weight))
+            .foregroundStyle(paletteColor(symbol.resolvedColor))
+            .accessibilityHidden(true)
+    }
+
+    // MARK: - Image & shape
+
     @ViewBuilder
-    private func textView(_ node: TextNode) -> some View {
-        let base = Text(node.text)
-            .font(OrbiTypography.font(style: node.resolvedStyle, weight: node.resolvedWeight))
-            .foregroundStyle(palette.color(for: node.resolvedColor))
-            .multilineTextAlignment(OrbiTypography.textAlignment(node.resolvedAlign))
-            .lineLimit(node.resolvedMaxLines)
-        if let align = node.align, !inHorizontalStack {
-            base.frame(maxWidth: .infinity, alignment: OrbiTypography.alignment(align))
-        } else {
-            base
+    private func imageView(_ image: ImageNode) -> some View {
+        let radius = image.resolvedCornerRadius
+        Group {
+            switch image.source {
+            case .asset(let name):
+                if let assetImage = platformAssetImage(named: name) {
+                    styledImage(assetImage, fit: image.resolvedFit)
+                } else {
+                    imagePlaceholder
+                }
+            case .url(let urlString):
+                if let cached = ImageCache.shared.cachedImage(for: urlString) {
+                    styledImage(platformImage(cached), fit: image.resolvedFit)
+                } else if env.capabilities.asyncImageLoading, let url = URL(string: urlString) {
+                    AsyncImage(url: url) { phase in
+                        if let loaded = phase.image {
+                            loaded.resizable().aspectRatio(contentMode: image.resolvedFit == .fill ? .fill : .fit)
+                        } else {
+                            imagePlaceholder
+                        }
+                    }
+                } else {
+                    imagePlaceholder
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipShape(OrbiClipShape(token: radius))
+        .accessibilityLabel(Text(image.alt ?? ""))
+    }
+
+    private var imagePlaceholder: some View {
+        ZStack {
+            env.palette.muted.opacity(0.16)
+            Image(systemName: "photo")
+                .font(.system(.body, design: .default, weight: .medium))
+                .foregroundStyle(env.palette.muted)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityHidden(true)
+    }
+
+    private func styledImage(_ image: Image, fit: ImageFit) -> some View {
+        image
+            .resizable()
+            .aspectRatio(contentMode: fit == .fill ? .fill : .fit)
+    }
+
+    private func platformImage(_ image: PlatformImage) -> Image {
+        #if canImport(UIKit)
+        return Image(uiImage: image)
+        #else
+        return Image(nsImage: image)
+        #endif
+    }
+
+    private func platformAssetImage(named name: String) -> Image? {
+        #if canImport(UIKit)
+        guard let image = UIImage(named: name) else { return nil }
+        return Image(uiImage: image)
+        #else
+        guard let image = NSImage(named: name) else { return nil }
+        return Image(nsImage: image)
+        #endif
+    }
+
+    @ViewBuilder
+    private func shapeView(_ shape: ShapeNode) -> some View {
+        let color = paletteColor(shape.resolvedColor).opacity(shape.resolvedOpacity)
+        switch shape.resolvedKind {
+        case .rectangle:
+            Rectangle().fill(color)
+        case .roundedRectangle:
+            RoundedRectangle(cornerRadius: OrbiRadius.points(for: shape.resolvedCornerRadius), style: .continuous)
+                .fill(color)
+        case .circle:
+            Circle().fill(color)
+        case .capsule:
+            Capsule().fill(color)
         }
     }
 
-    @ViewBuilder
-    private func symbolView(_ node: SymbolNode) -> some View {
-        Image(systemName: node.name)
-            .font(OrbiTypography.symbolFont(node.resolvedSize))
-            .foregroundStyle(palette.color(for: node.resolvedColor))
-    }
+    // MARK: - Progress, gauge & sparkline
 
-    // MARK: - Progress & gauge
-
-    @ViewBuilder
     private func progressView(_ node: ProgressNode) -> some View {
         ProgressView(value: node.clampedValue)
             .progressViewStyle(.linear)
-            .tint(palette.color(for: node.resolvedColor))
+            .tint(paletteColor(node.resolvedColor))
     }
 
-    @ViewBuilder
     private func gaugeView(_ node: GaugeNode) -> some View {
         let percent = Text("\(Int((node.clampedValue * 100).rounded()))%")
-        switch node.resolvedStyle {
-        case .circular:
-            Gauge(value: node.clampedValue) {
-                EmptyView()
-            } currentValueLabel: {
-                percent
+        return Group {
+            switch node.resolvedStyle {
+            case .circular:
+                Gauge(value: node.clampedValue) {
+                    EmptyView()
+                } currentValueLabel: {
+                    percent
+                }
+                .gaugeStyle(.accessoryCircularCapacity)
+                .tint(paletteColor(node.resolvedColor))
+            case .linear:
+                Gauge(value: node.clampedValue) {
+                    EmptyView()
+                } currentValueLabel: {
+                    percent
+                }
+                .gaugeStyle(.linearCapacity)
+                .tint(paletteColor(node.resolvedColor))
             }
-            .gaugeStyle(.accessoryCircularCapacity)
-            .tint(palette.color(for: node.resolvedColor))
-        case .linear:
-            Gauge(value: node.clampedValue) {
-                EmptyView()
-            } currentValueLabel: {
-                percent
-            }
-            .gaugeStyle(.linearCapacity)
-            .tint(palette.color(for: node.resolvedColor))
         }
+    }
+
+    private var hasExplicitHeight: Bool {
+        let frame = node.common.frame
+        return frame?.height != nil || frame?.minHeight != nil || frame?.maxHeight != nil
+    }
+
+    private func sparklineView(_ node: SparklineNode, hasExplicitHeight: Bool) -> some View {
+        let color = paletteColor(node.resolvedColor)
+        return Group {
+            switch node.resolvedStyle {
+            case .line:
+                SparklineLineShape(values: node.values)
+                    .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            case .bar:
+                SparklineBarsShape(values: node.values)
+                    .fill(color)
+            }
+        }
+        .frame(height: hasExplicitHeight ? nil : 24)
+        .frame(maxWidth: .infinity)
+        .accessibilityHidden(true)
     }
 
     // MARK: - Badge
 
-    @ViewBuilder
     private func badgeView(_ node: BadgeNode) -> some View {
         let tone = node.resolvedTone
-        let tint = palette.color(for: tone)
-        Text(node.text)
+        let tint = env.palette.color(for: tone)
+        return Text(node.text)
             .font(.system(.caption, design: .default, weight: .medium))
             .lineLimit(1)
-            .foregroundStyle(tone == .neutral ? palette.text : tint)
+            .foregroundStyle(tone == .neutral ? env.palette.text : tint)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background(tint.opacity(0.15), in: Capsule())
@@ -144,60 +305,184 @@ struct NodeView: View {
 
     @ViewBuilder
     private func buttonView(_ node: ButtonNode) -> some View {
-        if let builder = interaction.button {
-            builder(node, surfaceId)
+        if env.capabilities.interactive, let builder = env.interaction.button {
+            builder(node, env.surfaceId)
                 .disabled(node.isDisabled)
                 .opacity(node.isDisabled ? 0.45 : 1)
         } else {
-            Button {
-            } label: {
-                OrbiPinButtonLabel(node: node, palette: palette)
-            }
-            .orbiButtonStyle(node.resolvedStyle, palette: palette)
-            .opacity(node.isDisabled ? 0.45 : 1)
-            .allowsHitTesting(false)
+            OrbiPinButtonLabel(node: node, palette: env.palette)
+                .orbiButtonStyle(node.resolvedStyle, palette: env.palette)
+                .opacity(node.isDisabled ? 0.45 : 1)
+                .allowsHitTesting(false)
         }
     }
 
     @ViewBuilder
     private func toggleView(_ node: ToggleNode) -> some View {
-        if let builder = interaction.toggle {
-            builder(node, surfaceId)
+        if env.capabilities.interactive, let builder = env.interaction.toggle {
+            builder(node, env.surfaceId)
         } else {
             Toggle(isOn: .constant(node.isOn)) {
-                OrbiPinToggleLabel(node: node, palette: palette)
+                OrbiPinToggleLabel(node: node, palette: env.palette)
             }
             .toggleStyle(.switch)
-            .tint(palette.brand)
+            .tint(env.palette.brand)
             .allowsHitTesting(false)
         }
     }
 
     @ViewBuilder
     private func linkView(_ node: LinkNode) -> some View {
-        if let url = node.resolvedURL {
+        if env.capabilities.links, let url = node.resolvedURL {
             Link(destination: url) {
-                HStack(spacing: 4) {
-                    if let symbol = node.symbol, !symbol.isEmpty {
-                        Image(systemName: symbol)
-                            .accessibilityHidden(true)
-                    }
-                    Text(node.label)
-                        .lineLimit(1)
-                }
-                .font(.system(.subheadline, design: .default, weight: .medium))
-                .foregroundStyle(palette.brand)
+                linkLabel(node, active: true)
             }
         } else {
+            linkLabel(node, active: false)
+        }
+    }
+
+    private func linkLabel(_ node: LinkNode, active: Bool) -> some View {
+        HStack(spacing: 4) {
+            if let symbol = node.symbol, !symbol.isEmpty {
+                Image(systemName: symbol)
+                    .accessibilityHidden(true)
+            }
             Text(node.label)
-                .font(.system(.subheadline, design: .default, weight: .medium))
-                .foregroundStyle(palette.muted)
                 .lineLimit(1)
+        }
+        .font(.system(.subheadline, design: .default, weight: .medium))
+        .foregroundStyle(active ? env.palette.brand : env.palette.muted)
+    }
+
+    private func paletteColor(_ color: SemanticColor) -> Color {
+        env.palette.color(for: color)
+    }
+}
+
+// MARK: - Frame, clipping & sparkline shapes
+
+private struct FrameModifier: ViewModifier {
+    let spec: FrameSpec?
+    let alignment: Alignment
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let spec {
+            let fixedWidth = points(spec.width)
+            let fixedHeight = points(spec.height)
+            let fillWidth = isFill(spec.width)
+            let fillHeight = isFill(spec.height)
+            content
+                .frame(width: fixedWidth, height: fixedHeight, alignment: alignment)
+                .frame(
+                    minWidth: spec.minWidth.map { CGFloat($0) },
+                    maxWidth: fillWidth ? .infinity : spec.maxWidth.map { CGFloat($0) },
+                    minHeight: spec.minHeight.map { CGFloat($0) },
+                    maxHeight: fillHeight ? .infinity : spec.maxHeight.map { CGFloat($0) },
+                    alignment: alignment
+                )
+        } else {
+            content
+        }
+    }
+
+    private func points(_ dimension: FrameDimension?) -> CGFloat? {
+        guard case .points(let value)? = dimension else { return nil }
+        return CGFloat(value)
+    }
+
+    private func isFill(_ dimension: FrameDimension?) -> Bool {
+        if case .fill? = dimension { return true }
+        return false
+    }
+}
+
+struct OrbiClipShape: Shape {
+    let token: CornerRadiusToken
+
+    func path(in rect: CGRect) -> Path {
+        switch token {
+        case .full:
+            return Path(roundedRect: rect, cornerRadius: min(rect.width, rect.height) / 2, style: .continuous)
+        default:
+            return Path(roundedRect: rect, cornerRadius: OrbiRadius.points(for: token), style: .continuous)
         }
     }
 }
 
-/// Native ticking timer text: countdown or count-up driven by the system, no polling.
+private enum SparklineGeometry {
+    static func normalized(_ values: [Double]) -> [Double] {
+        guard let minValue = values.min(), let maxValue = values.max() else { return [0.5] }
+        let span = maxValue - minValue
+        if span == 0 { return values.map { _ in 0.5 } }
+        return values.map { ($0 - minValue) / span }
+    }
+}
+
+struct SparklineLineShape: Shape {
+    let values: [Double]
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let inset: CGFloat = 1
+        let minX = rect.minX + inset
+        let maxX = max(rect.maxX - inset, minX)
+        let minY = rect.minY + inset
+        let maxY = max(rect.maxY - inset, minY)
+        let usableH = max(maxY - minY, 0.1)
+        let normalized = SparklineGeometry.normalized(values.isEmpty ? [0.5] : values)
+        if normalized.count == 1 {
+            let y = maxY - usableH * 0.5
+            path.move(to: CGPoint(x: minX, y: y))
+            path.addLine(to: CGPoint(x: maxX, y: y))
+            return path
+        }
+        let usableW = max(maxX - minX, 0.1)
+        let step = usableW / CGFloat(normalized.count - 1)
+        for (index, value) in normalized.enumerated() {
+            let point = CGPoint(
+                x: minX + CGFloat(index) * step,
+                y: maxY - usableH * CGFloat(value)
+            )
+            if index == 0 {
+                path.move(to: point)
+            } else {
+                path.addLine(to: point)
+            }
+        }
+        return path
+    }
+}
+
+struct SparklineBarsShape: Shape {
+    let values: [Double]
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let inset: CGFloat = 1
+        let minX = rect.minX + inset
+        let maxX = max(rect.maxX - inset, minX)
+        let minY = rect.minY + inset
+        let maxY = max(rect.maxY - inset, minY)
+        let usableW = max(maxX - minX, 0.1)
+        let usableH = max(maxY - minY, 0.1)
+        let normalized = SparklineGeometry.normalized(values.isEmpty ? [0.5] : values)
+        let slot = usableW / CGFloat(normalized.count)
+        let barWidth = max(1, slot * 0.6)
+        for (index, value) in normalized.enumerated() {
+            let height = max(2, usableH * CGFloat(value))
+            let x = minX + CGFloat(index) * slot + (slot - barWidth) / 2
+            let barRect = CGRect(x: x, y: maxY - height, width: barWidth, height: height)
+            let radius = min(1.5, barWidth / 2, height / 2)
+            path.addRoundedRect(in: barRect, cornerSize: CGSize(width: radius, height: radius))
+        }
+        return path
+    }
+}
+
+// MARK: - System timer & date
+
 struct TimerView: View {
     let node: TimerNode
     let palette: OrbiPalette
@@ -211,7 +496,7 @@ struct TimerView: View {
                     .foregroundStyle(palette.muted)
             }
         }
-        .font(OrbiTypography.font(style: node.resolvedStyle, weight: node.resolvedWeight))
+        .font(OrbiTypography.font(style: node.resolvedStyle, weight: node.weight, design: node.design))
         .foregroundStyle(palette.color(for: node.resolvedColor))
         .monospacedDigit()
     }
@@ -220,19 +505,51 @@ struct TimerView: View {
     private func timerText(target: Date) -> some View {
         let now = Date()
         if node.resolvedDirection == .down {
-            let lower = min(now, target)
-            Text(
-                timerInterval: lower...target,
-                countsDown: true,
-                showsHours: target.timeIntervalSince(lower) >= 3600
-            )
+            if target <= now {
+                Text(verbatim: "0:00")
+            } else {
+                Text(
+                    timerInterval: now...target,
+                    pauseTime: nil,
+                    countsDown: true,
+                    showsHours: target.timeIntervalSince(now) >= 3600
+                )
+            }
         } else {
             let lower = min(target, now)
             Text(
                 timerInterval: lower...Date.distantFuture,
+                pauseTime: nil,
                 countsDown: false,
                 showsHours: true
             )
+        }
+    }
+}
+
+struct DateView: View {
+    let node: DateNode
+    let palette: OrbiPalette
+
+    var body: some View {
+        Group {
+            if let date = node.dateValue {
+                Text(date, style: dateStyle(node.resolvedFormat))
+            } else {
+                Text(verbatim: "—")
+                    .foregroundStyle(palette.muted)
+            }
+        }
+        .font(OrbiTypography.font(style: node.resolvedStyle, weight: node.weight, design: node.design))
+        .foregroundStyle(palette.color(for: node.resolvedColor))
+    }
+
+    private func dateStyle(_ format: DateFormat) -> Text.DateStyle {
+        switch format {
+        case .time: return .time
+        case .date: return .date
+        case .relative: return .relative
+        case .offset: return .offset
         }
     }
 }

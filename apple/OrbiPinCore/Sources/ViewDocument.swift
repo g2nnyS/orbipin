@@ -1,16 +1,22 @@
 import Foundation
 
-/// Presentation variants a `ViewDocument` can describe. If a variant is absent,
-/// the document's `root` node is used instead.
+/// Presentation variants a `ViewDocument` can describe.
 public enum ViewVariant: String, CaseIterable, Hashable, Sendable {
     case widgetSmall
     case widgetMedium
     case widgetLarge
     case widgetExtraLarge
     case lockScreen
+    case lockScreenCircular
+    case lockScreenRectangular
+    case lockScreenInline
     case islandMinimal
-    case islandCompact
-    case islandExpanded
+    case islandCompactLeading
+    case islandCompactTrailing
+    case islandExpandedLeading
+    case islandExpandedTrailing
+    case islandExpandedCenter
+    case islandExpandedBottom
     case menuBar
 }
 
@@ -25,8 +31,13 @@ public enum SemanticColor: String, Codable, Hashable, Sendable {
 }
 
 public enum TextStyle: String, Codable, Hashable, Sendable {
+    case largeTitle
     case title
+    case headline
+    case subheadline
     case body
+    case callout
+    case footnote
     case caption
     case code
 }
@@ -35,6 +46,14 @@ public enum FontWeight: String, Codable, Hashable, Sendable {
     case regular
     case medium
     case semibold
+    case bold
+}
+
+public enum FontDesign: String, Codable, Hashable, Sendable {
+    case `default`
+    case rounded
+    case serif
+    case monospaced
 }
 
 public enum NodeAlign: String, Codable, Hashable, Sendable {
@@ -43,19 +62,22 @@ public enum NodeAlign: String, Codable, Hashable, Sendable {
     case trailing
 }
 
-public enum StackDirection: String, Codable, Hashable, Sendable {
-    case vertical
-    case horizontal
+public enum HStackAlign: String, Codable, Hashable, Sendable {
+    case top
+    case center
+    case bottom
 }
 
-public enum TimerDirection: String, Codable, Hashable, Sendable {
-    case down
-    case up
-}
-
-public enum GaugeStyle: String, Codable, Hashable, Sendable {
-    case circular
-    case linear
+public enum ZStackAlign: String, Codable, Hashable, Sendable {
+    case topLeading
+    case top
+    case topTrailing
+    case leading
+    case center
+    case trailing
+    case bottomLeading
+    case bottom
+    case bottomTrailing
 }
 
 public enum BadgeTone: String, Codable, Hashable, Sendable {
@@ -78,35 +100,201 @@ public enum ActionButtonStyle: String, Codable, Hashable, Sendable {
     case plain
 }
 
-// MARK: - Node payloads
+public enum GaugeStyle: String, Codable, Hashable, Sendable {
+    case circular
+    case linear
+}
 
-public struct StackNode: Codable, Equatable, Hashable, Sendable {
-    public var direction: StackDirection?
-    public var gap: Int?
-    public var align: NodeAlign?
-    public var children: [ViewNode]
+public enum SparklineStyle: String, Codable, Hashable, Sendable {
+    case line
+    case bar
+}
+
+public enum TimerDirection: String, Codable, Hashable, Sendable {
+    case down
+    case up
+}
+
+public enum DateFormat: String, Codable, Hashable, Sendable {
+    case time
+    case date
+    case relative
+    case offset
+}
+
+public enum ImageFit: String, Codable, Hashable, Sendable {
+    case fit
+    case fill
+}
+
+public enum CornerRadiusToken: String, Codable, Hashable, Sendable {
+    case none
+    case small
+    case medium
+    case large
+    case full
+}
+
+public enum ShapeCornerRadius: String, Codable, Hashable, Sendable {
+    case small
+    case medium
+    case large
+}
+
+public enum ShapeKind: String, Codable, Hashable, Sendable {
+    case rectangle
+    case roundedRectangle
+    case circle
+    case capsule
+}
+
+// MARK: - Frame & common attributes
+
+public enum FrameDimension: Equatable, Hashable, Sendable {
+    case points(Int)
+    case fill
+}
+
+extension FrameDimension: Codable {
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let value = try? container.decode(Int.self) {
+            self = .points(value)
+            return
+        }
+        if let value = try? container.decode(String.self), value == "fill" {
+            self = .fill
+            return
+        }
+        throw DecodingError.dataCorruptedError(
+            in: container,
+            debugDescription: "Frame dimension must be a number or \"fill\""
+        )
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .points(let value):
+            try container.encode(value)
+        case .fill:
+            try container.encode("fill")
+        }
+    }
+}
+
+public struct FrameSpec: Codable, Equatable, Hashable, Sendable {
+    public var width: FrameDimension?
+    public var height: FrameDimension?
+    public var minWidth: Int?
+    public var maxWidth: Int?
+    public var minHeight: Int?
+    public var maxHeight: Int?
 
     public init(
-        direction: StackDirection? = nil,
-        gap: Int? = nil,
-        align: NodeAlign? = nil,
-        children: [ViewNode] = []
+        width: FrameDimension? = nil,
+        height: FrameDimension? = nil,
+        minWidth: Int? = nil,
+        maxWidth: Int? = nil,
+        minHeight: Int? = nil,
+        maxHeight: Int? = nil
     ) {
-        self.direction = direction
+        self.width = width
+        self.height = height
+        self.minWidth = minWidth
+        self.maxWidth = maxWidth
+        self.minHeight = minHeight
+        self.maxHeight = maxHeight
+    }
+}
+
+public struct NodeCommon: Equatable, Hashable, Sendable {
+    public var frame: FrameSpec?
+    public var padding: Int?
+
+    public init(frame: FrameSpec? = nil, padding: Int? = nil) {
+        self.frame = frame
+        self.padding = padding
+    }
+}
+
+// MARK: - Node payloads
+
+public struct HStackNode: Codable, Equatable, Hashable, Sendable {
+    public var gap: Int?
+    public var align: HStackAlign?
+    public var children: [ViewNode]
+
+    public init(gap: Int? = nil, align: HStackAlign? = nil, children: [ViewNode] = []) {
         self.gap = gap
         self.align = align
         self.children = children
     }
 
-    public var resolvedDirection: StackDirection { direction ?? .vertical }
-    public var resolvedGap: Int { gap ?? 0 }
+    public var resolvedGap: Int { gap ?? 8 }
+    public var resolvedAlign: HStackAlign { align ?? .center }
+}
+
+public struct VStackNode: Codable, Equatable, Hashable, Sendable {
+    public var gap: Int?
+    public var align: NodeAlign?
+    public var children: [ViewNode]
+
+    public init(gap: Int? = nil, align: NodeAlign? = nil, children: [ViewNode] = []) {
+        self.gap = gap
+        self.align = align
+        self.children = children
+    }
+
+    public var resolvedGap: Int { gap ?? 8 }
     public var resolvedAlign: NodeAlign { align ?? .leading }
+}
+
+public struct ZStackNode: Codable, Equatable, Hashable, Sendable {
+    public var align: ZStackAlign?
+    public var children: [ViewNode]
+
+    public init(align: ZStackAlign? = nil, children: [ViewNode] = []) {
+        self.align = align
+        self.children = children
+    }
+
+    public var resolvedAlign: ZStackAlign { align ?? .center }
+}
+
+public struct GridNode: Codable, Equatable, Hashable, Sendable {
+    public var columns: Int?
+    public var gap: Int?
+    public var align: NodeAlign?
+    public var children: [ViewNode]
+
+    public init(columns: Int? = nil, gap: Int? = nil, align: NodeAlign? = nil, children: [ViewNode] = []) {
+        self.columns = columns
+        self.gap = gap
+        self.align = align
+        self.children = children
+    }
+
+    public var resolvedColumns: Int { min(max(columns ?? 2, 1), 4) }
+    public var resolvedGap: Int { gap ?? 8 }
+    public var resolvedAlign: NodeAlign { align ?? .leading }
+}
+
+public struct SpacerNode: Codable, Equatable, Hashable, Sendable {
+    public var minLength: Int?
+
+    public init(minLength: Int? = nil) {
+        self.minLength = minLength
+    }
+
+    public var resolvedMinLength: Int { minLength ?? 0 }
 }
 
 public struct TextNode: Codable, Equatable, Hashable, Sendable {
     public var text: String
     public var style: TextStyle?
     public var weight: FontWeight?
+    public var design: FontDesign?
     public var color: SemanticColor?
     public var align: NodeAlign?
     public var maxLines: Int?
@@ -115,6 +303,7 @@ public struct TextNode: Codable, Equatable, Hashable, Sendable {
         text: String,
         style: TextStyle? = nil,
         weight: FontWeight? = nil,
+        design: FontDesign? = nil,
         color: SemanticColor? = nil,
         align: NodeAlign? = nil,
         maxLines: Int? = nil
@@ -122,29 +311,36 @@ public struct TextNode: Codable, Equatable, Hashable, Sendable {
         self.text = text
         self.style = style
         self.weight = weight
+        self.design = design
         self.color = color
         self.align = align
         self.maxLines = maxLines
     }
 
     public var resolvedStyle: TextStyle { style ?? .body }
-    public var resolvedWeight: FontWeight { weight ?? .regular }
     public var resolvedColor: SemanticColor { color ?? .text }
     public var resolvedAlign: NodeAlign { align ?? .leading }
     public var resolvedMaxLines: Int? {
         guard let maxLines else { return nil }
-        return min(max(maxLines, 1), 3)
+        return min(max(maxLines, 1), 4)
     }
 }
 
 public struct SymbolNode: Codable, Equatable, Hashable, Sendable {
     public var name: String
     public var size: SymbolSize?
+    public var weight: FontWeight?
     public var color: SemanticColor?
 
-    public init(name: String, size: SymbolSize? = nil, color: SemanticColor? = nil) {
+    public init(
+        name: String,
+        size: SymbolSize? = nil,
+        weight: FontWeight? = nil,
+        color: SemanticColor? = nil
+    ) {
         self.name = name
         self.size = size
+        self.weight = weight
         self.color = color
     }
 
@@ -152,11 +348,100 @@ public struct SymbolNode: Codable, Equatable, Hashable, Sendable {
     public var resolvedColor: SemanticColor { color ?? .text }
 }
 
+public enum ImageSource: Equatable, Hashable, Sendable {
+    case url(String)
+    case asset(String)
+}
+
+extension ImageSource: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case kind
+        case url
+        case name
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let kind = try container.decode(String.self, forKey: .kind)
+        switch kind {
+        case "url":
+            self = .url(try container.decode(String.self, forKey: .url))
+        case "asset":
+            self = .asset(try container.decode(String.self, forKey: .name))
+        default:
+            throw DecodingError.dataCorruptedError(
+                forKey: .kind,
+                in: container,
+                debugDescription: "Unsupported image source kind: \(kind)"
+            )
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .url(let url):
+            try container.encode("url", forKey: .kind)
+            try container.encode(url, forKey: .url)
+        case .asset(let name):
+            try container.encode("asset", forKey: .kind)
+            try container.encode(name, forKey: .name)
+        }
+    }
+}
+
+public struct ImageNode: Codable, Equatable, Hashable, Sendable {
+    public var source: ImageSource
+    public var fit: ImageFit?
+    public var cornerRadius: CornerRadiusToken?
+    public var alt: String?
+
+    public init(
+        source: ImageSource,
+        fit: ImageFit? = nil,
+        cornerRadius: CornerRadiusToken? = nil,
+        alt: String? = nil
+    ) {
+        self.source = source
+        self.fit = fit
+        self.cornerRadius = cornerRadius
+        self.alt = alt
+    }
+
+    public var resolvedFit: ImageFit { fit ?? .fit }
+    public var resolvedCornerRadius: CornerRadiusToken { cornerRadius ?? .none }
+}
+
+public struct ShapeNode: Codable, Equatable, Hashable, Sendable {
+    public var kind: ShapeKind?
+    public var color: SemanticColor?
+    public var opacity: Double?
+    public var cornerRadius: ShapeCornerRadius?
+
+    public init(
+        kind: ShapeKind? = nil,
+        color: SemanticColor? = nil,
+        opacity: Double? = nil,
+        cornerRadius: ShapeCornerRadius? = nil
+    ) {
+        self.kind = kind
+        self.color = color
+        self.opacity = opacity
+        self.cornerRadius = cornerRadius
+    }
+
+    public var resolvedKind: ShapeKind { kind ?? .rectangle }
+    public var resolvedColor: SemanticColor { color ?? .muted }
+    public var resolvedOpacity: Double { min(max(opacity ?? 1, 0), 1) }
+    public var resolvedCornerRadius: ShapeCornerRadius { cornerRadius ?? .medium }
+}
+
 public struct TimerNode: Codable, Equatable, Hashable, Sendable {
     public var target: String
     public var direction: TimerDirection?
     public var style: TextStyle?
     public var weight: FontWeight?
+    public var design: FontDesign?
     public var color: SemanticColor?
 
     public init(
@@ -164,20 +449,51 @@ public struct TimerNode: Codable, Equatable, Hashable, Sendable {
         direction: TimerDirection? = nil,
         style: TextStyle? = nil,
         weight: FontWeight? = nil,
+        design: FontDesign? = nil,
         color: SemanticColor? = nil
     ) {
         self.target = target
         self.direction = direction
         self.style = style
         self.weight = weight
+        self.design = design
         self.color = color
     }
 
     public var resolvedDirection: TimerDirection { direction ?? .down }
     public var resolvedStyle: TextStyle { style ?? .body }
-    public var resolvedWeight: FontWeight { weight ?? .regular }
     public var resolvedColor: SemanticColor { color ?? .text }
     public var targetDate: Date? { ServerDate.parse(target) }
+}
+
+public struct DateNode: Codable, Equatable, Hashable, Sendable {
+    public var date: String
+    public var format: DateFormat?
+    public var style: TextStyle?
+    public var weight: FontWeight?
+    public var design: FontDesign?
+    public var color: SemanticColor?
+
+    public init(
+        date: String,
+        format: DateFormat? = nil,
+        style: TextStyle? = nil,
+        weight: FontWeight? = nil,
+        design: FontDesign? = nil,
+        color: SemanticColor? = nil
+    ) {
+        self.date = date
+        self.format = format
+        self.style = style
+        self.weight = weight
+        self.design = design
+        self.color = color
+    }
+
+    public var resolvedFormat: DateFormat { format ?? .time }
+    public var resolvedStyle: TextStyle { style ?? .body }
+    public var resolvedColor: SemanticColor { color ?? .text }
+    public var dateValue: Date? { ServerDate.parse(date) }
 }
 
 public struct ProgressNode: Codable, Equatable, Hashable, Sendable {
@@ -189,7 +505,7 @@ public struct ProgressNode: Codable, Equatable, Hashable, Sendable {
         self.color = color
     }
 
-    public var resolvedColor: SemanticColor { color ?? .text }
+    public var resolvedColor: SemanticColor { color ?? .brand }
     public var clampedValue: Double { min(max(value, 0), 1) }
 }
 
@@ -205,8 +521,23 @@ public struct GaugeNode: Codable, Equatable, Hashable, Sendable {
     }
 
     public var resolvedStyle: GaugeStyle { style ?? .circular }
-    public var resolvedColor: SemanticColor { color ?? .text }
+    public var resolvedColor: SemanticColor { color ?? .brand }
     public var clampedValue: Double { min(max(value, 0), 1) }
+}
+
+public struct SparklineNode: Codable, Equatable, Hashable, Sendable {
+    public var values: [Double]
+    public var style: SparklineStyle?
+    public var color: SemanticColor?
+
+    public init(values: [Double], style: SparklineStyle? = nil, color: SemanticColor? = nil) {
+        self.values = values
+        self.style = style
+        self.color = color
+    }
+
+    public var resolvedStyle: SparklineStyle { style ?? .line }
+    public var resolvedColor: SemanticColor { color ?? .brand }
 }
 
 public struct BadgeNode: Codable, Equatable, Hashable, Sendable {
@@ -282,62 +613,111 @@ public struct LinkNode: Codable, Equatable, Hashable, Sendable {
         self.symbol = symbol
     }
 
+    public static let allowedSchemes: Set<String> = ["https", "http", "orbipin", "mailto", "tel"]
+
     public var resolvedURL: URL? {
-        guard let url = URL(string: url), let scheme = url.scheme, !scheme.isEmpty else { return nil }
+        guard let url = URL(string: url), let scheme = url.scheme?.lowercased(),
+              Self.allowedSchemes.contains(scheme) else { return nil }
         return url
     }
 }
 
 // MARK: - Node
 
-public enum ViewNode: Equatable, Hashable, Sendable {
-    case stack(StackNode)
-    case spacer
+public enum NodeKind: Equatable, Hashable, Sendable {
+    case hstack(HStackNode)
+    case vstack(VStackNode)
+    case zstack(ZStackNode)
+    case grid(GridNode)
+    case spacer(SpacerNode)
     case divider
     case text(TextNode)
     case symbol(SymbolNode)
+    case image(ImageNode)
+    case shape(ShapeNode)
     case timer(TimerNode)
+    case date(DateNode)
     case progress(ProgressNode)
     case gauge(GaugeNode)
+    case sparkline(SparklineNode)
     case badge(BadgeNode)
     case button(ButtonNode)
     case toggle(ToggleNode)
     case link(LinkNode)
+
+    public var children: [ViewNode] {
+        switch self {
+        case .hstack(let node): return node.children
+        case .vstack(let node): return node.children
+        case .zstack(let node): return node.children
+        case .grid(let node): return node.children
+        default: return []
+        }
+    }
+}
+
+public struct ViewNode: Equatable, Hashable, Sendable {
+    public var common: NodeCommon
+    public var kind: NodeKind
+
+    public init(kind: NodeKind, frame: FrameSpec? = nil, padding: Int? = nil) {
+        self.common = NodeCommon(frame: frame, padding: padding)
+        self.kind = kind
+    }
 }
 
 extension ViewNode: Codable {
     private enum CodingKeys: String, CodingKey {
         case type
+        case frame
+        case padding
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let type = try container.decode(String.self, forKey: .type)
+        let frame = try container.decodeIfPresent(FrameSpec.self, forKey: .frame)
+        let padding = try container.decodeIfPresent(Int.self, forKey: .padding)
+        self.common = NodeCommon(frame: frame, padding: padding)
         switch type {
-        case "stack":
-            self = .stack(try StackNode(from: decoder))
+        case "hstack":
+            self.kind = .hstack(try HStackNode(from: decoder))
+        case "vstack":
+            self.kind = .vstack(try VStackNode(from: decoder))
+        case "zstack":
+            self.kind = .zstack(try ZStackNode(from: decoder))
+        case "grid":
+            self.kind = .grid(try GridNode(from: decoder))
         case "spacer":
-            self = .spacer
+            self.kind = .spacer(try SpacerNode(from: decoder))
         case "divider":
-            self = .divider
+            self.kind = .divider
         case "text":
-            self = .text(try TextNode(from: decoder))
+            self.kind = .text(try TextNode(from: decoder))
         case "symbol":
-            self = .symbol(try SymbolNode(from: decoder))
+            self.kind = .symbol(try SymbolNode(from: decoder))
+        case "image":
+            self.kind = .image(try ImageNode(from: decoder))
+        case "shape":
+            self.kind = .shape(try ShapeNode(from: decoder))
         case "timer":
-            self = .timer(try TimerNode(from: decoder))
+            self.kind = .timer(try TimerNode(from: decoder))
+        case "date":
+            self.kind = .date(try DateNode(from: decoder))
         case "progress":
-            self = .progress(try ProgressNode(from: decoder))
+            self.kind = .progress(try ProgressNode(from: decoder))
         case "gauge":
-            self = .gauge(try GaugeNode(from: decoder))
+            self.kind = .gauge(try GaugeNode(from: decoder))
+        case "sparkline":
+            self.kind = .sparkline(try SparklineNode(from: decoder))
         case "badge":
-            self = .badge(try BadgeNode(from: decoder))
+            self.kind = .badge(try BadgeNode(from: decoder))
         case "button":
-            self = .button(try ButtonNode(from: decoder))
+            self.kind = .button(try ButtonNode(from: decoder))
         case "toggle":
-            self = .toggle(try ToggleNode(from: decoder))
+            self.kind = .toggle(try ToggleNode(from: decoder))
         case "link":
-            self = .link(try LinkNode(from: decoder))
+            self.kind = .link(try LinkNode(from: decoder))
         default:
             throw DecodingError.dataCorruptedError(
                 forKey: .type,
@@ -349,12 +729,22 @@ extension ViewNode: Codable {
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        switch self {
-        case .stack(let node):
-            try container.encode("stack", forKey: .type)
+        switch kind {
+        case .hstack(let node):
+            try container.encode("hstack", forKey: .type)
             try node.encode(to: encoder)
-        case .spacer:
+        case .vstack(let node):
+            try container.encode("vstack", forKey: .type)
+            try node.encode(to: encoder)
+        case .zstack(let node):
+            try container.encode("zstack", forKey: .type)
+            try node.encode(to: encoder)
+        case .grid(let node):
+            try container.encode("grid", forKey: .type)
+            try node.encode(to: encoder)
+        case .spacer(let node):
             try container.encode("spacer", forKey: .type)
+            try node.encode(to: encoder)
         case .divider:
             try container.encode("divider", forKey: .type)
         case .text(let node):
@@ -363,14 +753,26 @@ extension ViewNode: Codable {
         case .symbol(let node):
             try container.encode("symbol", forKey: .type)
             try node.encode(to: encoder)
+        case .image(let node):
+            try container.encode("image", forKey: .type)
+            try node.encode(to: encoder)
+        case .shape(let node):
+            try container.encode("shape", forKey: .type)
+            try node.encode(to: encoder)
         case .timer(let node):
             try container.encode("timer", forKey: .type)
+            try node.encode(to: encoder)
+        case .date(let node):
+            try container.encode("date", forKey: .type)
             try node.encode(to: encoder)
         case .progress(let node):
             try container.encode("progress", forKey: .type)
             try node.encode(to: encoder)
         case .gauge(let node):
             try container.encode("gauge", forKey: .type)
+            try node.encode(to: encoder)
+        case .sparkline(let node):
+            try container.encode("sparkline", forKey: .type)
             try node.encode(to: encoder)
         case .badge(let node):
             try container.encode("badge", forKey: .type)
@@ -385,6 +787,8 @@ extension ViewNode: Codable {
             try container.encode("link", forKey: .type)
             try node.encode(to: encoder)
         }
+        try container.encodeIfPresent(common.frame, forKey: .frame)
+        try container.encodeIfPresent(common.padding, forKey: .padding)
     }
 }
 
@@ -396,9 +800,16 @@ public struct ViewVariants: Codable, Equatable, Hashable, Sendable {
     public var widgetLarge: ViewNode?
     public var widgetExtraLarge: ViewNode?
     public var lockScreen: ViewNode?
+    public var lockScreenCircular: ViewNode?
+    public var lockScreenRectangular: ViewNode?
+    public var lockScreenInline: ViewNode?
     public var islandMinimal: ViewNode?
-    public var islandCompact: ViewNode?
-    public var islandExpanded: ViewNode?
+    public var islandCompactLeading: ViewNode?
+    public var islandCompactTrailing: ViewNode?
+    public var islandExpandedLeading: ViewNode?
+    public var islandExpandedTrailing: ViewNode?
+    public var islandExpandedCenter: ViewNode?
+    public var islandExpandedBottom: ViewNode?
     public var menuBar: ViewNode?
 
     public init(
@@ -407,9 +818,16 @@ public struct ViewVariants: Codable, Equatable, Hashable, Sendable {
         widgetLarge: ViewNode? = nil,
         widgetExtraLarge: ViewNode? = nil,
         lockScreen: ViewNode? = nil,
+        lockScreenCircular: ViewNode? = nil,
+        lockScreenRectangular: ViewNode? = nil,
+        lockScreenInline: ViewNode? = nil,
         islandMinimal: ViewNode? = nil,
-        islandCompact: ViewNode? = nil,
-        islandExpanded: ViewNode? = nil,
+        islandCompactLeading: ViewNode? = nil,
+        islandCompactTrailing: ViewNode? = nil,
+        islandExpandedLeading: ViewNode? = nil,
+        islandExpandedTrailing: ViewNode? = nil,
+        islandExpandedCenter: ViewNode? = nil,
+        islandExpandedBottom: ViewNode? = nil,
         menuBar: ViewNode? = nil
     ) {
         self.widgetSmall = widgetSmall
@@ -417,41 +835,318 @@ public struct ViewVariants: Codable, Equatable, Hashable, Sendable {
         self.widgetLarge = widgetLarge
         self.widgetExtraLarge = widgetExtraLarge
         self.lockScreen = lockScreen
+        self.lockScreenCircular = lockScreenCircular
+        self.lockScreenRectangular = lockScreenRectangular
+        self.lockScreenInline = lockScreenInline
         self.islandMinimal = islandMinimal
-        self.islandCompact = islandCompact
-        self.islandExpanded = islandExpanded
+        self.islandCompactLeading = islandCompactLeading
+        self.islandCompactTrailing = islandCompactTrailing
+        self.islandExpandedLeading = islandExpandedLeading
+        self.islandExpandedTrailing = islandExpandedTrailing
+        self.islandExpandedCenter = islandExpandedCenter
+        self.islandExpandedBottom = islandExpandedBottom
         self.menuBar = menuBar
     }
 
     public subscript(variant: ViewVariant) -> ViewNode? {
-        switch variant {
-        case .widgetSmall: return widgetSmall
-        case .widgetMedium: return widgetMedium
-        case .widgetLarge: return widgetLarge
-        case .widgetExtraLarge: return widgetExtraLarge
-        case .lockScreen: return lockScreen
-        case .islandMinimal: return islandMinimal
-        case .islandCompact: return islandCompact
-        case .islandExpanded: return islandExpanded
-        case .menuBar: return menuBar
+        get {
+            switch variant {
+            case .widgetSmall: return widgetSmall
+            case .widgetMedium: return widgetMedium
+            case .widgetLarge: return widgetLarge
+            case .widgetExtraLarge: return widgetExtraLarge
+            case .lockScreen: return lockScreen
+            case .lockScreenCircular: return lockScreenCircular
+            case .lockScreenRectangular: return lockScreenRectangular
+            case .lockScreenInline: return lockScreenInline
+            case .islandMinimal: return islandMinimal
+            case .islandCompactLeading: return islandCompactLeading
+            case .islandCompactTrailing: return islandCompactTrailing
+            case .islandExpandedLeading: return islandExpandedLeading
+            case .islandExpandedTrailing: return islandExpandedTrailing
+            case .islandExpandedCenter: return islandExpandedCenter
+            case .islandExpandedBottom: return islandExpandedBottom
+            case .menuBar: return menuBar
+            }
         }
+        set {
+            switch variant {
+            case .widgetSmall: widgetSmall = newValue
+            case .widgetMedium: widgetMedium = newValue
+            case .widgetLarge: widgetLarge = newValue
+            case .widgetExtraLarge: widgetExtraLarge = newValue
+            case .lockScreen: lockScreen = newValue
+            case .lockScreenCircular: lockScreenCircular = newValue
+            case .lockScreenRectangular: lockScreenRectangular = newValue
+            case .lockScreenInline: lockScreenInline = newValue
+            case .islandMinimal: islandMinimal = newValue
+            case .islandCompactLeading: islandCompactLeading = newValue
+            case .islandCompactTrailing: islandCompactTrailing = newValue
+            case .islandExpandedLeading: islandExpandedLeading = newValue
+            case .islandExpandedTrailing: islandExpandedTrailing = newValue
+            case .islandExpandedCenter: islandExpandedCenter = newValue
+            case .islandExpandedBottom: islandExpandedBottom = newValue
+            case .menuBar: menuBar = newValue
+            }
+        }
+    }
+
+    public var isEmpty: Bool {
+        ViewVariant.allCases.allSatisfy { self[$0] == nil }
+    }
+
+    public var hasExpandedRegions: Bool {
+        islandExpandedLeading != nil || islandExpandedTrailing != nil ||
+            islandExpandedCenter != nil || islandExpandedBottom != nil
     }
 }
 
-public struct ViewDocument: Codable, Equatable, Hashable, Sendable {
+public struct ViewDocument: Equatable, Hashable, Sendable {
     public var version: Int
     public var root: ViewNode
     public var variants: ViewVariants?
 
-    public init(version: Int = 1, root: ViewNode, variants: ViewVariants? = nil) {
+    public init(version: Int = 2, root: ViewNode, variants: ViewVariants? = nil) {
         self.version = version
         self.root = root
         self.variants = variants
     }
 
-    /// Returns the node for a presentation variant, falling back to `root` when the
-    /// variant is not provided by the publisher.
-    public func node(for variant: ViewVariant) -> ViewNode {
-        variants?[variant] ?? root
+    /// Returns the node to render for a presentation variant using the protocol
+    /// fallback rules. Returns nil for omitted optional regions (for example
+    /// `islandCompactTrailing` or an individual expanded Dynamic Island region).
+    public func node(for variant: ViewVariant) -> ViewNode? {
+        if let explicit = variants?[variant] {
+            return explicit
+        }
+        switch variant {
+        case .islandCompactTrailing:
+            return nil
+        case .islandCompactLeading:
+            return variants?.islandMinimal ?? root
+        case .islandExpandedLeading, .islandExpandedTrailing, .islandExpandedCenter, .islandExpandedBottom:
+            if variants?.hasExpandedRegions == true {
+                return nil
+            }
+            if variant == .islandExpandedBottom {
+                return variants?.lockScreen ?? root
+            }
+            return nil
+        default:
+            return root
+        }
+    }
+
+    /// Collects unique remote image URLs in reading order (root first, then variants).
+    public func imageURLs() -> [String] {
+        var ordered: [String] = []
+        var seen = Set<String>()
+        func walk(_ node: ViewNode) {
+            if case .image(let image) = node.kind, case .url(let url) = image.source, !seen.contains(url) {
+                seen.insert(url)
+                ordered.append(url)
+            }
+            for child in node.kind.children {
+                walk(child)
+            }
+        }
+        walk(root)
+        if let variants {
+            for variant in ViewVariant.allCases {
+                if let node = variants[variant] {
+                    walk(node)
+                }
+            }
+        }
+        return ordered
+    }
+}
+
+extension ViewDocument: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case version
+        case data
+        case root
+        case variants
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decode(Int.self, forKey: .version)
+        var data: [String: JSONValue] = [:]
+        if let rawData = try container.decodeIfPresent(JSONValue.self, forKey: .data) {
+            if case .object(let obj) = rawData {
+                data = obj
+            } else if rawData != .null {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .data,
+                    in: container,
+                    debugDescription: "view.data must be an object"
+                )
+            }
+        }
+        let rawRoot = try container.decode(JSONValue.self, forKey: .root)
+        guard let resolvedRoot = try ViewResolver.resolveNode(rawRoot, data: data) else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .root,
+                in: container,
+                debugDescription: "view.root was hidden by a condition"
+            )
+        }
+        root = try ViewResolver.decodeNode(resolvedRoot)
+
+        if let rawVariants = try container.decodeIfPresent(JSONValue.self, forKey: .variants), rawVariants != .null {
+            guard case .object(let obj) = rawVariants else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .variants,
+                    in: container,
+                    debugDescription: "view.variants must be an object"
+                )
+            }
+            var built = ViewVariants()
+            for (name, value) in obj {
+                guard let variant = ViewVariant(rawValue: name) else { continue }
+                if let resolved = try ViewResolver.resolveNode(value, data: data) {
+                    built[variant] = try ViewResolver.decodeNode(resolved)
+                }
+            }
+            variants = built.isEmpty ? nil : built
+        } else {
+            variants = nil
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(version, forKey: .version)
+        try container.encode(root, forKey: .root)
+        try container.encodeIfPresent(variants, forKey: .variants)
+    }
+}
+
+// MARK: - Declarative binding & condition resolution
+
+enum ViewResolver {
+    private static let structuralKeys: Set<String> = [
+        "type", "children", "when", "frame", "padding", "align", "gap", "columns",
+        "minLength", "maxLines", "fit", "cornerRadius", "kind"
+    ]
+
+    static func resolveNode(_ raw: JSONValue, data: [String: JSONValue]) throws -> JSONValue? {
+        guard case .object(var object) = raw else {
+            throw DecodingError.dataCorrupted(
+                DecodingError.Context(codingPath: [], debugDescription: "View node must be an object")
+            )
+        }
+        if let whenValue = object["when"] {
+            if !evaluate(whenValue, data: data) {
+                return nil
+            }
+            object.removeValue(forKey: "when")
+        }
+        if case .array(let children) = object["children"] {
+            var resolvedChildren: [JSONValue] = []
+            for child in children {
+                if let resolved = try resolveNode(child, data: data) {
+                    resolvedChildren.append(resolved)
+                }
+            }
+            object["children"] = .array(resolvedChildren)
+        }
+        for key in object.keys where !structuralKeys.contains(key) {
+            if let value = object[key] {
+                object[key] = try resolveValue(value, data: data)
+            }
+        }
+        return .object(object)
+    }
+
+    static func resolveValue(_ value: JSONValue, data: [String: JSONValue]) throws -> JSONValue {
+        if case .object(let object) = value, object.count == 1, let rawRef = object["$ref"] {
+            guard case .string(let key) = rawRef else {
+                throw DecodingError.dataCorrupted(
+                    DecodingError.Context(codingPath: [], debugDescription: "$ref must be a string")
+                )
+            }
+            guard let resolved = data[key] else {
+                throw DecodingError.dataCorrupted(
+                    DecodingError.Context(codingPath: [], debugDescription: "$ref \"\(key)\" not found in view.data")
+                )
+            }
+            return resolved
+        }
+        switch value {
+        case .array(let array):
+            return .array(try array.map { try resolveValue($0, data: data) })
+        case .object(let object):
+            var resolved: [String: JSONValue] = [:]
+            for (key, item) in object {
+                resolved[key] = try resolveValue(item, data: data)
+            }
+            return .object(resolved)
+        default:
+            return value
+        }
+    }
+
+    static func evaluate(_ raw: JSONValue, data: [String: JSONValue]) -> Bool {
+        guard case .object(let object) = raw else { return false }
+        if case .array(let items)? = object["all"] {
+            return items.allSatisfy { evaluate($0, data: data) }
+        }
+        if case .array(let items)? = object["any"] {
+            return items.contains { evaluate($0, data: data) }
+        }
+        if let notValue = object["not"] {
+            return !evaluate(notValue, data: data)
+        }
+        guard case .string(let key)? = object["ref"] else { return false }
+        let value = data[key]
+        var op = "truthy"
+        if case .string(let rawOp)? = object["op"] {
+            op = rawOp
+        }
+        switch op {
+        case "truthy":
+            guard let value else { return false }
+            switch value {
+            case .bool(let flag): return flag
+            case .number(let number): return number != 0
+            case .string(let text): return !text.isEmpty
+            case .array(let items): return !items.isEmpty
+            default: return false
+            }
+        case "exists":
+            guard let value else { return false }
+            if case .null = value { return false }
+            return true
+        case "eq", "ne":
+            guard let value, let target = object["value"] else { return false }
+            let equal: Bool
+            switch (value, target) {
+            case (.bool(let lhs), .bool(let rhs)): equal = lhs == rhs
+            case (.string(let lhs), .string(let rhs)): equal = lhs == rhs
+            case (.number(let lhs), .number(let rhs)): equal = lhs == rhs
+            default: return false
+            }
+            return op == "eq" ? equal : !equal
+        case "gt", "gte", "lt", "lte":
+            guard case .number(let lhs)? = value, case .number(let rhs)? = object["value"] else {
+                return false
+            }
+            switch op {
+            case "gt": return lhs > rhs
+            case "gte": return lhs >= rhs
+            case "lt": return lhs < rhs
+            default: return lhs <= rhs
+            }
+        default:
+            return false
+        }
+    }
+
+    static func decodeNode(_ json: JSONValue) throws -> ViewNode {
+        let data = try JSONEncoder().encode(json)
+        return try JSONDecoder().decode(ViewNode.self, from: data)
     }
 }
