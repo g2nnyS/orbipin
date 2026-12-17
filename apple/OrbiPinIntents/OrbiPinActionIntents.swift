@@ -36,6 +36,7 @@ struct OrbiPinActionIntent: AppIntent {
 
 /// Intent for buttons and toggles inside Live Activities. Per Apple's interactivity
 /// documentation it conforms to `LiveActivityIntent` and executes in the app process.
+#if os(iOS)
 struct OrbiPinLiveActivityIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = LocalizedStringResource("intent.action.title")
     static let openAppWhenRun: Bool = false
@@ -64,3 +65,4 @@ struct OrbiPinLiveActivityIntent: LiveActivityIntent {
         return .result()
     }
 }
+#endif

@@ -16,7 +16,13 @@ struct OrbiPinSurfaceWidget: Widget {
         }
         .configurationDisplayName("OrbiPin")
         .description("widget.gallery.description")
-        .supportedFamilies([
+        .supportedFamilies(Self.supportedFamilies)
+    }
+
+    /// Home Screen widgets exist on both iOS and macOS; Lock Screen accessory families are iOS-only.
+    static var supportedFamilies: [WidgetFamily] {
+        #if os(iOS)
+        [
             .systemSmall,
             .systemMedium,
             .systemLarge,
@@ -24,7 +30,15 @@ struct OrbiPinSurfaceWidget: Widget {
             .accessoryCircular,
             .accessoryRectangular,
             .accessoryInline,
-        ])
+        ]
+        #else
+        [
+            .systemSmall,
+            .systemMedium,
+            .systemLarge,
+            .systemExtraLarge,
+        ]
+        #endif
     }
 }
 
@@ -33,12 +47,16 @@ struct OrbiPinWidgetEntryView: View {
     let entry: OrbiPinWidgetEntry
 
     private var isAccessory: Bool {
+        #if os(iOS)
         switch family {
         case .accessoryCircular, .accessoryRectangular, .accessoryInline:
             return true
         default:
             return false
         }
+        #else
+        return false
+        #endif
     }
 
     var body: some View {
@@ -56,23 +74,7 @@ struct OrbiPinWidgetEntryView: View {
         switch entry.status {
         case .surface:
             if let surface = entry.surface {
-                if family == .accessoryInline {
-                    OrbiPinInlineView(document: surface.view, fallbackText: surface.title)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    OrbiPinView(
-                        document: surface.view,
-                        variant: family.orbiVariant,
-                        surfaceId: surface.id,
-                        interaction: WidgetInteraction.make(),
-                        context: .widget
-                    )
-                    .frame(
-                        maxWidth: .infinity,
-                        maxHeight: .infinity,
-                        alignment: family == .accessoryCircular ? .center : .topLeading
-                    )
-                }
+                surfaceView(surface)
             } else {
                 messageView("widget.state.ended")
             }
@@ -88,6 +90,35 @@ struct OrbiPinWidgetEntryView: View {
         case .ended:
             messageView("widget.state.ended")
         }
+    }
+
+    @ViewBuilder
+    private func surfaceView(_ surface: Surface) -> some View {
+        #if os(iOS)
+        if family == .accessoryInline {
+            OrbiPinInlineView(document: surface.view, fallbackText: surface.title)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            standardSurfaceView(surface, alignment: family == .accessoryCircular ? .center : .topLeading)
+        }
+        #else
+        standardSurfaceView(surface, alignment: .topLeading)
+        #endif
+    }
+
+    private func standardSurfaceView(_ surface: Surface, alignment: Alignment) -> some View {
+        OrbiPinView(
+            document: surface.view,
+            variant: family.orbiVariant,
+            surfaceId: surface.id,
+            interaction: WidgetInteraction.make(),
+            context: .widget
+        )
+        .frame(
+            maxWidth: .infinity,
+            maxHeight: .infinity,
+            alignment: alignment
+        )
     }
 
     private func messageView(_ key: String) -> some View {
@@ -106,9 +137,11 @@ extension WidgetFamily {
         case .systemMedium: return .widgetMedium
         case .systemLarge: return .widgetLarge
         case .systemExtraLarge: return .widgetExtraLarge
+        #if os(iOS)
         case .accessoryCircular: return .lockScreenCircular
         case .accessoryRectangular: return .lockScreenRectangular
         case .accessoryInline: return .lockScreenInline
+        #endif
         default: return .widgetMedium
         }
     }
