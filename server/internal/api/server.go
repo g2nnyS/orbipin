@@ -740,10 +740,10 @@ func (srv *Server) handleSettings(w http.ResponseWriter, r *http.Request, a *aut
 			"topic":       svc.APNs.Topic(),
 		},
 		"limits": map[string]any{
-			"programTimeoutMs":    svc.Runtime.TimeoutMs,
-			"memoryLimitBytes":    svc.Runtime.MemoryLimit,
+			"programTimeoutMs":     svc.Runtime.TimeoutMs,
+			"memoryLimitBytes":     svc.Runtime.MemoryLimit,
 			"liveActivityMaxBytes": view.MaxLiveActivityBytes,
-			"maxViewBytes":        view.MaxViewBytes,
+			"maxViewBytes":         view.MaxViewBytes,
 		},
 	})
 }

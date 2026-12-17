@@ -23,11 +23,11 @@ type PublishSurfaceData struct {
 }
 
 type UpdateSurfaceData struct {
-	Title        *string
+	Title         *string
 	Presentations []string
-	View         json.RawMessage
-	ExpiresAtSet bool
-	ExpiresAtMs  *int64
+	View          json.RawMessage
+	ExpiresAtSet  bool
+	ExpiresAtMs   *int64
 }
 
 const surfaceCols = `id, program_id, key, title, presentations, view, status, version, created_at, updated_at, ended_at, expires_at`

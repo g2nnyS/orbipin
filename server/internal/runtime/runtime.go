@@ -95,7 +95,7 @@ func (e *Engine) Run(ctx context.Context, spec RunSpec, host Host) error {
 		return fmt.Errorf("program must export function %s(ctx): %w", spec.Hook, err)
 	}
 	rt := moejs.NewRuntime(moejs.Options{
-		MemoryLimit:       e.MemoryLimit,
+		MemoryLimit:        e.MemoryLimit,
 		DisableDynamicCode: true,
 	})
 	if err := rt.SetGlobal("orbipin", buildAPI(ctx, host)); err != nil {

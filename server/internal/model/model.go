@@ -205,11 +205,11 @@ type EventFilter struct {
 // Devices -------------------------------------------------------------------
 
 type DeviceCapabilities struct {
-	Widgets         bool `json:"widgets"`
-	LiveActivities  bool `json:"liveActivities"`
-	DynamicIsland   bool `json:"dynamicIsland"`
-	LockScreen      bool `json:"lockScreen"`
-	MenuBar         bool `json:"menuBar"`
+	Widgets        bool `json:"widgets"`
+	LiveActivities bool `json:"liveActivities"`
+	DynamicIsland  bool `json:"dynamicIsland"`
+	LockScreen     bool `json:"lockScreen"`
+	MenuBar        bool `json:"menuBar"`
 }
 
 type DevicePush struct {

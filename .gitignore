@@ -38,3 +38,6 @@ coverage.*
 
 # TypeScript
 *.tsbuildinfo
+
+# Build output
+/bin/

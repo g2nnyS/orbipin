@@ -78,8 +78,8 @@ func New(cfg Config) (*Client, error) {
 	return c, nil
 }
 
-func (c *Client) Configured() bool { return c != nil && !c.disabled }
-func (c *Client) Topic() string    { return c.cfg.Topic }
+func (c *Client) Configured() bool    { return c != nil && !c.disabled }
+func (c *Client) Topic() string       { return c.cfg.Topic }
 func (c *Client) Environment() string { return c.cfg.Environment }
 
 func (c *Client) host() string {

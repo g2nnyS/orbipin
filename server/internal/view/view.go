@@ -9,10 +9,10 @@ import (
 )
 
 const (
-	MaxViewBytes      = 32 * 1024
+	MaxViewBytes         = 32 * 1024
 	MaxLiveActivityBytes = 4096
-	MaxNodes            = 96
-	MaxDepth            = 12
+	MaxNodes             = 96
+	MaxDepth             = 12
 )
 
 type SizeError struct {
@@ -320,18 +320,18 @@ func validateNode(n any, depth int, nodes *int) error {
 }
 
 var allowedKeySets = map[string]map[string]bool{
-	"spacer":  {"type": true},
-	"divider": {"type": true},
-	"stack":   {"type": true, "direction": true, "gap": true, "align": true, "children": true},
-	"text":    {"type": true, "text": true, "style": true, "weight": true, "color": true, "align": true, "maxLines": true},
-	"symbol":  {"type": true, "name": true, "size": true, "color": true},
-	"timer":   {"type": true, "target": true, "direction": true, "style": true, "weight": true, "color": true},
+	"spacer":   {"type": true},
+	"divider":  {"type": true},
+	"stack":    {"type": true, "direction": true, "gap": true, "align": true, "children": true},
+	"text":     {"type": true, "text": true, "style": true, "weight": true, "color": true, "align": true, "maxLines": true},
+	"symbol":   {"type": true, "name": true, "size": true, "color": true},
+	"timer":    {"type": true, "target": true, "direction": true, "style": true, "weight": true, "color": true},
 	"progress": {"type": true, "value": true, "color": true},
-	"gauge":   {"type": true, "value": true, "style": true, "color": true},
-	"badge":   {"type": true, "text": true, "tone": true},
-	"button":  {"type": true, "label": true, "actionId": true, "params": true, "style": true, "symbol": true, "disabled": true},
-	"toggle":  {"type": true, "label": true, "isOn": true, "actionId": true, "params": true, "symbol": true},
-	"link":    {"type": true, "label": true, "url": true, "symbol": true},
+	"gauge":    {"type": true, "value": true, "style": true, "color": true},
+	"badge":    {"type": true, "text": true, "tone": true},
+	"button":   {"type": true, "label": true, "actionId": true, "params": true, "style": true, "symbol": true, "disabled": true},
+	"toggle":   {"type": true, "label": true, "isOn": true, "actionId": true, "params": true, "symbol": true},
+	"link":     {"type": true, "label": true, "url": true, "symbol": true},
 }
 
 func allowedKeys(t string) map[string]bool {
