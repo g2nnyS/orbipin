@@ -80,9 +80,7 @@ function projectTitle(config) {
 
 function headerNode(title, statusBadge) {
   return {
-    type: "stack",
-    direction: "horizontal",
-    gap: 8,
+    type: "hstack", gap: 8,
     align: "center",
     children: [
       { type: "symbol", name: "paperplane.fill", size: "small", color: "brand" },
@@ -96,25 +94,19 @@ function headerNode(title, statusBadge) {
 function progressView(opts) {
   const { title, workflow, badge, stage, done, total, progress, links, buttons, small, clockCaption } = opts;
   const headline = {
-    type: "stack",
-    direction: "horizontal",
-    gap: 8,
+    type: "hstack", gap: 8,
     align: "center",
     children: [{ type: "text", text: title, style: "title" }],
   };
   const stageBlock = {
-    type: "stack",
-    direction: "vertical",
-    gap: 4,
+    type: "vstack", gap: 4,
     children: [
       { type: "text", text: stage, style: "body", weight: "medium", maxLines: 2 },
       { type: "text", text: workflow, style: "caption", color: "muted", maxLines: 1 },
     ],
   };
   const jobsRow = {
-    type: "stack",
-    direction: "horizontal",
-    gap: 8,
+    type: "hstack", gap: 8,
     align: "center",
     children: [
       ...(typeof total === "number"
@@ -127,22 +119,18 @@ function progressView(opts) {
     ],
   };
   const root = {
-    type: "stack",
-    direction: "vertical",
-    gap: 8,
+    type: "vstack", gap: 8,
     children: [
       headerNode(title, badge),
       headline,
       stageBlock,
       ...(typeof total === "number" ? [jobsRow] : []),
-      ...(links && links.length ? [{ type: "stack", direction: "horizontal", gap: 8, align: "center", children: links }] : []),
-      ...(buttons && buttons.length ? [{ type: "stack", direction: "horizontal", gap: 8, align: "center", children: buttons }] : []),
+      ...(links && links.length ? [{ type: "hstack", gap: 8, align: "center", children: links }] : []),
+      ...(buttons && buttons.length ? [{ type: "hstack", gap: 8, align: "center", children: buttons }] : []),
     ],
   };
   const smallNode = {
-    type: "stack",
-    direction: "vertical",
-    gap: 4,
+    type: "vstack", gap: 4,
     children: [
       { type: "text", text: title, style: "caption", color: "muted", maxLines: 1 },
       badge,
@@ -150,15 +138,13 @@ function progressView(opts) {
       ...(typeof total === "number" ? [{ type: "progress", value: total > 0 ? done / total : 0, color: "brand" }] : []),
     ],
   };
-  return { version: 1, root, variants: { widgetSmall: smallNode, widgetMedium: root, widgetLarge: root } };
+  return { version: 2, root, variants: { widgetSmall: smallNode, widgetMedium: root, widgetLarge: root } };
 }
 
 function liveView(opts) {
   const { title, badge, stage, done, total, buttons, links, clockCaption } = opts;
   const lock = {
-    type: "stack",
-    direction: "vertical",
-    gap: 8,
+    type: "vstack", gap: 8,
     children: [
       headerNode(title, badge),
       { type: "text", text: stage, style: "body", weight: "medium", maxLines: 2 },
@@ -170,42 +156,65 @@ function liveView(opts) {
         : clockCaption
           ? [{ type: "text", text: clockCaption, style: "caption", color: "muted" }]
           : []),
-      ...(buttons && buttons.length ? [{ type: "stack", direction: "horizontal", gap: 8, align: "center", children: buttons.slice(0, 1) }] : []),
-      ...(links && links.length ? [{ type: "stack", direction: "horizontal", gap: 8, align: "center", children: links }] : []),
+      ...(buttons && buttons.length ? [{ type: "hstack", gap: 8, align: "center", children: buttons.slice(0, 1) }] : []),
+      ...(links && links.length ? [{ type: "hstack", gap: 8, align: "center", children: links }] : []),
     ],
   };
-  const compact = {
-    type: "stack",
-    direction: "horizontal",
-    gap: 4,
+  const compactLeading = {
+    type: "symbol",
+    name: "paperplane.fill",
+    size: "small",
+    color: "brand",
+  };
+  const compactTrailing = {
+    type: "text",
+    text: typeof total === "number" ? done + "/" + total : title,
+    style: "caption",
+    weight: "semibold",
+    maxLines: 1,
+  };
+  const expandedLeading = {
+    type: "hstack", gap: 4,
     align: "center",
     children: [
       { type: "symbol", name: "paperplane.fill", size: "small", color: "brand" },
-      { type: "text", text: typeof total === "number" ? done + "/" + total : title, style: "caption", weight: "semibold" },
+      { type: "text", text: title, style: "caption", color: "muted", maxLines: 1 },
     ],
   };
-  const expanded = {
-    type: "stack",
-    direction: "vertical",
-    gap: 8,
+  const expandedTrailing = badge;
+  const expandedBottom = {
+    type: "vstack", gap: 8,
     children: [
-      headerNode(title, badge),
       { type: "text", text: stage, style: "body", weight: "medium", maxLines: 2 },
       ...(typeof total === "number"
-        ? [{ type: "progress", value: total > 0 ? done / total : 0, color: "brand" }]
+        ? [
+            { type: "progress", value: total > 0 ? done / total : 0, color: "brand" },
+            { type: "text", text: "Jobs " + done + "/" + total, style: "caption", color: "muted" },
+          ]
         : []),
-      ...(buttons && buttons.length ? [{ type: "stack", direction: "horizontal", gap: 8, align: "center", children: buttons.slice(0, 2) }] : []),
-      ...(links && links.length ? [{ type: "stack", direction: "horizontal", gap: 8, align: "center", children: links }] : []),
+      ...(buttons && buttons.length ? [{ type: "hstack", gap: 8, align: "center", children: buttons.slice(0, 2) }] : []),
+      ...(links && links.length ? [{ type: "hstack", gap: 8, align: "center", children: links }] : []),
     ],
   };
   const minimal = {
-    type: "stack",
-    direction: "horizontal",
-    gap: 0,
-    align: "center",
-    children: [{ type: "symbol", name: "paperplane.fill", size: "small", color: "brand" }],
+    type: "symbol",
+    name: "paperplane.fill",
+    size: "small",
+    color: "brand",
   };
-  return { version: 1, root: lock, variants: { lockScreen: lock, islandMinimal: minimal, islandCompact: compact, islandExpanded: expanded } };
+  return {
+    version: 2,
+    root: lock,
+    variants: {
+      lockScreen: lock,
+      islandMinimal: minimal,
+      islandCompactLeading: compactLeading,
+      islandCompactTrailing: compactTrailing,
+      islandExpandedLeading: expandedLeading,
+      islandExpandedTrailing: expandedTrailing,
+      islandExpandedBottom: expandedBottom,
+    },
+  };
 }
 
 function findFailedStep(jobs) {
@@ -248,7 +257,7 @@ function publishSurface(config, title, widgetView, liveViewDoc, signature) {
     return state.surfaceId;
   }
   const merged = {
-    version: 1,
+    version: 2,
     root: widgetView.root,
     variants: Object.assign({}, widgetView.variants || {}, liveViewDoc ? liveViewDoc.variants || {} : {}),
   };

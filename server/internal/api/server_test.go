@@ -327,9 +327,9 @@ export function run(ctx) {
     title: "Counter",
     presentations: ["widget"],
     view: {
-      version: 1,
+      version: 2,
       root: {
-        type: "stack", direction: "vertical", gap: 8, children: [
+        type: "vstack", gap: 8, children: [
           { type: "text", text: label },
           { type: "button", label: "Inc", actionId: "inc", params: { note: "hi" } }
         ]
@@ -442,7 +442,7 @@ func TestProgramLifecycleActionAndDelivery(t *testing.T) {
 	// Widget delivery attempts are recorded even when APNs is not configured.
 	e.mustStatus(200, "PUT", "/api/v1/surfaces/"+surfaceID, agentTok, map[string]any{
 		"view": map[string]any{
-			"version": 1,
+			"version": 2,
 			"root":    map[string]any{"type": "text", "text": "Updated"},
 		},
 	})
@@ -501,7 +501,7 @@ func TestSchedulerPersistsAndSkipsMissedSlots(t *testing.T) {
 export function run(ctx) {
   const n = (orbipin.state.get("ticks") ?? 0) + 1;
   orbipin.state.set("ticks", n);
-  orbipin.surface.publish({ key: "tick", title: "Tick", presentations: ["widget"], view: { version: 1, root: { type: "text", text: "Tick " + n } } });
+  orbipin.surface.publish({ key: "tick", title: "Tick", presentations: ["widget"], view: { version: 2, root: { type: "text", text: "Tick " + n } } });
 }
 `
 	created := e.mustStatus(201, "POST", "/api/v1/programs", agentTok, map[string]any{
@@ -625,7 +625,7 @@ func TestSurfaceValidationLifecycleAndExpiry(t *testing.T) {
 
 	// Invalid views rejected.
 	out := e.mustStatus(400, "POST", "/api/v1/surfaces", agentTok, map[string]any{
-		"title": "Bad", "view": map[string]any{"version": 1, "root": map[string]any{"type": "script"}},
+		"title": "Bad", "view": map[string]any{"version": 2, "root": map[string]any{"type": "script"}},
 	})
 	if errCode(out) != "invalid_view" {
 		t.Fatalf("expected invalid_view: %v", out)
@@ -638,7 +638,7 @@ func TestSurfaceValidationLifecycleAndExpiry(t *testing.T) {
 	}
 	out = e.mustStatus(400, "POST", "/api/v1/surfaces", agentTok, map[string]any{
 		"title": "Big", "presentations": []string{"live_activity"},
-		"view": map[string]any{"version": 1, "root": map[string]any{"type": "stack", "direction": "vertical", "gap": 0, "children": children}},
+		"view": map[string]any{"version": 2, "root": map[string]any{"type": "vstack", "gap": 0, "children": children}},
 	})
 	if errCode(out) != "view_too_large_for_live_activity" {
 		t.Fatalf("expected size error: %v", out)
@@ -657,13 +657,13 @@ func TestSurfaceValidationLifecycleAndExpiry(t *testing.T) {
 	sid, _ := first["id"].(string)
 	// Update then end, then ending again is idempotent.
 	upd := e.mustStatus(200, "PUT", "/api/v1/surfaces/"+sid, agentTok, map[string]any{
-		"view": map[string]any{"version": 1, "root": map[string]any{"type": "text", "text": "Hello"}},
+		"view": map[string]any{"version": 2, "root": map[string]any{"type": "text", "text": "Hello"}},
 	})
 	if upd["version"].(float64) != 3 {
 		t.Fatalf("expected version 3 after update: %v", upd["version"])
 	}
 	ended := e.mustStatus(200, "POST", "/api/v1/surfaces/"+sid+"/end", agentTok, map[string]any{
-		"view": map[string]any{"version": 1, "root": map[string]any{"type": "text", "text": "Bye"}},
+		"view": map[string]any{"version": 2, "root": map[string]any{"type": "text", "text": "Bye"}},
 	})
 	if ended["status"] != "ended" || ended["endedAt"] == nil {
 		t.Fatalf("expected ended: %v", ended)
@@ -673,7 +673,7 @@ func TestSurfaceValidationLifecycleAndExpiry(t *testing.T) {
 		t.Fatalf("second end should be idempotent")
 	}
 	out = e.mustStatus(409, "PUT", "/api/v1/surfaces/"+sid, agentTok, map[string]any{
-		"view": map[string]any{"version": 1, "root": map[string]any{"type": "text", "text": "Nope"}},
+		"view": map[string]any{"version": 2, "root": map[string]any{"type": "text", "text": "Nope"}},
 	})
 	if errCode(out) != "surface_ended" {
 		t.Fatalf("expected surface_ended: %v", out)
@@ -682,7 +682,7 @@ func TestSurfaceValidationLifecycleAndExpiry(t *testing.T) {
 	// Expiry via scheduler.
 	exp := e.mustStatus(201, "POST", "/api/v1/surfaces", agentTok, map[string]any{
 		"key": "expiring", "title": "Soon", "presentations": []string{"widget"},
-		"view":      map[string]any{"version": 1, "root": map[string]any{"type": "text", "text": "Soon"}},
+		"view":      map[string]any{"version": 2, "root": map[string]any{"type": "text", "text": "Soon"}},
 		"expiresAt": model.FormatMs(e.now + 30_000),
 	})
 	expID, _ := exp["id"].(string)
@@ -727,7 +727,7 @@ export function run(ctx) {
     key: "fetch",
     title: "Fetch",
     presentations: ["widget"],
-    view: { version: 1, root: { type: "text", text: body.message + ":" + secret.length } }
+    view: { version: 2, root: { type: "text", text: body.message + ":" + secret.length } }
   });
 }
 `, upURL)

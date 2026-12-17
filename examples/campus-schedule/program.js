@@ -253,9 +253,7 @@ function buildWidgetView(st) {
     const changed = Boolean(loc[c.id + ":changed"]);
     const progress = Math.max(0, Math.min(1, (st.now - c.startMs) / (c.endMs - c.startMs)));
     const header = {
-      type: "stack",
-      direction: "horizontal",
-      gap: 8,
+      type: "hstack", gap: 8,
       align: "center",
       children: [
         { type: "symbol", name: "graduationcap.fill", size: "small", color: "brand" },
@@ -265,9 +263,7 @@ function buildWidgetView(st) {
       ],
     };
     const timerRow = {
-      type: "stack",
-      direction: "horizontal",
-      gap: 8,
+      type: "hstack", gap: 8,
       align: "center",
       children: [
         { type: "text", text: "距下课", style: "body" },
@@ -275,9 +271,7 @@ function buildWidgetView(st) {
       ],
     };
     const footer = {
-      type: "stack",
-      direction: "horizontal",
-      gap: 8,
+      type: "hstack", gap: 8,
       align: "center",
       children: [
         ...(arrived ? [{ type: "badge", text: "已到", tone: "success" }] : []),
@@ -291,9 +285,7 @@ function buildWidgetView(st) {
       ? []
       : [
           {
-            type: "stack",
-            direction: "horizontal",
-            gap: 8,
+            type: "hstack", gap: 8,
             align: "center",
             children: [
               { type: "button", label: "我到了", actionId: "mark-arrived", params: { courseId: c.id }, style: "primary", symbol: "checkmark" },
@@ -301,40 +293,35 @@ function buildWidgetView(st) {
           },
         ];
     const root = {
-      type: "stack",
-      direction: "vertical",
-      gap: 8,
+      type: "vstack", gap: 8,
       children: [header, timerRow, { type: "progress", value: progress, color: "brand" }, footer, ...actions],
     };
     const small = {
-      type: "stack",
-      direction: "vertical",
-      gap: 4,
+      type: "vstack", gap: 4,
       children: [
         { type: "text", text: c.shortTitle, style: "caption", color: "muted", maxLines: 1 },
         { type: "badge", text: c.location || "教室", tone: changed ? "warning" : "brand" },
-        { type: "stack", direction: "horizontal", gap: 4, align: "center", children: [
+        { type: "hstack", gap: 4, align: "center", children: [
           { type: "text", text: "下课", style: "caption" },
           { type: "timer", target: iso(c.endMs), direction: "down", style: "body", weight: "semibold" },
         ] },
         ...(arrived ? [] : [{ type: "button", label: "我到了", actionId: "mark-arrived", params: { courseId: c.id }, style: "primary" }]),
       ],
     };
-    const medium = { type: "stack", direction: "vertical", gap: 8, children: [header, timerRow, { type: "progress", value: progress, color: "brand" }, footer] };
+    const medium = { type: "vstack", gap: 8, children: [header, timerRow, { type: "progress", value: progress, color: "brand" }, footer] };
     return {
-      version: 1,
+      version: 2,
       root,
       variants: {
         widgetSmall: small,
         widgetMedium: { ...medium, children: [...medium.children, ...actions] },
+        ...lockScreenWidgetVariants(c, c.endMs, progress, "距下课"),
         widgetLarge: {
-          type: "stack",
-          direction: "vertical",
-          gap: 12,
+          type: "vstack", gap: 12,
           children: [
             header,
             { type: "text", text: c.title, style: "title" },
-            { type: "stack", direction: "horizontal", gap: 8, align: "center", children: [
+            { type: "hstack", gap: 8, align: "center", children: [
               { type: "symbol", name: "mappin.and.ellipse", size: "small", color: "text" },
               { type: "text", text: c.location || "教室", style: "body", weight: "medium" },
               ...(changed ? [{ type: "text", text: "原 " + (st.locationsPrev || ""), style: "caption", color: "muted" }] : []),
@@ -352,25 +339,21 @@ function buildWidgetView(st) {
   const target = st.next || st.later;
   if (!target) {
     const emptyRoot = {
-      type: "stack",
-      direction: "vertical",
-      gap: 4,
+      type: "vstack", gap: 4,
       children: [
         { type: "symbol", name: "graduationcap", size: "medium", color: "muted" },
         { type: "text", text: st.sorted.length === 0 ? "暂无课程" : "今日无课", style: "body" },
         ...errorNodes,
       ],
     };
-    return { version: 1, root: emptyRoot };
+    return { version: 2, root: emptyRoot };
   }
   const arrived = Boolean(st.arrived[target.id]);
   const isToday = dateKey(target.startMs, offset) === st.today;
   const lead = leadMinutes(cfg, target) * 60000;
   const inLead = st.now >= target.startMs - lead;
   const header = {
-    type: "stack",
-    direction: "horizontal",
-    gap: 8,
+    type: "hstack", gap: 8,
     align: "center",
     children: [
       { type: "symbol", name: "graduationcap.fill", size: "small", color: "brand" },
@@ -381,9 +364,7 @@ function buildWidgetView(st) {
   };
   const timeLabel = (isToday ? "" : "下一节 ") + hhmm(target.startMs, offset) + "–" + hhmm(target.endMs, offset);
   const countdownRow = {
-    type: "stack",
-    direction: "horizontal",
-    gap: 8,
+    type: "hstack", gap: 8,
     align: "center",
     children: [
       { type: "text", text: "距上课", style: "body" },
@@ -391,9 +372,7 @@ function buildWidgetView(st) {
     ],
   };
   const footer = {
-    type: "stack",
-    direction: "horizontal",
-    gap: 8,
+    type: "hstack", gap: 8,
     align: "center",
     children: [
       { type: "text", text: timeLabel, style: "caption", color: "muted" },
@@ -406,9 +385,7 @@ function buildWidgetView(st) {
     inLead && !arrived
       ? [
           {
-            type: "stack",
-            direction: "horizontal",
-            gap: 8,
+            type: "hstack", gap: 8,
             align: "center",
             children: [
               { type: "button", label: "我到了", actionId: "mark-arrived", params: { courseId: target.id }, style: "primary", symbol: "checkmark" },
@@ -417,15 +394,11 @@ function buildWidgetView(st) {
         ]
       : [];
   const root = {
-    type: "stack",
-    direction: "vertical",
-    gap: 8,
+    type: "vstack", gap: 8,
     children: [header, countdownRow, footer, ...actions],
   };
   const small = {
-    type: "stack",
-    direction: "vertical",
-    gap: 4,
+    type: "vstack", gap: 4,
     children: [
       { type: "text", text: target.shortTitle, style: "caption", color: "muted", maxLines: 1 },
       { type: "badge", text: target.location || "教室", tone: "brand" },
@@ -433,19 +406,18 @@ function buildWidgetView(st) {
     ],
   };
   return {
-    version: 1,
+    version: 2,
     root,
     variants: {
       widgetSmall: small,
       widgetMedium: root,
+      ...lockScreenWidgetVariants(target, target.startMs, 0, "距上课"),
       widgetLarge: {
-        type: "stack",
-        direction: "vertical",
-        gap: 12,
+        type: "vstack", gap: 12,
         children: [
           header,
           { type: "text", text: target.title, style: "title" },
-          { type: "stack", direction: "horizontal", gap: 8, align: "center", children: [
+          { type: "hstack", gap: 8, align: "center", children: [
             { type: "symbol", name: "mappin.and.ellipse", size: "small", color: "text" },
             { type: "text", text: target.location || "教室", style: "body", weight: "medium" },
           ] },
@@ -472,17 +444,15 @@ function buildLiveView(st, course) {
   const errorNodes = syncErrorNodes(st);
 
   const lock = {
-    type: "stack",
-    direction: "vertical",
-    gap: 8,
+    type: "vstack", gap: 8,
     children: [
-      { type: "stack", direction: "horizontal", gap: 8, align: "center", children: [
+      { type: "hstack", gap: 8, align: "center", children: [
         { type: "symbol", name: "graduationcap.fill", size: "small", color: "brand" },
         { type: "text", text: course.title, style: "caption", color: "muted", maxLines: 1 },
         { type: "spacer" },
         { type: "badge", text: course.location || "教室", tone: "brand" },
       ] },
-      { type: "stack", direction: "horizontal", gap: 8, align: "center", children: [
+      { type: "hstack", gap: 8, align: "center", children: [
         { type: "text", text: label, style: "body" },
         { type: "timer", target: iso(targetMs), direction: "down", style: "title" },
         ...(arrived ? [{ type: "badge", text: "已到", tone: "success" }] : []),
@@ -491,36 +461,49 @@ function buildLiveView(st, course) {
       ...(inClass ? [{ type: "progress", value: progress, color: "brand" }] : []),
       ...(prevLoc ? [{ type: "text", text: "原教室 " + prevLoc, style: "caption", color: "muted" }] : []),
       ...errorNodes,
-      ...(arrived ? [] : [{ type: "stack", direction: "horizontal", gap: 8, align: "center", children: [
+      ...(arrived ? [] : [{ type: "hstack", gap: 8, align: "center", children: [
         { type: "button", label: "我到了", actionId: "mark-arrived", params: { courseId: course.id }, style: "primary", symbol: "checkmark" },
       ] }]),
     ],
   };
 
-  const compact = {
-    type: "stack",
-    direction: "horizontal",
-    gap: 4,
+  const compactLeading = {
+    type: "hstack", gap: 4,
     align: "center",
     children: [
       { type: "symbol", name: "graduationcap.fill", size: "small", color: "brand" },
-      { type: "text", text: course.location || course.shortTitle, style: "body", weight: "semibold" },
-      { type: "timer", target: iso(targetMs), direction: "down", style: "caption", color: "muted" },
+      { type: "text", text: course.location || course.shortTitle, style: "body", weight: "semibold", maxLines: 1 },
     ],
   };
 
-  const expanded = {
-    type: "stack",
-    direction: "vertical",
-    gap: 8,
+  const compactTrailing = {
+    type: "timer",
+    target: iso(targetMs),
+    direction: "down",
+    style: "caption",
+    weight: "semibold",
+    color: "text",
+  };
+
+  const expandedLeading = {
+    type: "hstack", gap: 4,
+    align: "center",
     children: [
-      { type: "stack", direction: "horizontal", gap: 8, align: "center", children: [
-        { type: "symbol", name: "graduationcap.fill", size: "small", color: "brand" },
-        { type: "text", text: course.title, style: "caption", color: "muted", maxLines: 1 },
-        { type: "spacer" },
-        { type: "badge", text: course.location || "教室", tone: "brand" },
-      ] },
-      { type: "stack", direction: "horizontal", gap: 8, align: "center", children: [
+      { type: "symbol", name: "graduationcap.fill", size: "small", color: "brand" },
+      { type: "text", text: course.title, style: "caption", color: "muted", maxLines: 1 },
+    ],
+  };
+
+  const expandedTrailing = {
+    type: "badge",
+    text: course.location || "教室",
+    tone: "brand",
+  };
+
+  const expandedBottom = {
+    type: "vstack", gap: 8,
+    children: [
+      { type: "hstack", gap: 8, align: "center", children: [
         { type: "text", text: label, style: "body" },
         { type: "timer", target: iso(targetMs), direction: "down", style: "title" },
         { type: "spacer" },
@@ -530,26 +513,60 @@ function buildLiveView(st, course) {
       ] },
       ...(inClass ? [{ type: "progress", value: progress, color: "brand" }] : []),
       ...(prevLoc ? [{ type: "text", text: "原教室 " + prevLoc, style: "caption", color: "muted" }] : []),
-      ...(clockBadges.length || errorNodes.length ? [{ type: "stack", direction: "horizontal", gap: 8, align: "center", children: [...clockBadges, ...errorNodes] }] : []),
+      ...(clockBadges.length || errorNodes.length ? [{ type: "hstack", gap: 8, align: "center", children: [...clockBadges, ...errorNodes] }] : []),
     ],
   };
 
   const minimal = {
-    type: "stack",
-    direction: "horizontal",
-    gap: 0,
-    align: "center",
-    children: [{ type: "symbol", name: "graduationcap.fill", size: "small", color: "brand" }],
+    type: "symbol",
+    name: "graduationcap.fill",
+    size: "small",
+    color: "brand",
   };
 
   return {
-    version: 1,
+    version: 2,
     root: lock,
     variants: {
       lockScreen: lock,
       islandMinimal: minimal,
-      islandCompact: compact,
-      islandExpanded: expanded,
+      islandCompactLeading: compactLeading,
+      islandCompactTrailing: compactTrailing,
+      islandExpandedLeading: expandedLeading,
+      islandExpandedTrailing: expandedTrailing,
+      islandExpandedBottom: expandedBottom,
+    },
+  };
+}
+
+function lockScreenWidgetVariants(course, targetMs, progress, label) {
+  return {
+    lockScreenCircular: {
+      type: "gauge",
+      value: progress,
+      style: "circular",
+      color: "brand",
+      frame: { width: 56, height: 56 },
+    },
+    lockScreenRectangular: {
+      type: "vstack", gap: 4,
+      children: [
+        { type: "hstack", gap: 4, align: "center", children: [
+          { type: "symbol", name: "graduationcap.fill", size: "small", color: "brand" },
+          { type: "text", text: course.shortTitle || course.title, style: "caption", weight: "semibold", maxLines: 1 },
+        ] },
+        { type: "hstack", gap: 4, align: "center", children: [
+          { type: "timer", target: iso(targetMs), direction: "down", style: "body", weight: "semibold" },
+          { type: "text", text: course.location || "教室", style: "caption", color: "muted", maxLines: 1 },
+        ] },
+      ],
+    },
+    lockScreenInline: {
+      type: "hstack", gap: 4, align: "center",
+      children: [
+        { type: "symbol", name: "graduationcap.fill", size: "small", color: "brand" },
+        { type: "text", text: label + " · " + (course.shortTitle || course.title), style: "caption", weight: "semibold" },
+      ],
     },
   };
 }

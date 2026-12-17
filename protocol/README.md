@@ -21,61 +21,165 @@ WebSocket 可通过 `?token=<token>` 传递（浏览器无法为 WebSocket 设�
 
 ## View 文档
 
-声明式原生界面。客户端预置渲染器只解释以下原语，不执行任何下发代码。
+声明式原生界面（当前 `version: 2`）。客户端预置渲染器只解释以下原语，不执行任何下发代码；数据绑定与条件显示均为静态声明，不含表达式或脚本。
 
 ```json
 {
-  "version": 1,
-  "root": { "type": "stack", "direction": "vertical", "gap": 8, "children": [] },
+  "version": 2,
+  "data": { "title": "…", "progress": 0.35, "arrived": false },
+  "root": { "type": "vstack", "gap": 8, "children": [] },
   "variants": {
     "widgetSmall": { "...": "Node" },
     "widgetMedium": {},
     "widgetLarge": {},
     "widgetExtraLarge": {},
     "lockScreen": {},
+    "lockScreenCircular": {},
+    "lockScreenRectangular": {},
+    "lockScreenInline": {},
     "islandMinimal": {},
-    "islandCompact": {},
-    "islandExpanded": {},
+    "islandCompactLeading": {},
+    "islandCompactTrailing": {},
+    "islandExpandedLeading": {},
+    "islandExpandedTrailing": {},
+    "islandExpandedCenter": {},
+    "islandExpandedBottom": {},
     "menuBar": {}
   }
 }
 ```
 
-`variants` 可选；某形态未提供时使用 `root`。
+- `root` 必填，作为未提供对应变体时的通用布局。
+- `variants` 可选；Agent 可为每个展示面（Widget 尺寸、锁屏、灵动岛各区域、菜单栏）独立定义布局。
+- `data` 可选：最多 32 个键，键名匹配 `^[a-zA-Z_][a-zA-Z0-9_]{0,31}$`；值只能是字符串（≤512 字符）、有限数字（±1e9）、布尔或数字数组（≤60 项）。
+- **数据绑定**：可绑定属性可写成 `{"$ref": "dataKey"}`，服务端校验与客户端渲染前都会替换为 `data` 中对应值。绑定键必须存在，解析后的值必须满足字段类型、枚举、长度与范围约束。`gap`、`align`、`columns`、`minLength`、`frame`、`padding`、`maxLines`、`fit`、`cornerRadius`、`shape.kind` 属于结构字段，不可绑定；`button`/`toggle` 的 `params` 值也支持 `$ref`（解析后必须是字符串）。
+- **条件显示**：任意**非根**节点可带 `when`；条件为 false 时该节点在布局前被移除（间距随之收缩）。根节点与变体根节点不允许 `when`。
 
-### 颜色与样式枚举
+```json
+{"ref": "arrived", "op": "eq", "value": false}
+{"all": [{"ref": "score", "op": "gte", "value": 60}, {"not": {"ref": "hidden"}}]}
+```
+
+- `op`：`truthy`（默认）、`exists`、`eq`、`ne`、`gt`、`gte`、`lt`、`lte`。
+- `ref` 指向 `data` 键；键缺失时 `exists`、`truthy` 与所有比较均为 false。
+- `truthy`：布尔真、非零数字、非空字符串、非空数组为真。
+- `eq`/`ne` 仅比较字符串/数字/布尔且类型必须一致；`gt`/`gte`/`lt`/`lte` 仅用于数字。
+- 组合：`{"all": [...]}`、`{"any": [...]}`（1–8 项）、`{"not": {...}}`；嵌套深度 ≤4，单个 `when` 最多 16 个叶条件。
+- 校验时，若 `ref` 指向的键存在，操作与 value 类型必须与该 `data` 值匹配。
+
+### 通用属性
+
+所有节点均支持：
+
+| 字段 | 说明 |
+| --- | --- |
+| `when` | 条件显示（仅非根节点） |
+| `frame` | 尺寸约束：`width`/`height` 为 `8..400` 整数点值或 `"fill"`（占满可用空间）；`minWidth`/`maxWidth`/`minHeight`/`maxHeight` 为 `0..400` 整数。数值 `width`/`height` 不能与同轴 `min/max` 同用；`"fill"` 可配合 `min/max`；`max ≥ min`。`image` 与 `shape` 必须同时给出 `width` 与 `height`。 |
+| `padding` | 内边距 token：`0 | 4 | 8 | 12 | 16 | 20 | 24`；先加内边距再应用外框 `frame`。 |
+
+### 样式与枚举
 
 - `color`：`text`（默认）、`muted`、`brand`、`accent`、`success`、`warning`、`danger`
-- `style`（文本）：`title`、`body`（默认）、`caption`、`code`
-- `weight`：`regular`（默认）、`medium`、`semibold`
-- `align`：`leading`（默认）、`center`、`trailing`
-- `gap`：`0 | 4 | 8 | 12 | 16 | 20 | 24`（默认 0）
+- `style`（文本/计时/日期字体）：`largeTitle`、`title`、`headline`、`subheadline`、`body`（默认）、`callout`、`footnote`、`caption`、`code`
+- `weight`：`regular`（默认）、`medium`、`semibold`、`bold`
+- `design`：`default`（默认）、`rounded`、`serif`、`monospaced`
+- `align`（文本/网格）：`leading`（默认）、`center`、`trailing`
+- `hstack.align`：`top`、`center`（默认）、`bottom`
+- `vstack.align`：`leading`（默认）、`center`、`trailing`
+- `zstack.align`：`topLeading`、`top`、`topTrailing`、`leading`、`center`（默认）、`trailing`、`bottomLeading`、`bottom`、`bottomTrailing`
+- `gap`：`0 | 4 | 8 | 12 | 16 | 20 | 24`（布局默认 8；`zstack` 无 `gap`）
+- `tone`：`neutral`（默认）、`brand`、`success`、`warning`、`danger`
+- `symbol.size`：`small`、`medium`（默认）、`large`
+- `button.style`：`primary`、`secondary`（默认）、`plain`
+- `gauge.style`：`circular`（默认）、`linear`
+- `image.fit`：`fit`（默认）、`fill`；`image.cornerRadius`：`none`（默认）、`small`、`medium`、`large`、`full`
+- `shape.kind`：`rectangle`（默认）、`roundedRectangle`、`circle`、`capsule`；`shape.cornerRadius`：`small`、`medium`、`large`（默认 `medium`，仅圆角矩形使用）
+- `timer.direction`：`down`（默认）、`up`
+- `date.format`：`time`（默认）、`date`、`relative`、`offset`
 
-### 节点类型
+### 原语
+
+布局：
 
 | type | 字段 | 说明 |
 | --- | --- | --- |
-| `stack` | `direction`: `vertical`（默认）\|`horizontal`；`gap`；`align`；`children`: Node[] | 横纵叠层 |
-| `spacer` | 无 | 弹性占位 |
-| `text` | `text`；`style`；`weight`；`color`；`align`；`maxLines`（1–3） | 文本 |
-| `symbol` | `name`（SF Symbol）；`size`: `small`\|`medium`\|`large`；`color` | SF Symbol（Web 预览用等价字符/占位图标） |
-| `timer` | `target`（RFC 3339）；`direction`: `down`（默认）\|`up`；`style`；`weight`；`color` | 系统原生计时文本，不逐秒请求服务器 |
-| `progress` | `value`（0–1）；`color` | 线性进度条 |
-| `gauge` | `value`（0–1）；`style`: `circular`（默认）\|`linear`；`color` | 仪表 |
-| `badge` | `text`；`tone`: `neutral`（默认）\|`brand`\|`success`\|`warning`\|`danger` | 状态标签，仅用于状态语义 |
-| `divider` | 无 | 分割线 |
-| `button` | `label`；`actionId`；`params`（`Record<string,string>`，可选）；`style`: `primary`\|`secondary`（默认）\|`plain`；`symbol`（可选）；`disabled`（可选） | 瞬时动作；交互转为动作事件回传 Server |
-| `toggle` | `label`；`isOn`（bool）；`actionId`；`params`（可选）；`symbol`（可选） | 开/关；仅用于布尔状态 |
-| `link` | `label`；`url`；`symbol`（可选） | 打开 URL / App 深链 |
+| `hstack` | `children`（必填，≤24）；`gap`（默认 8）；`align`（默认 `center`） | 水平栈 |
+| `vstack` | `children`（必填，≤24）；`gap`（默认 8）；`align`（默认 `leading`） | 垂直栈 |
+| `zstack` | `children`（必填，≤24）；`align`（默认 `center`） | 叠放；可配合 `shape` 作为背景 |
+| `grid` | `children`（必填，≤24）；`columns`（1–4，默认 2）；`gap`（默认 8）；`align`（默认 `leading`） | 等宽网格，行优先排列 |
+| `spacer` | `minLength`（0–200，默认 0） | 弹性占位；栈内沿主轴扩展，单独/叠放时双向扩展 |
+| `divider` | — | 系统分割线 |
 
-约束：
+内容：
 
-- 单文档序列化后不超过 32 KB。
-- 当 Surface `presentations` 含 `live_activity` 时，服务端按 Apple 推送格式计算 `content-state` 与 `attributes` 的序列化体积；超过 4096 字节返回错误 `view_too_large_for_live_activity`（含实际字节数）。
-- 程序只能引用受支持节点；未知 `type`、枚举值越界、`params` 超过 16 项均返回 `invalid_view`。
-- 交互原语不携带代码，只有 `actionId` 与字符串参数。
+| type | 字段 |
+| --- | --- |
+| `text` | `text`（必填，1–240 字符）；`style`；`weight`；`design`；`color`；`align`；`maxLines`（1–4） |
+| `symbol` | `name`（必填，SF Symbol 名，≤80）；`size`；`weight`；`color` |
+| `image` | `source`（必填）与 `frame`（必填，含 `width`/`height`）：`{"kind":"url","url":"https://…"}` 或 `{"kind":"asset","name":"资源名"}`；`fit`；`cornerRadius`；`alt`（无障碍标签，≤80） |
+| `shape` | `frame`（必填，含 `width`/`height`）；`kind`；`color`（默认 `muted`）；`opacity`（0.05–1，默认 1）；`cornerRadius` |
+| `badge` | `text`（必填，1–40 字符）；`tone`（默认 `neutral`） |
 
-完整 JSON Schema 见 `schema/view.schema.json`。
+数据：
+
+| type | 字段 |
+| --- | --- |
+| `timer` | `target`（必填，RFC 3339）；`direction`；`style`；`weight`；`design`；`color`。使用系统原生计时文本（SwiftUI `Text(timerInterval:…)`），不轮询服务器。 |
+| `date` | `date`（必填，RFC 3339）；`format`（默认 `time`）；`style`；`weight`；`design`；`color`。使用系统日期样式；`relative`/`offset` 由系统自动刷新。 |
+| `progress` | `value`（必填，0–1）；`color`（默认 `brand`） |
+| `gauge` | `value`（必填，0–1）；`style`（默认 `circular`）；`color`（默认 `brand`） |
+| `sparkline` | `values`（必填，1–60 个数字，每项 ±1e9）；`style`（`line` 默认 \| `bar`）；`color`（默认 `brand`）；建议设置 `frame.height`（缺省按 24pt 高度渲染）；单值时画中线/半高柱。 |
+
+交互：
+
+| type | 字段 |
+| --- | --- |
+| `button` | `label`（必填，1–40 字符）；`actionId`（必填，1–80，非空白）；`params`（≤16 项，字符串值 ≤256）；`style`；`symbol`；`disabled`（默认 false）。瞬时动作，不保持按下状态。 |
+| `toggle` | `label`（必填）；`isOn`（必填 bool）；`actionId`（必填）；`params`；`symbol`。仅用于布尔状态；系统乐观切换，以服务端回传状态为准。 |
+| `link` | `label`（必填）；`url`（必填，≤1024；允许 `https`、`http`、`orbipin`、`mailto`、`tel`）；`symbol`。 |
+
+### 变体与降级
+
+| 变体 | 展示面 | 缺失时回退 |
+| --- | --- | --- |
+| `widgetSmall` / `widgetMedium` / `widgetLarge` / `widgetExtraLarge` | WidgetKit 系统小组件（`systemSmall`…`systemExtraLarge`；extraLarge 仅 iPad/Mac/Vision Pro，iPhone 不支持） | `root` |
+| `lockScreenCircular` / `lockScreenRectangular` / `lockScreenInline` | 锁屏 accessory 小组件（`accessoryCircular` / `Rectangular` / `Inline`） | `root` |
+| `lockScreen` | Live Activity 锁屏 / 横幅（iPhone、iPad、StandBy、非灵动岛设备横幅） | `root` |
+| `islandMinimal` | 灵动岛最简形态（多活动并存、StandBy 顶部） | `root` |
+| `islandCompactLeading` / `islandCompactTrailing` | 灵动岛紧凑态左右区域；`Trailing` 缺失时不渲染 | `Leading` → `islandMinimal` → `root`；`Trailing` 无回退 |
+| `islandExpandedLeading` / `Trailing` / `Center` / `Bottom` | 灵动岛展开态四个独立区域 | 四者都未定义时把 `lockScreen`（否则 `root`）放入 `Bottom`；仅定义部分时其余留空 |
+| `menuBar` | macOS App 菜单栏状态项（`MenuBarExtra`；WidgetKit 没有 menuBar family） | `root` |
+
+### 展示面能力约束与合理降级
+
+按当前 Apple 官方文档（核对日期 2026-12-17，详见 `docs/apple-capabilities.md`）：
+
+| 展示面 | 按钮/开关 | 链接 (`link`) | 远程图片 URL | 约束 |
+| --- | --- | --- | --- | --- |
+| 系统 Widget 四尺寸 | 支持（iOS 17+，`AppIntent`；锁屏设备需解锁） | `systemSmall` 及以上支持 | 支持（Widget 时间线加载时预取并缓存，失败显示占位） | 仅 WidgetKit 支持的 SwiftUI 视图；无滚动列表/文本输入 |
+| `lockScreenCircular` / `lockScreenRectangular` | 支持（iPhone/iPad） | 仅 `Rectangular`；`Circular` 降级为静态文本 | 支持（预取缓存；锁屏 vibrant 单色渲染） | 空间极小；强制单行文本；`Circular` 圆形裁切 |
+| `lockScreenInline` | 不支持 → 静态摘要 | 不支持 → 静态摘要 | 不支持 | 单行：提取节点树第一个文本/计时/日期与 SF Symbol，输出系统 `Label`/`Text` |
+| `lockScreen`（Live Activity） | 支持（`LiveActivityIntent`，App 进程执行；锁屏设备需解锁） | 支持 | 不联网：显示本地缓存图，否则占位 | 高度超过 160pt 可能被系统截断；无网络；活跃上限 8 小时，结束后锁屏最多保留 4 小时 |
+| `islandMinimal` / 紧凑态左右区域 | 不支持 → 静态标签 | 不支持 → 静态文本 | 仅本地缓存图，否则占位 | 受限宽度需适配 28pt 圆形区域；单行截断；点击整块打开 App |
+| 灵动岛展开态四区域 | 支持（iOS 17+） | 支持 | 仅本地缓存图，否则占位 | 不可自定义背景色；动画 ≤2s |
+| `menuBar` | 不支持 → 静态标签 | 不支持 → 静态文本 | 占位（不联网） | 单行图标 + 短文本；macOS App 状态项 |
+
+通用降级规则：
+
+- 不支持交互的展示面：`button` 渲染为静态标签（保留 `disabled` 透明度），`toggle` 渲染为不可点击的静态开关，`link` 渲染为普通文本；节点保留，布局稳定。
+- 不支持远程图片的展示面：`image`（`kind: url`）渲染为带尺寸约束的中性圆角占位（SF Symbol `photo` / 等价图标）；`asset` 缺失时同样占位。
+- 紧凑/单行展示面（`island*Compact*`、`islandMinimal`、`menuBar`、`lockScreenInline`、`lockScreenCircular`）：未指定 `maxLines` 的 `text` 默认单行截断；`lockScreenInline` 折叠为单行摘要；其余元素由系统或渲染器省略，不报错。
+- 未知/缺失变体按上表回退，不因缺少某个展示面布局而拒绝 Surface。
+- Live Activity `content-state` 只携带 `root`、`data`、`lockScreen` 与 7 个灵动岛变体；`widget*`、`lockScreenCircular/Rectangular/Inline`、`menuBar` 不进入实时活动载荷，也不计入 4 KB 限制。
+
+约束与校验：
+
+- 单文档序列化后 ≤32 KB；节点总数 ≤256；嵌套深度 ≤12；单容器子节点 ≤24；`params` ≤16 项。
+- Surface 含 `live_activity` 时，服务端按 Apple 推送格式计算 `content-state` 与 `attributes` 的序列化体积（含过滤后的 `root`、`data`、锁屏与灵动岛变体）；超过 4096 字节返回 `view_too_large_for_live_activity`（含实际字节数）。
+- 未知 `type`/字段、枚举越界、绑定缺失或解析后类型不符、条件类型不符、帧约束非法、`image`/`shape` 缺少 `frame` 等均返回 `invalid_view`。
+- 交互原语不携带代码，只有 `actionId` 与字符串参数；客户端不执行任何下发脚本。
+
+完整 JSON Schema 见 `schema/view.schema.json`，示例见 `examples/sample-surface.json`。
 
 ## Surface
 
@@ -86,7 +190,7 @@ WebSocket 可通过 `?token=<token>` 传递（浏览器无法为 WebSocket 设�
   "key": "next-class",
   "title": "人工智能技术基础",
   "presentations": ["widget", "live_activity"],
-  "view": { "version": 1, "root": { "type": "spacer" } },
+  "view": { "version": 2, "root": { "type": "spacer" } },
   "status": "active",
   "version": 1,
   "expiresAt": null,
@@ -116,12 +220,12 @@ Apple 端 `OrbiPinActivityAttributes`：
   "surfaceId": "srf_...",
   "version": 3,
   "title": "人工智能技术基础",
-  "view": { "version": 1, "root": {} },
+  "view": { "version": 2, "root": {} },
   "updatedAt": "2026-12-17T06:10:00Z"
 }
 ```
 
-当 Surface 同时包含 `widget` 与 `live_activity` 时，Live Activity 的 `view` 只携带 `root` 以及 `lockScreen` / `islandMinimal` / `islandCompact` / `islandExpanded` 变体；`widgetSmall` / `widgetMedium` / `widgetLarge` / `widgetExtraLarge` / `menuBar` 变体不会进入 `content-state`，也不计入 4 KB 限制。
+当 Surface 同时包含 `widget` 与 `live_activity` 时，Live Activity 的 `view` 只携带 `root`、`data` 以及 `lockScreen`、`islandMinimal`、`islandCompactLeading`、`islandCompactTrailing`、`islandExpandedLeading`、`islandExpandedTrailing`、`islandExpandedCenter`、`islandExpandedBottom` 变体；`widget*`、`lockScreenCircular/Rectangular/Inline`、`menuBar` 不会进入 `content-state`，也不计入 4 KB 限制。
 
 ## API
 

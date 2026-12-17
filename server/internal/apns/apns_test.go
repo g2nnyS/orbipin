@@ -83,7 +83,7 @@ func TestNewParsesP8Key(t *testing.T) {
 
 func TestLiveActivityPayloads(t *testing.T) {
 	state := LiveActivityContentState{
-		SurfaceID: "srf_1", Version: 2, Title: "Class", View: json.RawMessage(`{"version":1,"root":{"type":"text","text":"A302"}}`), UpdatedAt: "2026-12-17T00:00:00Z",
+		SurfaceID: "srf_1", Version: 2, Title: "Class", View: json.RawMessage(`{"version":2,"root":{"type":"text","text":"A302"}}`), UpdatedAt: "2026-12-17T00:00:00Z",
 	}
 	start, err := LiveActivityPayload("start", LiveActivityAttributes{SurfaceID: "srf_1"}, state, true, "Class")
 	if err != nil {
