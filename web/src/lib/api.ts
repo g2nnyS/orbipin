@@ -1,73 +1,24 @@
-/* Protocol v1 types and HTTP client. */
+/* Protocol v1 types and HTTP client. View document types live in `view.ts`. */
 import { t } from "./i18n";
+import type { ViewDocument } from "./view";
 
-export type NodeType =
-  | "stack"
-  | "spacer"
-  | "divider"
-  | "text"
-  | "symbol"
-  | "timer"
-  | "progress"
-  | "gauge"
-  | "badge"
-  | "button"
-  | "toggle"
-  | "link";
-
-export type ColorToken = "text" | "muted" | "brand" | "accent" | "success" | "warning" | "danger";
-export type TextStyle = "title" | "body" | "caption" | "code";
-export type Weight = "regular" | "medium" | "semibold";
-export type Align = "leading" | "center" | "trailing";
-
-export interface ViewNode {
-  type: NodeType;
-  // stack / timer
-  direction?: "vertical" | "horizontal" | "down" | "up";
-  gap?: number;
-  align?: Align;
-  children?: ViewNode[];
-  // text / badge / button / toggle / link
-  text?: string;
-  style?: TextStyle | "circular" | "linear";
-  weight?: Weight;
-  color?: ColorToken;
-  maxLines?: number;
-  // symbol / button / toggle / link
-  name?: string;
-  size?: "small" | "medium" | "large";
-  symbol?: string;
-  // timer
-  target?: string;
-  // progress / gauge
-  value?: number;
-  // badge
-  tone?: "neutral" | "brand" | "success" | "warning" | "danger";
-  // button / toggle / link
-  label?: string;
-  actionId?: string;
-  params?: Record<string, string>;
-  disabled?: boolean;
-  isOn?: boolean;
-  url?: string;
-}
-
-export type VariantKey =
-  | "widgetSmall"
-  | "widgetMedium"
-  | "widgetLarge"
-  | "widgetExtraLarge"
-  | "lockScreen"
-  | "islandMinimal"
-  | "islandCompact"
-  | "islandExpanded"
-  | "menuBar";
-
-export interface ViewDocument {
-  version: 1;
-  root: ViewNode;
-  variants?: Partial<Record<VariantKey, ViewNode>>;
-}
+export type {
+  Bound,
+  ColorToken,
+  Condition,
+  DataValue,
+  DateFormat,
+  FontDesign,
+  FrameSpec,
+  ImageSource,
+  NodeType,
+  Ref,
+  ResolvedNode,
+  ViewDocument,
+  ViewNode,
+  VariantKey,
+  Weight,
+} from "./view";
 
 export interface Permissions {
   http: string[];

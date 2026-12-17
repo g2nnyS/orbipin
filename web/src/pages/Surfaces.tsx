@@ -7,7 +7,11 @@ import { errorMessage, useAsync, useCopy } from "@/lib/hooks";
 import { useRealtime } from "@/lib/realtime";
 import { cn, formatRelativeTime, formatTime } from "@/lib/utils";
 import { PageHeader } from "@/components/layout/AppShell";
-import { SurfacePreview } from "@/components/SurfacePreview";
+import {
+  IslandCompactPreview,
+  IslandExpandedPreview,
+  SurfacePreview,
+} from "@/components/SurfacePreview";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -22,7 +26,8 @@ import {
 type PreviewMode = {
   key: string;
   label: string;
-  variant: VariantKey;
+  variant?: VariantKey;
+  kind?: "compact" | "expanded";
   width: number;
   height: number;
   padding: number;
@@ -34,9 +39,14 @@ const MODES: PreviewMode[] = [
   { key: "small", label: "Small", variant: "widgetSmall", width: 170, height: 170, padding: 14, radius: 22 },
   { key: "medium", label: "Medium", variant: "widgetMedium", width: 360, height: 170, padding: 16, radius: 24 },
   { key: "large", label: "Large", variant: "widgetLarge", width: 360, height: 380, padding: 18, radius: 26 },
+  { key: "xlarge", label: "Extra Large", variant: "widgetExtraLarge", width: 360, height: 300, padding: 18, radius: 26 },
   { key: "lock", label: "Lock Screen", variant: "lockScreen", width: 360, height: 160, padding: 16, radius: 24 },
-  { key: "compact", label: "Compact", variant: "islandCompact", width: 260, height: 36, padding: 12, radius: 18, island: true },
-  { key: "expanded", label: "Expanded", variant: "islandExpanded", width: 360, height: 160, padding: 16, radius: 28, island: true },
+  { key: "circular", label: "Circular", variant: "lockScreenCircular", width: 92, height: 92, padding: 14, radius: 46 },
+  { key: "rectangular", label: "Rectangular", variant: "lockScreenRectangular", width: 170, height: 78, padding: 12, radius: 16 },
+  { key: "inline", label: "Inline", variant: "lockScreenInline", width: 280, height: 34, padding: 8, radius: 17 },
+  { key: "minimal", label: "Minimal", variant: "islandMinimal", width: 88, height: 34, padding: 8, radius: 17, island: true },
+  { key: "compact", label: "Compact", kind: "compact", width: 286, height: 38, padding: 10, radius: 19, island: true },
+  { key: "expanded", label: "Expanded", kind: "expanded", width: 360, height: 190, padding: 14, radius: 28, island: true },
   { key: "menu", label: "Menu Bar", variant: "menuBar", width: 300, height: 30, padding: 5, radius: 6 },
 ];
 
@@ -276,7 +286,17 @@ export function SurfacesPage() {
                       ...(activeMode.island ? islandVars : {}),
                     }}
                   >
-                    <SurfacePreview view={selected.view} variant={activeMode.variant} />
+                    {activeMode.kind === "compact" ? (
+                      <IslandCompactPreview view={selected.view} fallbackText={selected.title} />
+                    ) : activeMode.kind === "expanded" ? (
+                      <IslandExpandedPreview view={selected.view} fallbackText={selected.title} />
+                    ) : activeMode.variant ? (
+                      <SurfacePreview
+                        view={selected.view}
+                        variant={activeMode.variant}
+                        fallbackText={selected.title}
+                      />
+                    ) : null}
                   </div>
                 </div>
 
