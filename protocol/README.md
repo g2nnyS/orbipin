@@ -227,6 +227,8 @@ Apple 端 `OrbiPinActivityAttributes`：
 
 当 Surface 同时包含 `widget` 与 `live_activity` 时，Live Activity 的 `view` 只携带 `root`、`data` 以及 `lockScreen`、`islandMinimal`、`islandCompactLeading`、`islandCompactTrailing`、`islandExpandedLeading`、`islandExpandedTrailing`、`islandExpandedCenter`、`islandExpandedBottom` 变体；`widget*`、`lockScreenCircular/Rectangular/Inline`、`menuBar` 不会进入 `content-state`，也不计入 4 KB 限制。
 
+客户端本地创建 Live Activity 时同样编码上述过滤后的原始视图 JSON（保留 `data` 与 `$ref`，不展开绑定值），因此客户端实际编码体积与服务端的 4 KB 校验口径一致。
+
 ## API
 
 ### 公共与 Skill 分发

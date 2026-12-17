@@ -400,6 +400,39 @@ final class OrbiPinCoreTests: XCTestCase {
         XCTAssertLessThanOrEqual(encoded.count, 4096, "Live Activity content state is \(encoded.count) bytes")
     }
 
+    func testLiveActivityViewReencodesRawDocumentWithoutExpandingBindings() throws {
+        let long = String(repeating: "x", count: 400)
+        let children = Array(repeating: #"{"type":"text","text":{"$ref":"long"}}"#, count: 12).joined(separator: ",")
+        let json = """
+        {
+          "version": 2,
+          "data": { "long": "\(long)" },
+          "root": { "type": "vstack", "children": [\(children)] },
+          "variants": {
+            "lockScreen": { "type": "text", "text": { "$ref": "long" } },
+            "widgetSmall": { "type": "text", "text": "drop" }
+          }
+        }
+        """
+        let document = try JSONDecoder().decode(ViewDocument.self, from: Data(json.utf8))
+        guard case .vstack(let root) = document.root.kind else {
+            return XCTFail("root should be a vstack")
+        }
+        XCTAssertEqual(root.children.count, 12)
+        XCTAssertEqual(document.liveActivityView.root, document.root)
+
+        let filtered = document.liveActivityView
+        let encoded = try JSONEncoder().encode(filtered)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertNotNil(object["data"])
+        let variants = try XCTUnwrap(object["variants"] as? [String: Any])
+        XCTAssertEqual(Set(variants.keys), ["lockScreen"])
+        let firstChild = try XCTUnwrap((object["root"] as? [String: Any])?["children"] as? [[String: Any]])
+        let boundText = try XCTUnwrap(firstChild.first?["text"] as? [String: Any])
+        XCTAssertEqual(boundText["$ref"] as? String, "long")
+        XCTAssertLessThan(encoded.count, 2000, "raw filtered view should not expand bound values")
+    }
+
     func testImageURLCollection() {
         let doc = ViewDocument(
             root: ViewNode(kind: .hstack(HStackNode(children: [

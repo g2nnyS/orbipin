@@ -906,10 +906,33 @@ public struct ViewDocument: Equatable, Hashable, Sendable {
     public var root: ViewNode
     public var variants: ViewVariants?
 
+    /// Original JSON as received from the server (including `data`, `$ref` bindings
+    /// and `when` conditions). Retained so re-encoding for Live Activity matches the
+    /// server's 4 KB size accounting byte-for-byte instead of expanding bound values.
+    private var rawJSON: JSONValue?
+
     public init(version: Int = 2, root: ViewNode, variants: ViewVariants? = nil) {
         self.version = version
         self.root = root
         self.variants = variants
+        self.rawJSON = nil
+    }
+
+    init(version: Int, root: ViewNode, variants: ViewVariants?, rawJSON: JSONValue?) {
+        self.version = version
+        self.root = root
+        self.variants = variants
+        self.rawJSON = rawJSON
+    }
+
+    public static func == (lhs: ViewDocument, rhs: ViewDocument) -> Bool {
+        lhs.version == rhs.version && lhs.root == rhs.root && lhs.variants == rhs.variants
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(version)
+        hasher.combine(root)
+        hasher.combine(variants)
     }
 
     /// Returns the node to render for a presentation variant using the protocol
@@ -964,24 +987,52 @@ public struct ViewDocument: Equatable, Hashable, Sendable {
     /// Returns a copy limited to `root` and the Lock Screen / Dynamic Island variants,
     /// matching the protocol's Live Activity content-state subset and 4 KB budget.
     public var liveActivityView: ViewDocument {
-        guard let variants else {
-            return self
+        let selectedVariants: ViewVariants?
+        if let variants {
+            let selected = ViewVariants(
+                lockScreen: variants.lockScreen,
+                islandMinimal: variants.islandMinimal,
+                islandCompactLeading: variants.islandCompactLeading,
+                islandCompactTrailing: variants.islandCompactTrailing,
+                islandExpandedLeading: variants.islandExpandedLeading,
+                islandExpandedTrailing: variants.islandExpandedTrailing,
+                islandExpandedCenter: variants.islandExpandedCenter,
+                islandExpandedBottom: variants.islandExpandedBottom
+            )
+            selectedVariants = selected.isEmpty ? nil : selected
+        } else {
+            selectedVariants = nil
         }
-        let selected = ViewVariants(
-            lockScreen: variants.lockScreen,
-            islandMinimal: variants.islandMinimal,
-            islandCompactLeading: variants.islandCompactLeading,
-            islandCompactTrailing: variants.islandCompactTrailing,
-            islandExpandedLeading: variants.islandExpandedLeading,
-            islandExpandedTrailing: variants.islandExpandedTrailing,
-            islandExpandedCenter: variants.islandExpandedCenter,
-            islandExpandedBottom: variants.islandExpandedBottom
-        )
         return ViewDocument(
             version: version,
             root: root,
-            variants: selected.isEmpty ? nil : selected
+            variants: selectedVariants,
+            rawJSON: rawJSON.flatMap(Self.liveActivityRaw)
         )
+    }
+
+    private static let liveActivityVariantNames: Set<String> = [
+        "lockScreen",
+        "islandMinimal", "islandCompactLeading", "islandCompactTrailing",
+        "islandExpandedLeading", "islandExpandedTrailing", "islandExpandedCenter", "islandExpandedBottom",
+    ]
+
+    /// Mirrors the server's `LiveActivityView` filter on the raw JSON document.
+    private static func liveActivityRaw(_ raw: JSONValue) -> JSONValue? {
+        guard case .object(let document) = raw else { return nil }
+        var output: [String: JSONValue] = [:]
+        for key in ["version", "data", "root"] {
+            if let value = document[key] {
+                output[key] = value
+            }
+        }
+        if case .object(let variants)? = document["variants"] {
+            let kept = variants.filter { liveActivityVariantNames.contains($0.key) }
+            if !kept.isEmpty {
+                output["variants"] = .object(kept)
+            }
+        }
+        return .object(output)
     }
 }
 
@@ -997,9 +1048,11 @@ extension ViewDocument: Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         version = try container.decode(Int.self, forKey: .version)
         var data: [String: JSONValue] = [:]
+        var rawDocument: [String: JSONValue] = ["version": .number(Double(version))]
         if let rawData = try container.decodeIfPresent(JSONValue.self, forKey: .data) {
             if case .object(let obj) = rawData {
                 data = obj
+                rawDocument["data"] = rawData
             } else if rawData != .null {
                 throw DecodingError.dataCorruptedError(
                     forKey: .data,
@@ -1009,6 +1062,7 @@ extension ViewDocument: Codable {
             }
         }
         let rawRoot = try container.decode(JSONValue.self, forKey: .root)
+        rawDocument["root"] = rawRoot
         guard let resolvedRoot = try ViewResolver.resolveNode(rawRoot, data: data) else {
             throw DecodingError.dataCorruptedError(
                 forKey: .root,
@@ -1026,6 +1080,7 @@ extension ViewDocument: Codable {
                     debugDescription: "view.variants must be an object"
                 )
             }
+            rawDocument["variants"] = rawVariants
             var built = ViewVariants()
             for (name, value) in obj {
                 guard let variant = ViewVariant(rawValue: name) else { continue }
@@ -1037,9 +1092,14 @@ extension ViewDocument: Codable {
         } else {
             variants = nil
         }
+        rawJSON = .object(rawDocument)
     }
 
     public func encode(to encoder: Encoder) throws {
+        if let rawJSON {
+            try rawJSON.encode(to: encoder)
+            return
+        }
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(version, forKey: .version)
         try container.encode(root, forKey: .root)
