@@ -16,13 +16,11 @@ struct SurfacesView: View {
                     } else {
                         ForEach(model.session.surfaces) { surface in
                             SurfaceRow(surface: surface) { actionId, params in
-                                Task {
-                                    try? await model.session.submitAction(
-                                        surfaceId: surface.id,
-                                        actionId: actionId,
-                                        params: params
-                                    )
-                                }
+                                try await model.session.submitAction(
+                                    surfaceId: surface.id,
+                                    actionId: actionId,
+                                    params: params
+                                )
                             }
                         }
                     }
@@ -94,21 +92,52 @@ struct SurfacesView: View {
 
 private struct SurfaceRow: View {
     let surface: Surface
-    let submit: (String, [String: String]?) -> Void
+    let submitAction: (String, [String: String]?) async throws -> Void
+    @State private var optimisticToggles: [String: Bool] = [:]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(surface.title)
                 .font(.headline)
-            SurfacePreview(surface: surface, submit: submit)
+            SurfacePreview(
+                surface: surface,
+                submit: submit,
+                toggleValue: { node in optimisticToggles[node.actionId] ?? node.isOn },
+                setToggle: { node, isOn in submitToggle(node: node, isOn: isOn) }
+            )
         }
         .padding(.vertical, 4)
+        .onChange(of: surface.version) { _, _ in
+            optimisticToggles.removeAll()
+        }
+    }
+
+    private func submit(actionId: String, params: [String: String]?) {
+        Task {
+            try? await submitAction(actionId, params)
+        }
+    }
+
+    private func submitToggle(node: ToggleNode, isOn: Bool) {
+        optimisticToggles[node.actionId] = isOn
+        Task {
+            do {
+                try await submitAction(node.actionId, node.params)
+            } catch {
+                // Roll back the optimistic switch state when the server is unreachable.
+                if optimisticToggles[node.actionId] == isOn {
+                    optimisticToggles.removeValue(forKey: node.actionId)
+                }
+            }
+        }
     }
 }
 
 private struct SurfacePreview: View {
     let surface: Surface
     let submit: (String, [String: String]?) -> Void
+    let toggleValue: (ToggleNode) -> Bool
+    let setToggle: (ToggleNode, Bool) -> Void
 
     var body: some View {
         OrbiPinView(
@@ -142,8 +171,8 @@ private struct SurfacePreview: View {
                 AnyView(
                     Toggle(
                         isOn: Binding(
-                            get: { node.isOn },
-                            set: { _ in submit(node.actionId, node.params) }
+                            get: { toggleValue(node) },
+                            set: { newValue in setToggle(node, newValue) }
                         )
                     ) {
                         OrbiPinToggleLabel(node: node)

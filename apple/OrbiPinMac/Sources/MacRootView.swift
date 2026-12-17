@@ -29,38 +29,65 @@ struct MacRootView: View {
     // MARK: - Pairing
 
     private var pairingView: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(spacing: 12) {
             TextField("pair.server_url", text: $serverURL)
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()
+                .onChange(of: serverURL) { _, _ in clearPairingError() }
             TextField("pair.code", text: $code)
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()
+                .onChange(of: code) { _, newValue in
+                    let digits = String(newValue.filter(\.isNumber).prefix(6))
+                    if digits != newValue {
+                        code = digits
+                        return
+                    }
+                    clearPairingError()
+                    if digits.count == 6, canSubmit {
+                        submit()
+                    }
+                }
             if let error = model.pairingError {
                 Text(error)
                     .font(.callout)
                     .foregroundStyle(.red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            HStack {
-                Spacer()
-                Button {
-                    let url = serverURL
-                    let pairingCode = code
-                    Task { await model.pair(serverURLText: url, code: pairingCode) }
-                } label: {
-                    if model.isPairing {
-                        ProgressView()
-                            .controlSize(.small)
-                    } else {
-                        Text("pair.action")
-                    }
+            Button {
+                submit()
+            } label: {
+                if model.isPairing {
+                    ProgressView()
+                        .controlSize(.small)
+                        .frame(maxWidth: .infinity)
+                } else {
+                    Text("pair.action")
+                        .frame(maxWidth: .infinity)
                 }
-                .disabled(!canSubmit)
-                .keyboardShortcut(.defaultAction)
             }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .tint(OrbiPalette.standard.brand)
+            .disabled(!canSubmit)
+            .keyboardShortcut(.defaultAction)
         }
+        .frame(maxWidth: 320)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func clearPairingError() {
+        if model.pairingError != nil {
+            model.pairingError = nil
+        }
+    }
+
+    private func submit() {
+        guard canSubmit else { return }
+        let url = serverURL
+        let pairingCode = code
+        Task { await model.pair(serverURLText: url, code: pairingCode) }
     }
 
     // MARK: - Paired

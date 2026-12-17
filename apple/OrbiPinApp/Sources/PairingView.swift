@@ -1,5 +1,6 @@
 import OrbiPinCore
 import SwiftUI
+import UIKit
 
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
@@ -42,12 +43,27 @@ struct PairingView: View {
                         .focused($focused, equals: .server)
                         .submitLabel(.next)
                         .onSubmit { focused = .code }
+                        .onChange(of: serverURL) { _, _ in clearError() }
                     TextField("pair.code", text: $code)
+                        .keyboardType(.numberPad)
+                        .textContentType(.oneTimeCode)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .focused($focused, equals: .code)
                         .submitLabel(.go)
                         .onSubmit { submit() }
+                        .onChange(of: code) { _, newValue in
+                            let digits = String(newValue.filter(\.isNumber).prefix(6))
+                            if digits != newValue {
+                                code = digits
+                                return
+                            }
+                            clearError()
+                            if digits.count == 6, canSubmit {
+                                focused = nil
+                                submit()
+                            }
+                        }
                 }
 
                 if let error = model.pairingError {
@@ -80,12 +96,24 @@ struct PairingView: View {
         }
     }
 
+    private func clearError() {
+        if model.pairingError != nil {
+            model.pairingError = nil
+        }
+    }
+
     private func submit() {
         guard canSubmit else { return }
         let url = serverURL
         let pairingCode = code
         Task {
             await model.pair(serverURLText: url, code: pairingCode)
+            let feedback = UINotificationFeedbackGenerator()
+            if model.pairingError == nil {
+                feedback.notificationOccurred(.success)
+            } else {
+                feedback.notificationOccurred(.error)
+            }
         }
     }
 }
