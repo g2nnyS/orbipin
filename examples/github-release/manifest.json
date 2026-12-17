@@ -1,0 +1,14 @@
+{
+  "name": "github-release",
+  "sourceFile": "program.js",
+  "permissions": {
+    "http": ["api.github.com"],
+    "state": true,
+    "surfaces": true,
+    "secrets": ["GITHUB_TOKEN"]
+  },
+  "triggers": [
+    { "kind": "interval", "config": { "everySeconds": 20 } },
+    { "kind": "action", "config": { "actionId": "retry-failed" } }
+  ]
+}

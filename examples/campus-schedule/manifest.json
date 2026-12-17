@@ -1,0 +1,14 @@
+{
+  "name": "campus-schedule",
+  "sourceFile": "program.js",
+  "permissions": {
+    "http": [],
+    "state": true,
+    "surfaces": true,
+    "secrets": []
+  },
+  "triggers": [
+    { "kind": "interval", "config": { "everySeconds": 30 } },
+    { "kind": "action", "config": { "actionId": "mark-arrived" } }
+  ]
+}
