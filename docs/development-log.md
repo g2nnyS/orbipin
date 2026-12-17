@@ -43,3 +43,11 @@
 
 ### 6. Apple 客户端
 - SwiftUI Multiplatform + WidgetKit / ActivityKit / App Intents，本地化 en / zh-Hans（详见 `apple/README.md`）。真机签名、APNs 投递、锁屏交互等待真机验收。
+
+### 7. 通用原生 Renderer 扩展（View v2）
+- 核对 2026-10-13 版 Widgets / Live Activities HIG 与当前 Xcode 26.3 / iOS 26.2 SDK，补齐展示面约束：系统四尺寸（extraLarge 仅 iPad/Mac）、锁屏 accessory 三形态、Live Activity 必须全呈现支持、Lock Screen 160pt 截断、compact/minimal 28pt 受限宽度、无网络与 4KB/8h+4h 限制、菜单栏无 WidgetKit family（macOS 用 `MenuBarExtra`）、动态日期/计时由系统刷新、WidgetKit 视图白名单与远程图片限制。
+- 协议升级为 View `version: 2`：新增布局 `hstack/vstack/zstack/grid`、内容 `image/shape`、数据 `date/sparkline` 与既有 `text/symbol/timer/progress/gauge/badge`、交互 `button/toggle/link`；支持 `data` + `{"$ref":…}` 声明式绑定与 `when` 条件显示（静态、无表达式/脚本）；`frame`/`padding` 通用尺寸约束；受控字体（9 档字号、4 字重、4 设计）、7 语义色、对齐/间距 token；16 个独立变体（Widget 四尺寸、锁屏三形态、Live Activity 锁屏、灵动岛 minimal/compact 左右/expanded 四区域、菜单栏）与明确回退规则。
+- Server：重写 `view.Validate`（数据绑定解析与类型回查、条件语法/类型校验、frame 约束、image/shape 强制尺寸、URL scheme 白名单、节点/深度/子节点/条件数量限制）；Live Activity 过滤视图保留 `data` 与 7 个灵动岛变体并排除锁屏 widget 变体，4KB 校验对齐 Apple 文档。
+- Web：新增 `lib/view.ts`（类型、绑定/条件解析、变体回退、能力约束、内联摘要），重写 `SurfacePreview` 覆盖全部原语与降级；Surfaces 页新增 12 种预览模式（含圆形/矩形/单行锁屏、灵动岛 compact 左右合并与 expanded 四区域、超大号），Playwright 逐模式截图走查。
+- Apple：共享 `OrbiPinCore` 重写 `ViewDocument`（JSONValue 层解析绑定/条件、`ViewNode` 公共属性 + NodeKind、16 变体回退、能力矩阵 `OrbiViewCapabilities`、图片 URL 收集），新增 `ImageCache`（Timeline 预取、降采样 PNG 缓存）；`OrbiPinUI` 重写 `NodeView` 覆盖全部原生原语与降级、锁屏内联摘要；Widgets 扩展支持系统四尺寸 + accessory 三形态；Live Activity 按灵动岛四区域独立渲染；示例程序与样例 Surface 全量迁移 v2。
+- 测试：Go 新增 View 绑定/条件/frame/新原语/4KB 用例；Apple 新增解析/绑定/回退/能力矩阵/全节点往返测试（macOS 逻辑测试 14 项通过），iOS App + Widgets 扩展构建通过；Web typecheck/build 通过。

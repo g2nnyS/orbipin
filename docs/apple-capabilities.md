@@ -58,10 +58,91 @@
 - 请求体最大 **4096 字节**，不可压缩。
 - 设备 Token 注册接口与请求头细节以官方文档为准；本实现严格依赖上述字段。
 
+## 展示面与渲染能力
+
+核对来源（2026-12-17 复核）：
+
+- [Widgets HIG](https://developer.apple.com/design/human-interface-guidelines/widgets)（页面标注 2026-10-13）
+- [Live Activities HIG](https://developer.apple.com/design/human-interface-guidelines/live-activities)（2026-10-13）
+- [SwiftUI views for widgets](https://developer.apple.com/documentation/widgetkit/swiftui-views)
+- [Creating a widget extension](https://developer.apple.com/documentation/widgetkit/creating-a-widget-extension)
+- [Displaying dynamic dates in widgets](https://developer.apple.com/documentation/widgetkit/displaying-dynamic-dates)
+- [Displaying live data with Live Activities](https://developer.apple.com/documentation/activitykit/displaying-live-data-with-live-activities)
+- [Adding interactivity to widgets and Live Activities](https://developer.apple.com/documentation/widgetkit/adding-interactivity-to-widgets-and-live-activities)
+- [Linking to specific app scenes from your widget or Live Activity](https://developer.apple.com/documentation/widgetkit/linking-to-specific-app-scenes-from-your-widget-or-live-activity)
+- 本地 SDK 核对：Xcode 26.3 / iPhoneOS 26.2 SDK `WidgetKit`、`ActivityKit`、`SwiftUICore` swiftinterface。
+
+### 小组件尺寸与锁屏形态
+
+来源：Widgets HIG + SDK `WidgetFamily` + SwiftUI views for widgets。
+
+| 结论 | 状态 |
+| --- | --- |
+| 系统尺寸：`systemSmall`、`systemMedium`、`systemLarge` 支持 iPhone/iPad/Mac/Vision Pro；`systemExtraLarge` 仅在 iPad/Mac/Vision Pro 支持，**iPhone 不支持** | 文档 + SDK 已确认 |
+| `systemExtraLargePortrait` 仅 visionOS；`accessoryCorner` 仅 watchOS（本产品未实现） | SDK 已确认 |
+| 锁屏 accessory 尺寸：`accessoryCircular`、`accessoryRectangular`、`accessoryInline`（iPhone/iPad 锁屏；Watch 另有使用） | 文档 + SDK 已确认 |
+| WidgetKit 支持的 SwiftUI 视图包括 `Text`、`Image`、`Button`、`Toggle`、`Label`、`Link`、`HStack`/`VStack`/`ZStack`、`LazyVGrid`/`GridItem`、`Spacer`、`Divider`、图形（`Rectangle`/`RoundedRectangle`/`Circle`/`Capsule`/`Path`/`Shape`）、`GroupBox`、`GeometryReader`、`Canvas` 等；不能用 `UIViewRepresentable`/`NSViewRepresentable` 包装的 UIKit/AppKit 视图；不支持滚动列表与文本输入 | 文档已确认 |
+| 渲染模式：系统小组件支持 full-color / accented（主屏着色/清晰风格）；锁屏小组件为 vibrant（去饱和单色）渲染；Mac 桌面也使用 vibrant | 文档已确认 |
+| macOS **没有** WidgetKit `menuBar` family：macOS 菜单栏入口由 App 的 `MenuBarExtra` 提供；Live Activity 可由系统镜像到 Mac 菜单栏（使用系统从 compact/Lock Screen 生成的呈现，不是自定义 WidgetKit family） | SDK + Live Activities HIG 已确认 |
+| 锁屏 accessory 小组件的 `accessoryCircular`/`accessoryRectangular` 在 iPhone/iPad 上支持交互；`accessoryInline` 仅支持单行 `Label`/`Text` 形态，不适配任意视图树 | 文档已确认 |
+
+### Live Activity / 灵动岛
+
+来源：Live Activities HIG、Displaying live data with Live Activities、ActivityKit SDK。
+
+| 结论 | 状态 |
+| --- | --- |
+| App 必须支持全部呈现：Lock Screen、compact（leading/trailing 两个独立元素）、minimal（多活动/StandBy 顶部，可圆形或椭圆）、expanded（Dynamic Island 的 leading/trailing/center/bottom 四区域） | 文档已确认 |
+| Lock Screen 呈现是底部横幅；内容高度超过约 **160pt** 时系统可能截断 | 文档已确认 |
+| compact / minimal 在受限宽度（如横屏）需适配约 **28pt 圆形**区域；可以只提供 leading，系统自动隐藏空 trailing | 文档已确认 |
+| Dynamic Island 内**不能**自定义背景色；过渡/更新动画最长 2 秒；Always-On 低亮度下不自动播放动画 | 文档已确认 |
+| Live Activity 沙盒**不能访问网络**或定位；动态数据只能通过 App 内 ActivityKit 更新或 ActivityKit 推送更新 | 文档已确认 |
+| Live Activity 图像资源分辨率不得超过对应呈现尺寸，否则可能导致启动失败；无网络 → 本客户端仅使用预取缓存/本地资源，否则显示占位 | 文档已确认 + 本端降级策略 |
+| 静态 + 动态数据（含更新与推送）合计 **≤4 KB**；活跃上限 **8 小时**，结束后锁屏最多再保留 **4 小时**（共 12 小时） | 文档已确认 |
+| 交互按钮/开关支持于 expanded 与 Lock Screen 呈现（iOS 17+）；compact/minimal 不支持交互 | 文档已确认 |
+| 锁屏设备上按钮/开关默认不可用，解锁后才执行 | 文档已确认 |
+
+### 原生动态时间与日期
+
+来源：Displaying dynamic dates in widgets。
+
+| 结论 | 状态 |
+| --- | --- |
+| `Text(date, style: .relative / .offset / .timer)` 在小组件不在运行时也由系统持续刷新 | 文档已确认 |
+| `Text(timerInterval:pauseTime:countsDown:showsHours:)` 由系统按秒刷新倒计时/正计时，无需程序轮询 | 文档 + SDK 已确认 |
+| `ProgressView(timerInterval:countsDown:)` 可由系统自动推进进度 | 文档已确认 |
+| 本客户端：`timer` → `Text(timerInterval:…)`；`date` 的 `relative`/`offset` → `Text(date, style:)`；`progress`/`gauge`/`sparkline` 使用原生 `ProgressView`/`Gauge`/`Shape` | 已实现 |
+
+### 链接与图片
+
+| 结论 | 状态 |
+| --- | --- |
+| `Link` 可用于 `accessoryRectangular`、`systemSmall` 及更大的系统小组件；`accessoryCircular`/`accessoryInline` 不支持 | 文档已确认 |
+| `widgetURL(_:)` 在整个视图层级只应设置一次；本客户端由各展示面入口统一处理点击打开 App | 文档已确认 |
+| 小组件无法用 `AsyncImage` 等异步加载远程图片；可在 Timeline 加载阶段由扩展进程请求网络并写入共享容器，再同步读取本地文件渲染 | 文档已确认 + 本端实现 `ImageCache` 预取/降采样/缓存 |
+| Live Activity 不可联网；本端仅展示已缓存/本地资源，否则显示占位图（`photo` 符号 + 中性圆角背景） | 文档已确认 + 本端降级策略 |
+| 本端无远程图片能力的展示面（`lockScreen*`、灵动岛、`menuBar`）统一显示占位图，不发起请求 | 本端降级策略 |
+
+### 本客户端的展示面能力约束与降级映射
+
+`protocol/README.md`、Web 预览与 Apple `OrbiViewCapabilities` 共用以下约束：
+
+| 展示面 | 交互（button/toggle） | Link | 远程图片 URL | 单行/折叠 | 其他约束 |
+| --- | --- | --- | --- | --- | --- |
+| 系统 Widget 四尺寸 | 支持 | 支持 | Timeline 预取缓存，失败/异步不可用显示占位 | 否 | extraLarge 仅 iPad/Mac |
+| `lockScreenCircular` | 支持 | 降级静态文本 | 预取缓存/占位 | 是 | 圆形裁切 |
+| `lockScreenRectangular` | 支持 | 支持 | 预取缓存/占位 | 否 | vibrant 单色渲染 |
+| `lockScreenInline` | 降级静态 | 降级静态 | 占位 | 折叠为单行摘要 | 提取首个文本/计时/日期 + SF Symbol |
+| `lockScreen`（Live Activity） | 支持（LockScreen 需解锁） | 支持 | 仅缓存/占位 | 否 | 高度 >160pt 可能截断 |
+| `islandMinimal` / `islandCompactLeading` / `islandCompactTrailing` | 降级静态 | 降级静态 | 仅缓存/占位 | 是 | 适配 28pt 受限宽度；trailing 可空 |
+| 灵动岛展开四区域 | 支持 | 支持 | 仅缓存/占位 | 否 | 不可自定义背景；无展开区域时回退 Lock Screen |
+| `menuBar`（macOS MenuBarExtra） | 降级静态 | 降级静态 | 占位 | 是 | WidgetKit 无 menuBar family |
+
 ## 平台与系统版本（待真机核对）
 
-- OrbiPin.md 提到 macOS 27.3 起 Mac App 可创建独立 Live Activities；本次实现未启用独立 Mac Live Activity，macOS 端提供菜单栏与桌面小组件入口。
-- 签名、App Groups、推送能力已在工程中配置；实际投递与锁屏交互行为以真机验收为准。
+- OrbiPin.md 提到 macOS 27.3 起 Mac App 可创建独立 Live Activities；本次实现未启用独立 Mac Live Activity，macOS 端提供菜单栏（`MenuBarExtra`）与桌面入口。
+- Live Activity 动画 ≤2 秒、Always-On 行为、`isDynamicIslandLimitedInWidth`（HIG 提及但当前 iPhoneOS 26.2 SDK swiftinterface 中未找到该环境值）等待真机/新 SDK 核对。
+- 签名、App Groups、推送能力已在工程中配置；实际投递、锁屏 vibrant 渲染与交互行为以真机验收为准。
 
 ## 真机验收清单
 
@@ -73,3 +154,8 @@
 - [ ] 锁屏态按钮需解锁才执行
 - [ ] WidgetKit 推送触发 Timeline 重载
 - [ ] APNs Token 刷新与失效处理
+- [ ] 系统小组件四尺寸、锁屏三种 accessory 形态实际渲染与 vibrant 模式可读性
+- [ ] 灵动岛 minimal / compact 左右 / expanded 四区域独立布局在真机的尺寸与裁切
+- [ ] Widget Timeline 远程图片预取、降采样与离线占位
+- [ ] `date` 的 `relative`/`offset` 与 `timer` 在锁屏/小组件中持续刷新
+- [ ] `ImageCache` 在 App Group 容器中的读写权限（需要正确签名与 App Group entitlement）

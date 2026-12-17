@@ -81,7 +81,7 @@ WebSocket 可通过 `?token=<token>` 传递（浏览器无法为 WebSocket 设�
 
 - `color`：`text`（默认）、`muted`、`brand`、`accent`、`success`、`warning`、`danger`
 - `style`（文本/计时/日期字体）：`largeTitle`、`title`、`headline`、`subheadline`、`body`（默认）、`callout`、`footnote`、`caption`、`code`
-- `weight`：`regular`（默认）、`medium`、`semibold`、`bold`
+- `weight`：`regular`、`medium`、`semibold`、`bold`（省略时使用该文本样式的系统默认字重，例如 `headline` 为 semibold）
 - `design`：`default`（默认）、`rounded`、`serif`、`monospaced`
 - `align`（文本/网格）：`leading`（默认）、`center`、`trailing`
 - `hstack.align`：`top`、`center`（默认）、`bottom`

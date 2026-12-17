@@ -56,9 +56,10 @@ node examples/deploy.mjs github-release --config '{"repo":"oines/astral","workfl
 ## 设计约定
 
 - **通用内核**：Server、Dashboard、Apple 客户端不包含任何场景专属逻辑；所有场景都是 Program + View + Trigger。
-- **声明式原生 UI**：客户端只解释 `protocol/schema/view.schema.json` 的原语，不执行 Agent 下发的代码；未知节点或越界字段返回 `invalid_view`。
+- **声明式原生 UI（View v2）**：客户端只解释 `protocol/schema/view.schema.json` 的通用原语，不执行 Agent 下发的代码；未知节点或越界字段返回 `invalid_view`。
+- **通用原生 Renderer**：布局 `hstack/vstack/zstack/grid/spacer/divider`、内容 `text/symbol/image/shape/badge`、数据 `timer/date/progress/gauge/sparkline`、交互 `button/toggle/link`；支持 `data` + `$ref` 声明式数据绑定、`when` 条件显示、`frame/padding` 尺寸约束、受控字体/颜色/对齐与 16 个独立展示面变体（Widget 四尺寸、锁屏三形态、Live Activity 锁屏、灵动岛 7 个区域/形态、菜单栏）。Web 预览与 Apple 原生端共用同一套能力约束与降级规则。
 - **交互**：按钮/开关通过预编译 App Intent 回传 `actionId + params`；Server 记录 `action.received` 并触发对应 `action` Trigger。
-- **Live Activity 4 KB**：只计算 `root` 与 `lockScreen/islandMinimal/islandCompact/islandExpanded` 变体；超限返回 `view_too_large_for_live_activity`。
+- **Live Activity 4 KB**：只计算 `root`、`data`、`lockScreen` 与 7 个灵动岛变体；超限返回 `view_too_large_for_live_activity`。
 - **文档核对**：Apple 平台能力结论见 [docs/apple-capabilities.md](docs/apple-capabilities.md)，未验证项明确标出。
 - **低耦合高内聚**：各端围绕 `protocol/` 协作；`server/internal/runtime.Host` 隔离运行时与业务；Dashboard 与 Apple 端均只通过 HTTP/WS 访问 Server。
 
@@ -75,6 +76,8 @@ go test ./...              # 协议校验、调度幂等/重启/租约恢复、�
 cd web && pnpm typecheck && pnpm build
 cd apple && xcodegen generate && xcodebuild -project OrbiPin.xcodeproj -scheme OrbiPin \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build CODE_SIGNING_ALLOWED=NO
+cd apple && xcodebuild -project OrbiPin.xcodeproj -scheme OrbiPinMac \
+  -destination 'platform=macOS' test CODE_SIGNING_ALLOWED=NO   # 共享核心逻辑测试
 ```
 
 Apple 客户端结构、签名/APNs 配置、构建命令与真机待验证项见 [apple/README.md](apple/README.md)。
