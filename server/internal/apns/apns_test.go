@@ -1,0 +1,113 @@
+package apns
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestSignJWT(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := signJWT("TEAM123456", "KEY1234567", key, time.Unix(1700000000, 0))
+	if err != nil {
+		t.Fatalf("sign: %v", err)
+	}
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		t.Fatalf("expected 3 parts, got %d", len(parts))
+	}
+	headerJSON, _ := base64.RawURLEncoding.DecodeString(parts[0])
+	var header map[string]string
+	_ = json.Unmarshal(headerJSON, &header)
+	if header["alg"] != "ES256" || header["kid"] != "KEY1234567" {
+		t.Fatalf("unexpected header: %v", header)
+	}
+	claimsJSON, _ := base64.RawURLEncoding.DecodeString(parts[1])
+	var claims map[string]any
+	_ = json.Unmarshal(claimsJSON, &claims)
+	if claims["iss"] != "TEAM123456" || claims["iat"].(float64) != 1700000000 {
+		t.Fatalf("unexpected claims: %v", claims)
+	}
+	sig, _ := base64.RawURLEncoding.DecodeString(parts[2])
+	if len(sig) != 64 {
+		t.Fatalf("ES256 signature must be 64 bytes, got %d", len(sig))
+	}
+}
+
+func TestNewParsesP8Key(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	path := dir + "/AuthKey_TEST.p8"
+	if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	client, err := New(Config{KeyPath: path, KeyID: "KEYID", TeamID: "TEAMID", Topic: "com.example.app", Environment: "sandbox"})
+	if err != nil {
+		t.Fatalf("new client: %v", err)
+	}
+	if !client.Configured() {
+		t.Fatal("client should be configured")
+	}
+	if client.WidgetTopic() != "com.example.app.push-type.widgets" {
+		t.Fatalf("unexpected widget topic: %s", client.WidgetTopic())
+	}
+	if client.LiveActivityTopic() != "com.example.app.push-type.liveactivity" {
+		t.Fatalf("unexpected live activity topic: %s", client.LiveActivityTopic())
+	}
+	if client.host() != "https://api.sandbox.push.apple.com" {
+		t.Fatalf("unexpected host: %s", client.host())
+	}
+	disabled, _ := New(Config{})
+	if disabled.Configured() {
+		t.Fatal("empty config should be disabled")
+	}
+}
+
+func TestLiveActivityPayloads(t *testing.T) {
+	state := LiveActivityContentState{
+		SurfaceID: "srf_1", Version: 2, Title: "Class", View: json.RawMessage(`{"version":1,"root":{"type":"text","text":"A302"}}`), UpdatedAt: "2026-12-17T00:00:00Z",
+	}
+	start, err := LiveActivityPayload("start", LiveActivityAttributes{SurfaceID: "srf_1"}, state, true, "Class")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var startPayload map[string]map[string]any
+	_ = json.Unmarshal(start, &startPayload)
+	aps := startPayload["aps"]
+	if aps["event"] != "start" || aps["attributes-type"] != "OrbiPinActivityAttributes" || aps["input-push-token"] == nil {
+		t.Fatalf("unexpected start payload: %v", aps)
+	}
+	if _, ok := aps["alert"]; !ok {
+		t.Fatalf("start payload should carry alert")
+	}
+	update, _ := LiveActivityPayload("update", LiveActivityAttributes{SurfaceID: "srf_1"}, state, false, "")
+	var updatePayload map[string]map[string]any
+	_ = json.Unmarshal(update, &updatePayload)
+	if updatePayload["aps"]["event"] != "update" || updatePayload["aps"]["attributes-type"] != nil {
+		t.Fatalf("unexpected update payload: %v", updatePayload)
+	}
+	end, _ := LiveActivityPayload("end", LiveActivityAttributes{SurfaceID: "srf_1"}, state, false, "")
+	var endPayload map[string]map[string]any
+	_ = json.Unmarshal(end, &endPayload)
+	if endPayload["aps"]["event"] != "end" || endPayload["aps"]["content-state"] == nil {
+		t.Fatalf("unexpected end payload: %v", endPayload)
+	}
+}
