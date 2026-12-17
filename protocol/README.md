@@ -121,6 +121,8 @@ Apple 端 `OrbiPinActivityAttributes`：
 }
 ```
 
+当 Surface 同时包含 `widget` 与 `live_activity` 时，Live Activity 的 `view` 只携带 `root` 以及 `lockScreen` / `islandMinimal` / `islandCompact` / `islandExpanded` 变体；`widgetSmall` / `widgetMedium` / `widgetLarge` / `widgetExtraLarge` / `menuBar` 变体不会进入 `content-state`，也不计入 4 KB 限制。
+
 ## API
 
 ### 公共与 Skill 分发

@@ -454,10 +454,49 @@ type LiveActivityAttributes struct {
 	SurfaceID string `json:"surfaceId"`
 }
 
+// LiveActivityView keeps only the parts of a View document that a Live Activity
+// renders (root + lock screen / Dynamic Island variants), so widget-only
+// variants do not count against the ActivityKit 4 KB limit.
+func LiveActivityView(raw json.RawMessage) (json.RawMessage, error) {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, err
+	}
+	out := map[string]json.RawMessage{}
+	if v, ok := doc["version"]; ok {
+		out["version"] = v
+	}
+	if r, ok := doc["root"]; ok {
+		out["root"] = r
+	}
+	if v, ok := doc["variants"]; ok {
+		var vm map[string]json.RawMessage
+		if err := json.Unmarshal(v, &vm); err == nil {
+			kept := map[string]json.RawMessage{}
+			for _, name := range []string{"lockScreen", "islandMinimal", "islandCompact", "islandExpanded"} {
+				if node, ok := vm[name]; ok {
+					kept[name] = node
+				}
+			}
+			if len(kept) > 0 {
+				b, err := json.Marshal(kept)
+				if err == nil {
+					out["variants"] = b
+				}
+			}
+		}
+	}
+	return json.Marshal(out)
+}
+
 // CheckLiveActivitySize verifies static and dynamic data fit the 4 KB ActivityKit limit.
 func CheckLiveActivitySize(surfaceID, title string, viewRaw json.RawMessage, version int, updatedAt string) error {
+	liveView, err := LiveActivityView(viewRaw)
+	if err != nil {
+		return err
+	}
 	state, err := json.Marshal(LiveActivityContentState{
-		SurfaceID: surfaceID, Version: version, Title: title, View: viewRaw, UpdatedAt: updatedAt,
+		SurfaceID: surfaceID, Version: version, Title: title, View: liveView, UpdatedAt: updatedAt,
 	})
 	if err != nil {
 		return err
@@ -469,6 +508,15 @@ func CheckLiveActivitySize(surfaceID, title string, viewRaw json.RawMessage, ver
 	combined := len(state) + len(attrs)
 	if combined > MaxLiveActivityBytes {
 		return &SizeError{Bytes: combined, Limit: MaxLiveActivityBytes, Kind: "live activity data"}
+	}
+	updateEnvelope, err := json.Marshal(map[string]any{
+		"aps": map[string]any{"timestamp": 0, "event": "update", "content-state": json.RawMessage(state)},
+	})
+	if err != nil {
+		return err
+	}
+	if len(updateEnvelope) > MaxLiveActivityBytes {
+		return &SizeError{Bytes: len(updateEnvelope), Limit: MaxLiveActivityBytes, Kind: "live activity payload"}
 	}
 	return nil
 }

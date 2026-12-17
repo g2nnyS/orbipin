@@ -6,6 +6,7 @@ import (
 
 	"github.com/orbipin/orbipin/server/internal/apns"
 	"github.com/orbipin/orbipin/server/internal/model"
+	"github.com/orbipin/orbipin/server/internal/view"
 )
 
 type deliveryResult struct {
@@ -56,11 +57,15 @@ func (s *Service) deliver(deviceID, surfaceID, kind, token string, payload []byt
 }
 
 func liveState(sf *model.Surface) apns.LiveActivityContentState {
+	viewRaw := sf.View
+	if filtered, err := view.LiveActivityView(sf.View); err == nil {
+		viewRaw = filtered
+	}
 	return apns.LiveActivityContentState{
 		SurfaceID: sf.ID,
 		Version:   sf.Version,
 		Title:     sf.Title,
-		View:      sf.View,
+		View:      viewRaw,
 		UpdatedAt: sf.UpdatedAt,
 	}
 }

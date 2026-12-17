@@ -48,6 +48,23 @@ func TestViewRejectsUnknownTypeAndFields(t *testing.T) {
 	}
 }
 
+func TestLiveActivityViewDropsWidgetVariants(t *testing.T) {
+	sample := loadSampleView(t)
+	live, err := LiveActivityView(sample)
+	if err != nil {
+		t.Fatalf("filter view: %v", err)
+	}
+	if strings.Contains(string(live), "widgetSmall") || strings.Contains(string(live), "menuBar") {
+		t.Fatalf("live view should not carry widget/menu bar variants: %s", string(live))
+	}
+	if !strings.Contains(string(live), "islandCompact") {
+		t.Fatalf("live view should keep live variants: %s", string(live))
+	}
+	if err := CheckLiveActivitySize("srf_00000000000000000000", "AI", sample, 1, "2026-12-17T00:00:00Z"); err != nil {
+		t.Fatalf("sample should fit live activity budget: %v", err)
+	}
+}
+
 func TestLiveActivitySizeLimit(t *testing.T) {
 	children := make([]map[string]any, 0, 24)
 	for i := 0; i < 20; i++ {
