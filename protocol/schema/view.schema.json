@@ -1,0 +1,195 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://orbipin.dev/schema/view.schema.json",
+  "title": "OrbiPin View Document",
+  "type": "object",
+  "required": ["version", "root"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "root": { "$ref": "#/$defs/node" },
+    "variants": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "widgetSmall": { "$ref": "#/$defs/node" },
+        "widgetMedium": { "$ref": "#/$defs/node" },
+        "widgetLarge": { "$ref": "#/$defs/node" },
+        "widgetExtraLarge": { "$ref": "#/$defs/node" },
+        "lockScreen": { "$ref": "#/$defs/node" },
+        "islandMinimal": { "$ref": "#/$defs/node" },
+        "islandCompact": { "$ref": "#/$defs/node" },
+        "islandExpanded": { "$ref": "#/$defs/node" },
+        "menuBar": { "$ref": "#/$defs/node" }
+      }
+    }
+  },
+  "$defs": {
+    "color": {
+      "enum": ["text", "muted", "brand", "accent", "success", "warning", "danger"]
+    },
+    "textStyle": {
+      "enum": ["title", "body", "caption", "code"]
+    },
+    "weight": {
+      "enum": ["regular", "medium", "semibold"]
+    },
+    "align": {
+      "enum": ["leading", "center", "trailing"]
+    },
+    "gap": {
+      "enum": [0, 4, 8, 12, 16, 20, 24]
+    },
+    "tone": {
+      "enum": ["neutral", "brand", "success", "warning", "danger"]
+    },
+    "params": {
+      "type": "object",
+      "maxProperties": 16,
+      "additionalProperties": { "type": "string", "maxLength": 256 }
+    },
+    "node": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["type"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "spacer" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "divider" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "children"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "stack" },
+            "direction": { "enum": ["vertical", "horizontal"] },
+            "gap": { "$ref": "#/$defs/gap" },
+            "align": { "$ref": "#/$defs/align" },
+            "children": {
+              "type": "array",
+              "maxItems": 24,
+              "items": { "$ref": "#/$defs/node" }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "text"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "text" },
+            "text": { "type": "string", "maxLength": 240 },
+            "style": { "$ref": "#/$defs/textStyle" },
+            "weight": { "$ref": "#/$defs/weight" },
+            "color": { "$ref": "#/$defs/color" },
+            "align": { "$ref": "#/$defs/align" },
+            "maxLines": { "type": "integer", "minimum": 1, "maximum": 3 }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "name"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "symbol" },
+            "name": { "type": "string", "maxLength": 80 },
+            "size": { "enum": ["small", "medium", "large"] },
+            "color": { "$ref": "#/$defs/color" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "target"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "timer" },
+            "target": { "type": "string", "format": "date-time" },
+            "direction": { "enum": ["down", "up"] },
+            "style": { "$ref": "#/$defs/textStyle" },
+            "weight": { "$ref": "#/$defs/weight" },
+            "color": { "$ref": "#/$defs/color" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "value"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "progress" },
+            "value": { "type": "number", "minimum": 0, "maximum": 1 },
+            "color": { "$ref": "#/$defs/color" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "value"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "gauge" },
+            "value": { "type": "number", "minimum": 0, "maximum": 1 },
+            "style": { "enum": ["circular", "linear"] },
+            "color": { "$ref": "#/$defs/color" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "text"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "badge" },
+            "text": { "type": "string", "maxLength": 40 },
+            "tone": { "$ref": "#/$defs/tone" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "label", "actionId"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "button" },
+            "label": { "type": "string", "maxLength": 40 },
+            "actionId": { "type": "string", "maxLength": 80 },
+            "params": { "$ref": "#/$defs/params" },
+            "style": { "enum": ["primary", "secondary", "plain"] },
+            "symbol": { "type": "string", "maxLength": 80 },
+            "disabled": { "type": "boolean" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "label", "isOn", "actionId"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "toggle" },
+            "label": { "type": "string", "maxLength": 40 },
+            "isOn": { "type": "boolean" },
+            "actionId": { "type": "string", "maxLength": 80 },
+            "params": { "$ref": "#/$defs/params" },
+            "symbol": { "type": "string", "maxLength": 80 }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "label", "url"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "link" },
+            "label": { "type": "string", "maxLength": 40 },
+            "url": { "type": "string", "maxLength": 1024 },
+            "symbol": { "type": "string", "maxLength": 80 }
+          }
+        }
+      ]
+    }
+  }
+}
