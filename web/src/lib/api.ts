@@ -1,5 +1,6 @@
 /* Protocol v1 types and HTTP client. View document types live in `view.ts`. */
 import { t } from "./i18n";
+import { DEMO_MODE, mockApi } from "./mock";
 import type { ViewDocument } from "./view";
 
 export type {
@@ -161,10 +162,12 @@ export class ApiError extends Error {
 const TOKEN_KEY = "orbipin.token";
 
 export function getToken() {
+  if (DEMO_MODE) return "demo-token";
   return localStorage.getItem(TOKEN_KEY) ?? "";
 }
 
 export function setToken(token: string) {
+  if (DEMO_MODE) return;
   if (token) localStorage.setItem(TOKEN_KEY, token);
   else localStorage.removeItem(TOKEN_KEY);
 }
@@ -176,6 +179,7 @@ interface RequestOptions {
 }
 
 export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  if (DEMO_MODE) return mockApi<T>(path, options);
   const token = getToken();
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = `Bearer ${token}`;

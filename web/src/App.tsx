@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { api, getToken, setToken as storeToken, type Settings } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { errorMessage } from "@/lib/hooks";
+import { DEMO_MODE } from "@/lib/mock";
 import { RealtimeProvider } from "@/lib/realtime";
 import { AppShell } from "@/components/layout/AppShell";
 import { Login } from "@/pages/Login";
@@ -14,12 +15,13 @@ import { EventsPage } from "@/pages/Events";
 import { SettingsPage } from "@/pages/Settings";
 
 export default function App() {
-  const [token, setTokenState] = useState(() => getToken());
-  const [checking, setChecking] = useState(Boolean(getToken()));
+  const demo = DEMO_MODE;
+  const [token, setTokenState] = useState(() => (demo ? "demo-token" : getToken()));
+  const [checking, setChecking] = useState(() => !demo && Boolean(getToken()));
   const [authError, setAuthError] = useState("");
 
   useEffect(() => {
-    if (!token) return;
+    if (demo || !token) return;
     let alive = true;
     setChecking(true);
     api<Settings>("/api/v1/settings")
@@ -37,25 +39,28 @@ export default function App() {
     return () => {
       alive = false;
     };
-  }, [token]);
+  }, [token, demo]);
 
   const signOut = useCallback(() => {
+    if (demo) return;
     storeToken("");
     setTokenState("");
     setAuthError("");
-  }, []);
+  }, [demo]);
 
   if (checking) {
     return <div className="flex h-full items-center justify-center text-xs text-muted-foreground">{t("Connecting…")}</div>;
   }
 
-  if (!token) {
+  if (!demo && !token) {
     return <Login initialError={authError} onConnected={() => { setAuthError(""); setTokenState(getToken()); }} />;
   }
 
+  const Router = demo ? HashRouter : BrowserRouter;
+
   return (
     <RealtimeProvider token={token}>
-      <BrowserRouter>
+      <Router>
         <Routes>
           <Route element={<AppShell onSignOut={signOut} />}>
             <Route index element={<Navigate to="/programs" replace />} />
@@ -68,7 +73,7 @@ export default function App() {
             <Route path="*" element={<Navigate to="/programs" replace />} />
           </Route>
         </Routes>
-      </BrowserRouter>
+      </Router>
     </RealtimeProvider>
   );
 }

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { wsUrl, type WsMessage } from "./api";
+import { DEMO_MODE, subscribeDemoRealtime } from "./mock";
 
 type Listener = (msg: WsMessage) => void;
 
@@ -19,6 +20,16 @@ export function RealtimeProvider({ token, children }: { token: string; children:
     if (!token) {
       setConnected(false);
       return;
+    }
+    if (DEMO_MODE) {
+      setConnected(true);
+      const push = (msg: WsMessage) => listeners.current.forEach((fn) => fn(msg));
+      push({ type: "hello", serverTime: new Date().toISOString() });
+      const unsubscribe = subscribeDemoRealtime(push);
+      return () => {
+        unsubscribe();
+        setConnected(false);
+      };
     }
     let ws: WebSocket | null = null;
     let closed = false;

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
+import { DEMO_MODE } from "@/lib/mock";
 import { useConnected } from "@/lib/realtime";
 
 const nav = [
@@ -58,8 +59,13 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
   return (
     <div className="flex h-full min-h-0">
       <aside className="hidden w-[216px] shrink-0 flex-col border-r border-border bg-background md:flex">
-        <div className="flex h-14 items-center px-4">
+        <div className="flex h-14 items-center gap-2 px-4">
           <span className="text-sm font-semibold tracking-tight">OrbiPin</span>
+          {DEMO_MODE ? (
+            <span className="rounded border border-border px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground" title={t("Demo data")}>
+              Demo
+            </span>
+          ) : null}
         </div>
         <div className="flex-1 overflow-y-auto px-2.5 py-2">
           <NavItems />
@@ -83,22 +89,29 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
               {dark ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
               {dark ? t("Light") : t("Dark")}
             </button>
-            <button
-              type="button"
-              onClick={onSignOut}
-              aria-label={t("Sign out")}
-              title={t("Sign out")}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-            >
-              <LogOut className="size-3.5" />
-            </button>
+            {DEMO_MODE ? null : (
+              <button
+                type="button"
+                onClick={onSignOut}
+                aria-label={t("Sign out")}
+                title={t("Sign out")}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <LogOut className="size-3.5" />
+              </button>
+            )}
           </div>
         </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-12 items-center justify-between border-b border-border px-4 md:hidden">
-          <span className="text-sm font-semibold">OrbiPin</span>
+          <span className="flex items-center gap-2 text-sm font-semibold">
+            OrbiPin
+            {DEMO_MODE ? (
+              <span className="rounded border border-border px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground">Demo</span>
+            ) : null}
+          </span>
           <div className="flex items-center gap-1">
             <span
               className={cn("mr-1 size-1.5 rounded-full", connected ? "bg-success" : "bg-muted-foreground/50")}
@@ -112,14 +125,16 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
             >
               {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
             </button>
-            <button
-              type="button"
-              onClick={onSignOut}
-              aria-label={t("Sign out")}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
-            >
-              <LogOut className="size-4" />
-            </button>
+            {DEMO_MODE ? null : (
+              <button
+                type="button"
+                onClick={onSignOut}
+                aria-label={t("Sign out")}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
+              >
+                <LogOut className="size-4" />
+              </button>
+            )}
           </div>
         </header>
         <div className="flex gap-1 overflow-x-auto border-b border-border px-3 py-2 md:hidden">
