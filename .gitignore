@@ -23,7 +23,6 @@ coverage.*
 /web/node_modules/
 /web/dist/
 /web/.DS_Store
-server/internal/webui/dist/*
 
 # Apple / Xcode
 /apple/build/
