@@ -1,0 +1,40 @@
+"pair.server_url" = "Server URL";
+"pair.code" = "Pairing Code";
+"pair.action" = "Pair";
+"pair.busy" = "Pairing…";
+"pair.error.invalid_url" = "Invalid server address";
+"pair.error.missing_code" = "Enter pairing code";
+"pair.error.not_paired" = "Device is not paired";
+"pair.error.transport" = "Cannot reach server";
+"pair.error.response" = "Unexpected server response";
+"pair.error.invalid_code" = "Pairing code is invalid or expired";
+"pair.error.device_info" = "Invalid device information";
+"pair.error.unauthorized" = "Device is not authorized";
+"pair.error.server_unavailable" = "Server is temporarily unavailable";
+"pair.error.request_failed" = "Request failed";
+
+"surfaces.section" = "Cards";
+"surfaces.empty" = "No cards";
+
+"device.section" = "Device";
+"device.server" = "Server";
+"device.push" = "Push";
+"device.disconnect" = "Disconnect";
+"device.disconnect_title" = "Disconnect?";
+
+"connection.label" = "Connection";
+"connection.connected" = "Connected";
+"connection.connecting" = "Connecting";
+"connection.reconnecting" = "Reconnecting";
+"connection.disconnected" = "Not connected";
+
+"push.registered" = "Registered";
+"push.unregistered" = "Not registered";
+
+"common.refresh" = "Refresh";
+"common.cancel" = "Cancel";
+
+"intent.action.title" = "Send Action";
+"intent.parameter.surface" = "Card";
+"intent.parameter.action" = "Action";
+"intent.parameter.payload" = "Data";

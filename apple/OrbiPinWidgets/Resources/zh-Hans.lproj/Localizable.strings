@@ -1,0 +1,12 @@
+"widget.gallery.description" = "显示所选卡片";
+"widget.intent.title" = "选择卡片";
+"widget.parameter.card" = "卡片";
+"entity.card.type" = "卡片";
+"widget.state.unpaired" = "未配对";
+"widget.state.empty" = "暂无卡片";
+"widget.state.ended" = "卡片已结束";
+
+"intent.action.title" = "发送操作";
+"intent.parameter.surface" = "卡片";
+"intent.parameter.action" = "操作";
+"intent.parameter.payload" = "数据";

@@ -1,0 +1,29 @@
+"pair.server_url" = "服务器地址";
+"pair.code" = "配对码";
+"pair.action" = "配对";
+"pair.error.invalid_url" = "服务器地址无效";
+"pair.error.missing_code" = "请输入配对码";
+"pair.error.not_paired" = "设备未配对";
+"pair.error.transport" = "无法连接服务器";
+"pair.error.response" = "服务器响应异常";
+"pair.error.invalid_code" = "配对码无效或已过期";
+"pair.error.device_info" = "设备信息无效";
+"pair.error.unauthorized" = "设备未授权";
+"pair.error.server_unavailable" = "服务器暂时不可用";
+"pair.error.request_failed" = "请求失败";
+
+"surfaces.section" = "卡片";
+"surfaces.empty" = "暂无卡片";
+
+"device.section" = "设备";
+"device.server" = "服务器";
+"device.disconnect" = "断开连接";
+
+"connection.label" = "连接";
+"connection.connected" = "已连接";
+"connection.connecting" = "连接中";
+"connection.reconnecting" = "重连中";
+"connection.disconnected" = "未连接";
+
+"menu.open" = "打开 OrbiPin";
+"menu.quit" = "退出";

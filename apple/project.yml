@@ -1,0 +1,173 @@
+name: OrbiPin
+options:
+  bundleIdPrefix: com.orbipin
+  deploymentTarget:
+    iOS: "17.0"
+    macOS: "14.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: false
+  groupSortPosition: top
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    DEVELOPMENT_LANGUAGE: en
+    CODE_SIGN_STYLE: Automatic
+    CURRENT_PROJECT_VERSION: 1
+    MARKETING_VERSION: "1.0"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    CLANG_ENABLE_MODULES: YES
+    SWIFT_EMIT_LOC_STRINGS: NO
+
+targets:
+  OrbiPinCore:
+    type: framework
+    platform: [iOS, macOS]
+    sources:
+      - path: OrbiPinCore/Sources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.orbipin.core
+        PRODUCT_NAME: OrbiPinCore
+        GENERATE_INFOPLIST_FILE: YES
+        DEFINES_MODULE: YES
+        SKIP_INSTALL: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+
+  OrbiPinUI:
+    type: framework
+    platform: [iOS, macOS]
+    sources:
+      - path: OrbiPinUI/Sources
+    dependencies:
+      - target: OrbiPinCore_iOS
+        platforms: [iOS]
+      - target: OrbiPinCore_macOS
+        platforms: [macOS]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.orbipin.ui
+        PRODUCT_NAME: OrbiPinUI
+        GENERATE_INFOPLIST_FILE: YES
+        DEFINES_MODULE: YES
+        SKIP_INSTALL: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+
+  OrbiPinApp:
+    type: application
+    platform: iOS
+    sources:
+      - path: OrbiPinApp/Sources
+      - path: OrbiPinApp/Resources
+      - path: OrbiPinIntents
+    dependencies:
+      - target: OrbiPinCore_iOS
+      - target: OrbiPinUI_iOS
+      - target: OrbiPinWidgets
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.orbipin.app
+        PRODUCT_NAME: OrbiPin
+        CODE_SIGN_ENTITLEMENTS: OrbiPinApp/OrbiPinApp.entitlements
+        GENERATE_INFOPLIST_FILE: YES
+        DEVELOPMENT_LANGUAGE: en
+        TARGETED_DEVICE_FAMILY: "1,2"
+        INFOPLIST_KEY_CFBundleDisplayName: OrbiPin
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+
+  OrbiPinWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: OrbiPinWidgets/Sources
+      - path: OrbiPinWidgets/Resources
+      - path: OrbiPinIntents
+    dependencies:
+      - target: OrbiPinCore_iOS
+      - target: OrbiPinUI_iOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.orbipin.app.widgets
+        PRODUCT_NAME: OrbiPinWidgets
+        INFOPLIST_FILE: OrbiPinWidgets/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: OrbiPinWidgets/OrbiPinWidgets.entitlements
+        SKIP_INSTALL: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+
+  OrbiPinMac:
+    type: application
+    platform: macOS
+    sources:
+      - path: OrbiPinMac/Sources
+      - path: OrbiPinMac/Resources
+    dependencies:
+      - target: OrbiPinCore_macOS
+      - target: OrbiPinUI_macOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.orbipin.mac
+        PRODUCT_NAME: OrbiPin
+        CODE_SIGN_ENTITLEMENTS: OrbiPinMac/OrbiPinMac.entitlements
+        GENERATE_INFOPLIST_FILE: YES
+        DEVELOPMENT_LANGUAGE: en
+        COMBINE_HIDPI_IMAGES: YES
+        ENABLE_HARDENED_RUNTIME: YES
+        INFOPLIST_KEY_CFBundleDisplayName: OrbiPin
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
+
+  OrbiPinCoreTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: OrbiPinCore/Tests
+    dependencies:
+      - target: OrbiPinCore_iOS
+      - target: OrbiPinApp
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.orbipin.core.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/OrbiPin.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/OrbiPin"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+
+  OrbiPinCoreTestsMac:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: OrbiPinCore/Tests
+    dependencies:
+      - target: OrbiPinCore_macOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.orbipin.core.tests.mac
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  OrbiPin:
+    build:
+      targets:
+        OrbiPinApp: all
+        OrbiPinCoreTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - OrbiPinCoreTests
+  OrbiPinMac:
+    build:
+      targets:
+        OrbiPinMac: all
+        OrbiPinCoreTestsMac: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - OrbiPinCoreTestsMac
