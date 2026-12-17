@@ -1,0 +1,124 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+    --background: 0 0% 99%;
+    --surface: 0 0% 100%;
+    --foreground: 240 6% 10%;
+    --muted: 240 5% 96%;
+    --muted-foreground: 240 4% 46%;
+    --border: 240 6% 90%;
+    --input: 240 6% 88%;
+    --ring: 152 36% 34%;
+    --primary: 240 6% 12%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 240 5% 95%;
+    --secondary-foreground: 240 6% 12%;
+    --destructive: 0 65% 48%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 152 48% 34%;
+    --warning: 35 82% 42%;
+    --brand: 152 36% 34%;
+    --brand-soft: 152 40% 95%;
+    --brand-foreground: 152 50% 16%;
+    --radius: 6px;
+
+    /* Surface preview palette (mirrors Apple client tokens) */
+    --pv-bg: #f7f7f8;
+    --pv-surface: #ffffff;
+    --pv-surface-muted: #efeff2;
+    --pv-text: #171717;
+    --pv-muted: #52525b;
+    --pv-border: rgba(23, 23, 23, 0.12);
+    --pv-brand: #0fdc78;
+    --pv-brand-soft: #e5fff2;
+    --pv-brand-text: #004d26;
+    --pv-brand-on: #004d26;
+    --pv-neutral-soft: #e7e7ea;
+    --pv-accent: #27d2bf;
+    --pv-accent-text: #0f766e;
+    --pv-success: #1dc981;
+    --pv-success-text: #0c6b42;
+    --pv-warning: #efaa17;
+    --pv-warning-text: #7a4f02;
+    --pv-danger: #e8463a;
+    --pv-danger-text: #9b231b;
+  }
+
+  .dark {
+    color-scheme: dark;
+    --background: 240 6% 6%;
+    --surface: 240 5% 9%;
+    --foreground: 240 5% 92%;
+    --muted: 240 5% 14%;
+    --muted-foreground: 240 5% 62%;
+    --border: 240 5% 17%;
+    --input: 240 5% 20%;
+    --ring: 150 36% 52%;
+    --primary: 240 5% 92%;
+    --primary-foreground: 240 6% 10%;
+    --secondary: 240 5% 15%;
+    --secondary-foreground: 240 5% 92%;
+    --destructive: 0 62% 56%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 152 45% 52%;
+    --warning: 38 85% 58%;
+    --brand: 150 36% 52%;
+    --brand-soft: 152 35% 14%;
+    --brand-foreground: 150 45% 86%;
+
+    --pv-bg: #171717;
+    --pv-surface: #1c1c1e;
+    --pv-surface-muted: #262626;
+    --pv-text: #e5e5e5;
+    --pv-muted: #a1a1aa;
+    --pv-border: rgba(229, 229, 229, 0.12);
+    --pv-brand: #32f08c;
+    --pv-brand-soft: #004d26;
+    --pv-brand-text: #e5fff2;
+    --pv-brand-on: #004d26;
+    --pv-neutral-soft: #2e2e32;
+    --pv-accent: #27d2bf;
+    --pv-accent-text: #ccfbf1;
+    --pv-success: #32e09a;
+    --pv-success-text: #7ef0bd;
+    --pv-warning: #f4b942;
+    --pv-warning-text: #ffd98a;
+    --pv-danger: #f0645a;
+    --pv-danger-text: #ffaaa3;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans text-sm antialiased;
+    font-feature-settings: "tnum" 1;
+  }
+
+  ::selection {
+    background: hsl(var(--brand) / 0.22);
+  }
+
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+  }
+
+  :focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+}
