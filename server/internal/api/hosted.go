@@ -75,12 +75,13 @@ func (h *Hosted) scope(ctx context.Context, id string) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	srv.mux.HandleFunc("DELETE /api/v1/account", srv.auth(adminOnly, func(w http.ResponseWriter, r *http.Request, a *authInfo) { h.deleteAccount(w, r, srv, a) }))
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if existing := h.accounts[id]; existing != nil {
 		return existing, nil
 	}
+	srv.active, srv.stop = context.WithCancel(context.Background())
+	srv.mux.HandleFunc("DELETE /api/v1/account", srv.auth(adminOnly, func(w http.ResponseWriter, r *http.Request, a *authInfo) { h.deleteAccount(w, r, srv, a) }))
 	h.accounts[id] = srv
 	return srv, nil
 }
@@ -133,7 +134,13 @@ func (h *Hosted) route(w http.ResponseWriter, r *http.Request) {
 			h.writeErr(w, apperr.New(429, "rate_limited", "too many changes, try again shortly"))
 			return
 		}
-		defer h.notify(id)
+		// A request can delete its own workspace. Never queue it again.
+		defer func() {
+			if srv.active.Err() == nil {
+				h.notify(id)
+			}
+		}()
+
 	}
 	srv.Handler().ServeHTTP(w, r)
 }

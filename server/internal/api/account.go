@@ -140,6 +140,7 @@ func (h *Hosted) deleteAccount(w http.ResponseWriter, r *http.Request, s *Server
 		return
 	}
 	h.mu.Lock()
+	s.stop()
 	delete(h.accounts, s.workspaceID)
 	h.mu.Unlock()
 	s.sockets.revalidate(s.svc.Store)

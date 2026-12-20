@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/gorilla/websocket"
@@ -11,6 +12,8 @@ import (
 const apiVersion = "1.1.0"
 
 type Server struct {
+	active                        context.Context
+	stop                          context.CancelFunc
 	writes                        window
 	workspaceID                   string
 	identities                    identityResolver

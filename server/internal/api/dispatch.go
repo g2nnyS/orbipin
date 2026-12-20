@@ -52,7 +52,7 @@ func (h *Hosted) Run(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			s.svc.DrainDelivery(ctx)
+			s.background(ctx, s.svc.DrainDelivery)
 		}
 	}()
 	defer func() { close(deliver); <-done }()
@@ -76,25 +76,46 @@ func (h *Hosted) Run(ctx context.Context) {
 		queue = queue[1:]
 		delete(pending, id)
 		s, err := h.scope(ctx, id)
-		if errors.Is(err, sql.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) || ctx.Err() != nil {
 			continue
 		}
 		if err != nil {
 			log.Print("scheduled workspace unavailable")
 			continue
 		}
-		if err = s.svc.EnqueueDue(ctx); err != nil {
-			log.Print("schedule update failed")
-		}
-		n, err := s.svc.ExecuteDueJobs(ctx, 1)
-		if err != nil {
-			log.Print("job execution failed")
-		} else if n > 0 {
-			enqueue(id)
-		}
-		select {
-		case deliver <- s:
-		default:
-		}
+		s.background(ctx, func(jobCtx context.Context) {
+			if err := s.svc.EnqueueDue(jobCtx); err != nil {
+				if errors.Is(err, sql.ErrNoRows) || jobCtx.Err() != nil {
+					return
+				}
+				log.Print("schedule update failed")
+			}
+			n, err := s.svc.ExecuteDueJobs(jobCtx, 1)
+			if err != nil {
+				if errors.Is(err, sql.ErrNoRows) || jobCtx.Err() != nil {
+					return
+				}
+				log.Print("job execution failed")
+			} else if n > 0 {
+				enqueue(id)
+			}
+			select {
+			case deliver <- s:
+			default:
+			}
+		})
 	}
+}
+
+// Stop in-flight host requests and scripts on account deletion as well as
+// server shutdown. A stale notification carries no authority to run work.
+func (s *Server) background(parent context.Context, work func(context.Context)) {
+	if s.active.Err() != nil || parent.Err() != nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(parent)
+	stop := context.AfterFunc(s.active, cancel)
+	defer stop()
+	defer cancel()
+	work(ctx)
 }
