@@ -216,7 +216,7 @@ func TestSlowPushDoesNotBlockWritesOrAcknowledgeLaterVersions(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, push, device := deliveryFixture(t, "live_activity_start")
 		sf := publishLive(t, s)
-		if err := s.RegisterActivity(device, sf.ID, "activity", "update-token"); err != nil {
+		if err := s.RegisterActivity(device, sf.ID, "activity", "update-token", ""); err != nil {
 			t.Fatal(err)
 		}
 		started, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
@@ -276,7 +276,7 @@ func TestLateActivityTokenCatchesUpOncePerToken(t *testing.T) {
 	drain := func() { s.delivery.drain(t.Context()) }
 	report := func(token string) {
 		t.Helper()
-		if err := s.RegisterActivity(device, sf.ID, "activity", token); err != nil {
+		if err := s.RegisterActivity(device, sf.ID, "activity", token, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -346,7 +346,7 @@ func TestPauseAndResumeStartFreshActivityCycles(t *testing.T) {
 	if len(push.calls) != 1 {
 		t.Fatalf("same cycle started twice: %v", push.calls)
 	}
-	if err := s.RegisterActivity(device, sf.ID, "first", "first-token"); err != nil {
+	if err := s.RegisterActivity(device, sf.ID, "first", "first-token", ""); err != nil {
 		t.Fatal(err)
 	}
 	pause(true)
@@ -356,7 +356,7 @@ func TestPauseAndResumeStartFreshActivityCycles(t *testing.T) {
 	}
 	pause(false)
 	drain()
-	if err := s.RegisterActivity(device, sf.ID, "second", "second-token"); err != nil {
+	if err := s.RegisterActivity(device, sf.ID, "second", "second-token", ""); err != nil {
 		t.Fatal(err)
 	}
 	// No delivery in between. The dispatcher must retire the second cycle

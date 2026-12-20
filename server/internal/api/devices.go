@@ -120,6 +120,7 @@ func (srv *Server) handleLiveActivityCreate(w http.ResponseWriter, r *http.Reque
 		SurfaceID  string `json:"surfaceId"`
 		ActivityID string `json:"activityId"`
 		PushToken  string `json:"pushToken"`
+		Origin     string `json:"origin"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		srv.writeErr(w, err)
@@ -129,7 +130,7 @@ func (srv *Server) handleLiveActivityCreate(w http.ResponseWriter, r *http.Reque
 		srv.writeErr(w, apperr.BadRequest("invalid_request", "surfaceId is required"))
 		return
 	}
-	if err := srv.svc.RegisterActivity(*a.DeviceID, body.SurfaceID, body.ActivityID, body.PushToken); err != nil {
+	if err := srv.svc.RegisterActivity(*a.DeviceID, body.SurfaceID, body.ActivityID, body.PushToken, body.Origin); err != nil {
 		srv.writeErr(w, err)
 		return
 	}

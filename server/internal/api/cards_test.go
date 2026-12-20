@@ -274,3 +274,43 @@ func TestSimultaneousEditPreservesNewerProgram(t *testing.T) {
 		t.Fatal("lost newer edit")
 	}
 }
+
+func TestLiveActivityRegistrationOrigin(t *testing.T) {
+	const path = "/api/v1/device/live-activities"
+	for _, origin := range []string{"", "local", "observed", "other"} {
+		t.Run(origin, func(t *testing.T) {
+			e := newTestEnv(t)
+			_, token := e.pairDevice()
+			sf := e.mustStatus(201, "POST", "/api/v1/surfaces", e.newAgentToken("test"), plainCard("live_activity"))
+			body := map[string]any{"surfaceId": sf["id"], "activityId": "fixture", "pushToken": "fixture-push-value"}
+			if origin != "" {
+				body["origin"] = origin
+			}
+			if origin == "other" {
+				e.mustStatus(400, "POST", path, token, body)
+				if findEvent(e.events(""), "live_activity.started", nil) != nil {
+					t.Fatal("invalid origin changed activity")
+				}
+				return
+			}
+			e.mustStatus(204, "POST", path, token, body)
+			body["origin"] = "observed"
+			body["pushToken"] = "rotated"
+			e.mustStatus(204, "POST", path, token, body)
+			var starts int
+			for _, event := range e.events("") {
+				if event["type"] != "live_activity.started" {
+					continue
+				}
+				starts++
+				data := event["data"].(map[string]any)
+				if got, _ := data["origin"].(string); got != origin || data["surfaceId"] != sf["id"] || data["pushToken"] != nil || data["activityId"] != nil {
+					t.Fatal("unexpected activity metadata")
+				}
+			}
+			if starts != 1 {
+				t.Fatalf("%d registrations", starts)
+			}
+		})
+	}
+}

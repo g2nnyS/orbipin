@@ -69,7 +69,10 @@ func (s *Service) interactiveSurface(id string) (*model.Surface, error) {
 	return sf, nil
 }
 
-func (s *Service) RegisterActivity(deviceID, surfaceID, activityID, pushToken string) error {
+func (s *Service) RegisterActivity(deviceID, surfaceID, activityID, pushToken, origin string) error {
+	if origin != "" && origin != "local" && origin != "observed" {
+		return apperr.BadRequest("invalid_origin", "origin must be local or observed")
+	}
 	sf, err := s.interactiveSurface(surfaceID)
 	if err != nil {
 		return err
@@ -85,7 +88,13 @@ func (s *Service) RegisterActivity(deviceID, surfaceID, activityID, pushToken st
 		return err
 	}
 	if created {
-		s.RecordDeviceEvent("live_activity.started", deviceID, map[string]any{"surfaceId": surfaceID})
+		// The client reports where it first noticed the activity. Observation
+		// alone does not prove APNs displayed it at a particular time.
+		data := map[string]any{"surfaceId": surfaceID}
+		if origin != "" {
+			data["origin"] = origin
+		}
+		s.RecordDeviceEvent("live_activity.started", deviceID, data)
 	}
 	s.wakeDelivery()
 	return nil
