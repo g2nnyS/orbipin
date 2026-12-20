@@ -8,6 +8,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -109,5 +111,19 @@ func TestLiveActivityPayloads(t *testing.T) {
 	_ = json.Unmarshal(end, &endPayload)
 	if endPayload["aps"]["event"] != "end" || endPayload["aps"]["content-state"] == nil {
 		t.Fatalf("unexpected end payload: %v", endPayload)
+	}
+}
+
+type failedTransport struct{}
+
+func (failedTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("connection lost")
+}
+func TestAPNsErrorDoesNotExposePushRoute(t *testing.T) {
+	c := &Client{http: &http.Client{Transport: failedTransport{}}}
+	const route = "not-public"
+	_, _, err := c.post(t.Context(), route, nil, SendOptions{}, "")
+	if err == nil || strings.Contains(err.Error(), route) {
+		t.Fatal("push token leaked in transport error")
 	}
 }

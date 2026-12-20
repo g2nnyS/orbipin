@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
@@ -47,7 +48,8 @@ func New(cfg Config) (*Client, error) {
 	c := &Client{
 		cfg: cfg,
 		http: &http.Client{
-			Timeout: 15 * time.Second,
+			Timeout:       15 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 			Transport: &http.Transport{
 				ForceAttemptHTTP2: true,
 				TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12},
@@ -71,7 +73,7 @@ func New(cfg Config) (*Client, error) {
 		return nil, fmt.Errorf("parse APNs key: %w", err)
 	}
 	key, ok := parsed.(*ecdsa.PrivateKey)
-	if !ok {
+	if !ok || key.Curve != elliptic.P256() {
 		return nil, errors.New("APNs key must be a P-256 EC private key")
 	}
 	c.key = key
@@ -170,7 +172,7 @@ func (c *Client) post(ctx context.Context, deviceToken string, payload []byte, o
 	url := c.host() + "/3/device/" + deviceToken
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
 	if err != nil {
-		return 0, "", err
+		return 0, "", errors.New("invalid APNs request")
 	}
 	req.Header.Set("authorization", "bearer "+bearer)
 	req.Header.Set("apns-topic", opts.Topic)
@@ -181,7 +183,11 @@ func (c *Client) post(ctx context.Context, deviceToken string, payload []byte, o
 	req.Header.Set("content-type", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return 0, "", err
+		// Transport errors may contain the full URL, including the push token.
+		if ctx.Err() != nil {
+			return 0, "", ctx.Err()
+		}
+		return 0, "", errors.New("APNs transport failed")
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
@@ -189,8 +195,8 @@ func (c *Client) post(ctx context.Context, deviceToken string, payload []byte, o
 		Reason string `json:"reason"`
 	}
 	_ = json.Unmarshal(body, &parsed)
-	if resp.StatusCode != http.StatusOK && parsed.Reason == "" {
-		parsed.Reason = strings.TrimSpace(string(body))
+	if len(parsed.Reason) > 80 || strings.Contains(parsed.Reason, deviceToken) {
+		parsed.Reason = ""
 	}
 	return resp.StatusCode, parsed.Reason, nil
 }
