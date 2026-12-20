@@ -27,7 +27,7 @@ type executor struct {
 	jobs          executionStore
 	runner        scriptRunner
 	newHost       func(model.Job, store.ExecutionProgram) *programHost
-	afterSurfaces func([]store.SurfaceChange)
+	afterSurfaces func([]store.SurfaceChange, string)
 	record        func(model.Event) model.Event
 	now           func() int64
 	timeout       time.Duration
@@ -88,7 +88,7 @@ func (e executor) execute(ctx context.Context, job model.Job) error {
 	if err := e.jobs.CommitExecution(job, program.VersionID, host.changes, changes); err != nil {
 		return e.handleError(job, err, host.externalWrite, duration)
 	}
-	e.afterSurfaces(changes)
+	e.afterSurfaces(changes, job.ID)
 	e.record(model.Event{
 		Type: "program.run", Level: "info", ProgramID: &job.ProgramID, Message: "completed",
 		Data: mustJSON(map[string]any{"jobId": job.ID, "kind": job.Kind, "attempt": job.Attempts, "durationMs": duration}),

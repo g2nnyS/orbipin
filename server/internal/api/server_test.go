@@ -448,16 +448,29 @@ func TestProgramLifecycleActionAndDelivery(t *testing.T) {
 			"root":    map[string]any{"type": "text", "text": "Updated"},
 		},
 	})
+	// The action job published revision 3. The direct edit at revision 4
+	// cannot inherit that job, even if the two pushes occur together.
+	changes := e.events("type=surface.updated")
 	deliveries := e.events("type=delivery")
-	foundWidget := false
-	for _, ev := range deliveries {
-		data := eventData(t, ev)
-		if data["kind"] == "widget_push" && data["status"] == "skipped" {
-			foundWidget = true
+	for _, version := range []float64{3, 4} {
+		change := findEvent(changes, "surface.updated", func(ev map[string]any) bool {
+			return ev["surfaceId"] == surfaceID && eventData(t, ev)["version"] == version
+		})
+		if change == nil {
+			t.Fatalf("missing change for revision %v", version)
 		}
-	}
-	if !foundWidget {
-		t.Fatalf("expected skipped widget_push delivery event, got %v", deliveries)
+		revision := eventData(t, change)
+		if version == 3 && revision["jobId"] != action["jobId"] || version == 4 && revision["jobId"] != nil {
+			t.Fatalf("wrong source job for revision %v", version)
+		}
+		delivery := findEvent(deliveries, "delivery", func(ev map[string]any) bool {
+			data := eventData(t, ev)
+			return ev["surfaceId"] == surfaceID && data["version"] == version && data["cycle"] == revision["cycle"] &&
+				data["kind"] == "widget_push" && data["status"] == "skipped"
+		})
+		if delivery == nil {
+			t.Fatalf("missing widget delivery for revision %v", version)
+		}
 	}
 
 	// Update creates a new version; disabling blocks manual runs; deleting ends surfaces.

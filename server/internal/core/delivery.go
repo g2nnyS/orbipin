@@ -203,7 +203,10 @@ func (d *dispatcher) deliver(ctx context.Context, deviceID string, sf *model.Sur
 	if err := d.db.RecordDelivery(deviceID, sf.ID, sf.Cycle, kind, token, status, msg, len(payload)); err != nil {
 		return fmt.Errorf("record delivery: %w", err)
 	}
-	data := map[string]any{"kind": kind, "status": status, "payloadBytes": len(payload)}
+	// A newer update can replace a queued push. Record what the dispatcher
+	// actually read, so consumers can match the exact surface revision.
+	data := map[string]any{"kind": kind, "status": status, "payloadBytes": len(payload),
+		"version": sf.Version, "cycle": sf.Cycle}
 	if msg != "" {
 		data["error"] = msg
 	}

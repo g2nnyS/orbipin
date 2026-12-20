@@ -280,7 +280,7 @@ func (s *Service) finishSurface(b *surfaceBatch, sf *model.Surface, err error) (
 		}
 		return nil, err
 	}
-	s.afterSurfaces(b.changes)
+	s.afterSurfaces(b.changes, "")
 	return s.Store.PresentedSurface(sf.ID)
 }
 
@@ -306,7 +306,7 @@ func (s *Service) EndSurface(id string, view json.RawMessage) (*model.Surface, e
 	return s.finishSurface(b, sf, err)
 }
 
-func (s *Service) afterSurfaces(changes []store.SurfaceChange) {
+func (s *Service) afterSurfaces(changes []store.SurfaceChange, jobID string) {
 	if len(changes) == 0 {
 		return
 	}
@@ -319,13 +319,17 @@ func (s *Service) afterSurfaces(changes []store.SurfaceChange) {
 		if sf.Status == "ended" {
 			kind = "surface.ended"
 		}
-		s.recordSurface(kind, &sf)
+		s.recordSurface(kind, &sf, jobID)
 	}
 	s.wakeDelivery()
 }
 
-func (s *Service) recordSurface(kind string, sf *model.Surface) {
-	s.recordEvent(model.Event{Type: kind, Level: "info", ProgramID: sf.ProgramID, SurfaceID: &sf.ID, Message: sf.Title, Data: mustJSON(map[string]any{"version": sf.Version, "presentations": sf.Presentations})})
+func (s *Service) recordSurface(kind string, sf *model.Surface, jobID string) {
+	data := map[string]any{"version": sf.Version, "cycle": sf.Cycle, "presentations": sf.Presentations}
+	if jobID != "" {
+		data["jobId"] = jobID
+	}
+	s.recordEvent(model.Event{Type: kind, Level: "info", ProgramID: sf.ProgramID, SurfaceID: &sf.ID, Message: sf.Title, Data: mustJSON(data)})
 	current, err := s.Store.PresentedSurface(sf.ID)
 	if err != nil || current.Removed {
 		return
@@ -339,7 +343,7 @@ func (s *Service) expireSurfaces(now int64) error {
 		return err
 	}
 	for i := range items {
-		s.recordSurface("surface.expired", &items[i])
+		s.recordSurface("surface.expired", &items[i], "")
 	}
 	if len(items) > 0 {
 		s.wakeDelivery()
