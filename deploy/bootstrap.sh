@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 id orbipin >/dev/null 2>&1 || useradd -r -U --home-dir /var/lib/orbipin --shell /usr/sbin/nologin orbipin
 install -d -m 755 /opt/orbipin/releases
-install -d -m 700 /etc/orbipin
+install -d -m 700 /etc/orbipin /etc/orbipin/keys
 if [[ ! -e /etc/orbipin/vault.key ]]; then
   (umask 077; head -c 32 /dev/urandom > /etc/orbipin/vault.key)
 fi

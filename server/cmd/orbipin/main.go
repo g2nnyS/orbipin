@@ -112,7 +112,7 @@ func run() error {
 			case <-ctx.Done():
 				return
 			case now := <-ticker.C:
-				if err := db.Prune(ctx, now.Add(-7*24*time.Hour).UnixMilli()); err != nil && ctx.Err() == nil {
+				if err := db.Prune(ctx, now.Add(-3*24*time.Hour).UnixMilli()); err != nil && ctx.Err() == nil {
 					log.Print("history cleanup failed")
 				}
 			}
