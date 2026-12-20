@@ -21,7 +21,44 @@ type EnqueueJobData struct {
 
 // EnqueueJob inserts a job unless its idempotency key already exists.
 func (s *Store) EnqueueJob(d EnqueueJobData) (string, bool, error) {
-	return enqueueJob(s.db, d)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return "", false, err
+	}
+	defer tx.Rollback()
+	id, created, err := enqueueJob(tx, d)
+	if err != nil {
+		return "", false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", false, err
+	}
+	return id, created, nil
+}
+
+// EnqueueActions is all-or-nothing even when a tap matches multiple triggers
+// and the account has only one remaining job slot.
+func (s *Store) EnqueueActions(batch []EnqueueJobData) ([]string, error) {
+	if len(batch) == 0 {
+		return nil, nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	ids := make([]string, 0, len(batch))
+	for _, data := range batch {
+		id, _, err := enqueueJob(tx, data)
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return ids, nil
 }
 
 // AdvanceSchedule claims exactly one scheduled slot and inserts its job in the
@@ -42,18 +79,22 @@ func (s *Store) AdvanceSchedule(d EnqueueJobData, slot, next int64) error {
 	if n, err := result.RowsAffected(); err != nil || n == 0 {
 		return err
 	}
-	if _, _, err := enqueueJob(tx, d); err != nil {
+	_, _, err = enqueueJob(tx, d)
+	if errors.Is(err, ErrQueueFull) {
+		// Advance rather than continually firing the same overdue slot.
+		_, err = tx.Exec(`INSERT INTO events(id,type,level,program_id,message,created_at)
+            VALUES(?,'job.skipped','warn',?,?,?)`, NewID("evt"), d.ProgramID, ErrQueueFull.Error(), model.NowMs())
+	}
+	if err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-type jobWriter interface {
-	Exec(query string, args ...any) (sql.Result, error)
-	QueryRow(query string, args ...any) rowScanner
-}
-
-func enqueueJob(db jobWriter, d EnqueueJobData) (string, bool, error) {
+func enqueueJob(db *transaction, d EnqueueJobData) (string, bool, error) {
+	if id, err := db.queueCapacity(d.IdempotencyKey); err != nil || id != "" {
+		return id, false, err
+	}
 	now := model.NowMs()
 	if d.MaxAttempts <= 0 {
 		d.MaxAttempts = 3

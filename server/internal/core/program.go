@@ -33,7 +33,7 @@ func validatePermissions(p model.Permissions) (model.Permissions, error) {
 
 // A patch omits fields it should leave alone. Both create and update run
 // supplied fields through the same validation and trigger normalization.
-func programPatch(in model.ProgramInput, now int64) (store.UpdateProgramData, error) {
+func (s *Service) programPatch(in model.ProgramInput, now int64) (store.UpdateProgramData, error) {
 	data := store.UpdateProgramData{Enabled: in.Enabled, Source: in.Source, Name: in.Name}
 	if in.ExpectedUpdatedAt != nil {
 		ms, err := model.ParseTime(*in.ExpectedUpdatedAt)
@@ -61,6 +61,9 @@ func programPatch(in model.ProgramInput, now int64) (store.UpdateProgramData, er
 		data.Permissions = &perms
 	}
 	if in.Triggers != nil {
+		if s.Store.Hosted() && len(*in.Triggers) > store.MaxTriggers {
+			return data, apperr.New(400, "trigger_limit", store.ErrTriggerLimit.Error())
+		}
 		triggers, err := normalizeTriggers(*in.Triggers, now)
 		if err != nil {
 			return data, err
@@ -77,7 +80,7 @@ func (s *Service) CreateProgram(in model.ProgramInput) (*model.ProgramDetail, er
 	if in.Source == nil {
 		return nil, apperr.BadRequest("invalid_source", "source is required")
 	}
-	patch, err := programPatch(in, s.now())
+	patch, err := s.programPatch(in, s.now())
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +98,7 @@ func (s *Service) CreateProgram(in model.ProgramInput) (*model.ProgramDetail, er
 }
 
 func (s *Service) UpdateProgram(id string, in model.ProgramInput) (*model.ProgramDetail, error) {
-	patch, err := programPatch(in, s.now())
+	patch, err := s.programPatch(in, s.now())
 	if err != nil {
 		return nil, err
 	}
@@ -103,6 +106,16 @@ func (s *Service) UpdateProgram(id string, in model.ProgramInput) (*model.Progra
 }
 
 func (s *Service) programResult(detail *model.ProgramDetail, err error) (*model.ProgramDetail, error) {
+	switch {
+	case errors.Is(err, store.ErrTriggerLimit):
+		return nil, apperr.New(400, "trigger_limit", err.Error())
+	case errors.Is(err, store.ErrIntervalLimit):
+		return nil, apperr.New(400, "invalid_trigger", err.Error())
+	case errors.Is(err, store.ErrProgramLimit):
+		return nil, apperr.New(409, "program_limit", err.Error())
+	case errors.Is(err, store.ErrScheduleLimit):
+		return nil, apperr.New(409, "schedule_limit", err.Error())
+	}
 	if errors.Is(err, store.ErrProgramNotFound) {
 		return nil, apperr.NotFound("program_not_found", "program not found")
 	}

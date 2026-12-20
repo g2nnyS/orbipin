@@ -53,10 +53,16 @@ func (s *Store) CreateProgram(d CreateProgramData) (*model.ProgramDetail, error)
 		NewID("prv"), id, d.Source, string(permsJSON), now); err != nil {
 		return nil, err
 	}
+	if s.hosted && len(d.Triggers) > MaxTriggers {
+		return nil, ErrTriggerLimit
+	}
 	for _, spec := range d.Triggers {
 		if err := insertTrigger(tx, id, spec, now); err != nil {
 			return nil, err
 		}
+	}
+	if err := tx.checkProgramLimits(id, true); err != nil {
+		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
@@ -134,7 +140,13 @@ func (s *Store) UpdateProgram(id string, d UpdateProgramData) (*model.ProgramDet
 		}
 	}
 	if d.Triggers != nil {
+		if s.hosted && len(*d.Triggers) > MaxTriggers {
+			return nil, ErrTriggerLimit
+		}
 		if err := reconcileTriggers(tx, id, *d.Triggers, now); err != nil {
+			return nil, err
+		}
+		if err := tx.checkProgramLimits(id, false); err != nil {
 			return nil, err
 		}
 	}

@@ -21,6 +21,9 @@ type ActionRequest struct {
 }
 
 func (s *Service) SubmitAction(deviceID string, req ActionRequest) (model.Event, []string, bool, error) {
+	if req.Params == nil {
+		req.Params = map[string]string{}
+	}
 	req.SurfaceID = strings.TrimSpace(req.SurfaceID)
 	req.ActionID = strings.TrimSpace(req.ActionID)
 	if req.SurfaceID == "" || req.ActionID == "" {
@@ -56,7 +59,7 @@ func (s *Service) SubmitAction(deviceID string, req ActionRequest) (model.Event,
 			"actionId": req.ActionID, "params": req.Params, "requestId": requestID,
 		}),
 	})
-	var jobIDs []string
+	var batch []store.EnqueueJobData
 	if sf.ProgramID != nil {
 		triggers, err := s.Store.ActionTriggers(sf.ProgramID, req.ActionID)
 		if err != nil {
@@ -68,7 +71,7 @@ func (s *Service) SubmitAction(deviceID string, req ActionRequest) (model.Event,
 				"deviceId": deviceID, "requestId": requestID,
 			})
 			triggerID := t.ID
-			jobID, _, err := s.Store.EnqueueJob(store.EnqueueJobData{
+			batch = append(batch, store.EnqueueJobData{
 				ProgramID:      *sf.ProgramID,
 				TriggerID:      &triggerID,
 				Kind:           "action",
@@ -76,13 +79,10 @@ func (s *Service) SubmitAction(deviceID string, req ActionRequest) (model.Event,
 				IdempotencyKey: fmt.Sprintf("action:%s:%s", t.ID, requestID),
 				RunAtMs:        s.now(),
 			})
-			if err != nil {
-				return evt, jobIDs, len(jobIDs) > 0, err
-			}
-			jobIDs = append(jobIDs, jobID)
 		}
 	}
-	return evt, jobIDs, len(jobIDs) > 0, nil
+	jobIDs, err := s.Store.EnqueueActions(batch)
+	return evt, jobIDs, len(jobIDs) > 0, queueError(err)
 }
 
 func (s *Service) HandleWebhook(key string, body json.RawMessage, contentType string) error {
@@ -113,6 +113,13 @@ func (s *Service) HandleWebhook(key string, body json.RawMessage, contentType st
 		IdempotencyKey: fmt.Sprintf("webhook:%s:%s", t.ID, store.NewID("wh")),
 		RunAtMs:        s.now(),
 	})
+	return queueError(err)
+}
+
+func queueError(err error) error {
+	if errors.Is(err, store.ErrQueueFull) {
+		return apperr.New(429, "queue_full", err.Error())
+	}
 	return err
 }
 
@@ -137,5 +144,5 @@ func (s *Service) ManualRun(programID string, payload map[string]any) (string, e
 		IdempotencyKey: fmt.Sprintf("manual:%s:%s", programID, store.NewID("req")),
 		RunAtMs:        s.now(),
 	})
-	return jobID, err
+	return jobID, queueError(err)
 }

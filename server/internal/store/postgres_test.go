@@ -149,7 +149,7 @@ func TestPostgresAutomationAndDelivery(t *testing.T) {
 	task, err := a.CreateProgram(CreateProgramData{Name: "Schedule", Enabled: true,
 		Permissions: model.Permissions{Secrets: []string{"api"}},
 		Triggers: []TriggerSpec{
-			{Kind: "interval", Enabled: true, NextRunAtMs: &slot, Config: map[string]any{"everySeconds": 60}},
+			{Kind: "interval", Enabled: true, NextRunAtMs: &slot, Config: map[string]any{"everySeconds": 300}},
 			{Kind: "action", Enabled: true, Config: map[string]any{"actionId": "tap"}},
 		}})
 	mustPG(t, err)
@@ -196,7 +196,7 @@ func TestPostgresAutomationAndDelivery(t *testing.T) {
 	}
 	sf, err := a.PresentedSurface("s1")
 	mustPG(t, err)
-	if sf.Rule != "Every 60s" {
+	if sf.Rule != "Every 300s" {
 		t.Fatalf("missing schedule %q", sf.Rule)
 	}
 	_, err = a.UpsertLiveActivity(device, sf, "activity", "push")
