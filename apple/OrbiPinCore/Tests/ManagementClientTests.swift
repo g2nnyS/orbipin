@@ -248,7 +248,7 @@ final class ManagementClientTests: XCTestCase {
         "permissions":{"state":true,"surfaces":true,"http":[],"secrets":[]},
         "triggers":[{"id":"t1","enabled":true,"kind":"interval","config":{"everySeconds":300}}]
         """#
-        let permissions = #"{"state":false,"surfaces":true,"http":["data.example.test"],"secrets":["KEY"]}"#
+        let permissions = #"{"state":false,"surfaces":true,"notifications":true,"http":["data.example.test"],"secrets":["KEY"]}"#
         let api = try client([
             Exchange("GET", "programs", response: #"{"programs":[{\#(summary)}]}"#),
             Exchange("GET", "programs/p1", response: #"""
@@ -265,13 +265,29 @@ final class ManagementClientTests: XCTestCase {
         let listed = try XCTUnwrap(programs.first)
         XCTAssertNil(listed.source)
         XCTAssertNil(listed.versions)
+        XCTAssertNil(listed.permissions.notifications)
         XCTAssertEqual(listed.triggers.first?.config["everySeconds"], .number(300))
         let current = try await api.program(id: listed.id)
         XCTAssertEqual(current.source, "v2")
         let old = try XCTUnwrap(current.versions?.first)
+        XCTAssertEqual(old.permissions.notifications, true)
         try await api.rollback(id: current.id, to: old, expectedUpdatedAt: current.updatedAt)
         try await api.setEnabled(id: current.id, enabled: false, expectedUpdatedAt: "after-rollback")
         try await api.deleteProgram(id: current.id)
+    }
+
+    func testNotificationPermissionRequiresOptInAndPreservesExplicitFalse() throws {
+        let decoder = JSONDecoder()
+        let legacy = try decoder.decode(CardPermissions.self, from: Data("{}".utf8))
+        XCTAssertNil(legacy.notifications)
+        XCTAssertTrue(legacy.isEmpty)
+        for value in [false, true] {
+            let raw = Data(#"{"notifications":\#(value)}"#.utf8)
+            let permissions = try decoder.decode(CardPermissions.self, from: raw)
+            XCTAssertEqual(permissions.notifications, value)
+            XCTAssertEqual(permissions.isEmpty, !value)
+            XCTAssertEqual(try JSONEncoder().encode(permissions), raw)
+        }
     }
 
     func testVersionConflictsAreSurfacedWithoutRetryingOrOverwritingChanges() async throws {
