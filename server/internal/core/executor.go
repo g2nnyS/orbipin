@@ -59,6 +59,9 @@ func (s *Service) ExecuteJob(ctx context.Context, job model.Job) error {
 func (e executor) execute(ctx context.Context, job model.Job) error {
 	now := e.now()
 	program, err := e.jobs.LoadExecution(job)
+	if errors.Is(err, store.ErrExampleChanged) {
+		return e.skip(job, err.Error())
+	}
 	if err != nil {
 		return e.handleError(job, err, errors.Is(err, store.ErrExternalWritePending), 0)
 	}

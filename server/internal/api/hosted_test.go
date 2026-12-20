@@ -155,6 +155,7 @@ func TestHostedAccounts(t *testing.T) {
 	if len(e.mustStatus(200, "GET", state, secondWidget, nil)["surfaces"].([]any)) != 1 {
 		t.Fatal("missing sync")
 	}
+	testHostedExample(t, e, second, widget, otherWidget)
 	e.mustStatus(204, "DELETE", "/api/v1/tokens/"+created["id"].(string), second, nil)
 	e.mustStatus(401, "GET", download+"/darwin-arm64", agent, nil)
 	e.mustStatus(401, "GET", refresh, agent, nil)
@@ -212,4 +213,37 @@ func testSkillNotification(t *testing.T, e *testEnv, token string) {
 		time.Sleep(70 * time.Millisecond)
 	}
 	t.Fatal("no notification delivery receipt for the Skill example")
+}
+
+// The hosted scheduler must see the starter's real first run. A manager
+// installs on one device; a second device reads the resulting widget.
+func testHostedExample(t *testing.T, e *testEnv, manager, device, other string) {
+	t.Helper()
+	const path = examplePath + "checklist"
+	const language = `{"language":"zh"}`
+	const state = "/api/v1/device/state"
+	receipt := e.mustStatus(202, "POST", path, manager, language)
+	program := receipt["programId"].(string)
+	deadline := time.Now().Add(6 * time.Second)
+	for time.Now().Before(deadline) {
+		for _, raw := range e.mustStatus(200, "GET", state, device, nil)["surfaces"].([]any) {
+			item := raw.(map[string]any)
+			if item["programId"] != program {
+				continue
+			}
+			if item["key"] != "checklist" {
+				t.Fatal("wrong example surface")
+			}
+			again := e.mustStatus(200, "POST", path, manager, language)
+			if again["programId"] != program || again["jobId"] != nil {
+				t.Fatal("duplicate install")
+			}
+			if len(e.mustStatus(200, "GET", state, other, nil)["surfaces"].([]any)) != 0 {
+				t.Fatal("starter crossed workspaces")
+			}
+			return
+		}
+		time.Sleep(60 * time.Millisecond)
+	}
+	t.Fatal("starter card not delivered")
 }

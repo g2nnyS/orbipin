@@ -137,7 +137,11 @@ func (tx *transaction) checkSurfaceBudget(changes []SurfaceChange) error {
 			inserts++
 		}
 	}
-	if inserts == 0 {
+	return tx.checkAdditionalSurfaces(inserts)
+}
+
+func (tx *transaction) checkAdditionalSurfaces(inserts int) error {
+	if tx.db.scope == "" || inserts == 0 {
 		return nil
 	}
 	var count int

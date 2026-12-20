@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/orbipin/orbipin/server/internal/model"
 )
@@ -39,6 +40,10 @@ func (s *Store) LoadExecution(job model.Job) (ExecutionProgram, error) {
 		return def, ErrAttemptSuperseded
 	case err != nil:
 		return def, err
+	case strings.HasPrefix(job.IdempotencyKey, exampleRun) && !strings.HasPrefix(job.IdempotencyKey, exampleRun+def.VersionID+":"):
+		// Unlike arbitrary manual runs, an installation only requested the
+		// catalog version. An intervening edit must not run replacement code.
+		return def, ErrExampleChanged
 	case external:
 		return def, ErrExternalWritePending
 	case !enabled:

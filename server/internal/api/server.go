@@ -65,6 +65,7 @@ func (srv *Server) routes() {
 	m.HandleFunc("POST /api/v1/hooks/{key}", srv.handleWebhook)
 	m.HandleFunc("GET /api/v1/ws", srv.handleWS)
 
+	m.HandleFunc("POST /api/v1/examples/{id}", srv.auth(adminOnly, srv.handleInstallExample))
 	m.HandleFunc("GET /api/v1/programs", srv.auth(agentOrAdmin, srv.handleListPrograms))
 	m.HandleFunc("POST /api/v1/programs", srv.auth(agentOrAdmin, srv.handleCreateProgram))
 	m.HandleFunc("GET /api/v1/programs/{id}", srv.auth(agentOrAdmin, srv.handleGetProgram))
