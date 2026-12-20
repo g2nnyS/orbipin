@@ -76,6 +76,7 @@ struct StarterGallery: View {
             .buttonStyle(.plain)
             .accessibilityLabel(Text(verbatim: example.card.title))
             .accessibilityHint(Text("preview", tableName: "Starters"))
+            .accessibilityIdentifier("example.\(example.id.rawValue)")
 
             if let session {
                 HStack {

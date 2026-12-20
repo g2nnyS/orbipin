@@ -188,6 +188,19 @@ targets:
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/OrbiPin.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/OrbiPin"
         BUNDLE_LOADER: "$(TEST_HOST)"
 
+  OrbiPinStoreTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: OrbiPinStoreTests
+    dependencies:
+      - target: OrbiPinApp
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.orbipin.store.tests
+        TEST_TARGET_NAME: OrbiPinApp
+        GENERATE_INFOPLIST_FILE: YES
+
   OrbiPinCoreTestsMac:
     type: bundle.unit-test
     platform: macOS
@@ -201,6 +214,17 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
 
 schemes:
+  OrbiPinStore:
+    build:
+      targets:
+        OrbiPinApp: all
+        OrbiPinStoreTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - OrbiPinStoreTests
   OrbiPin:
     build:
       targets:

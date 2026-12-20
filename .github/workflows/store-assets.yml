@@ -1,0 +1,56 @@
+name: Store screenshots
+on:
+  workflow_dispatch:
+  push:
+    branches: ['codex/**']
+    paths:
+      - '.github/workflows/store-assets.yml'
+      - 'apple/OrbiPinStoreTests/**'
+      - 'apple/scripts/store_screens.py'
+permissions:
+  contents: read
+concurrency:
+  group: screenshots-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  screenshots:
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iphone, ipad]
+    runs-on: macos-26
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+        working-directory: apple
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Capture the public example journey in both languages
+        env:
+          DEVICE: ${{ matrix.device }}
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, os, sys
+          wanted = ["iPhone 17", "iPhone 17 Pro", "iPhone 16 Pro"] if os.getenv("DEVICE")=="iphone" else ["iPad Pro 13-inch (M5)", "iPad Pro 13-inch (M4)", "iPad Air 13-inch (M3)"]
+          choices = [(tuple(map(int,k.split(".iOS-")[1].split("-"))), -wanted.index(d["name"]), d["udid"])
+                     for k,ds in json.load(sys.stdin)["devices"].items() if ".iOS-" in k
+                     for d in ds if d["name"] in wanted]
+          print(max(choices)[2])')
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100
+          xcodebuild -project OrbiPin.xcodeproj -scheme OrbiPinStore -quiet \
+            -destination "platform=iOS Simulator,id=$udid" -resultBundlePath "$RUNNER_TEMP/Store.xcresult" \
+            -parallel-testing-enabled NO test CODE_SIGN_IDENTITY=-
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Store.xcresult" --output-path "$RUNNER_TEMP/attachments"
+          python3 scripts/store_screens.py "$RUNNER_TEMP/attachments" "$RUNNER_TEMP/store" "$DEVICE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: store-${{ matrix.device }}
+          path: ${{ runner.temp }}/store/
+          if-no-files-found: error
+          retention-days: 7

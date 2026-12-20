@@ -71,6 +71,7 @@ struct CardPreview: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
+                .accessibilityIdentifier("preview.display")
             }
             if family.sizes.count > 1 {
                 let picker = Picker(selection: Binding(get: { size.variant }, set: { selectedSize = $0 })) {
