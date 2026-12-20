@@ -54,10 +54,18 @@ func TestPublicInformationPages(t *testing.T) {
 			if tc.path == "/privacy" && !strings.Contains(body, "Akamai Cloud") {
 				t.Error("missing hosting disclosure")
 			}
-			if strings.HasPrefix(tc.path, "/support") && !strings.Contains(body, "Explore Examples") && !strings.Contains(body, "体验示例") {
-				t.Error("missing independent onboarding")
+			if strings.HasPrefix(tc.path, "/support") {
+				entryPoints := []string{"Explore Examples", "Example Programs", "Connect an Agent", "Allow and Create Prompt", "Copy Creation Prompt", "Settings → Agents"}
+				if tc.lang == "zh-Hans" {
+					entryPoints = []string{"体验示例", "示例程序", "接入 Agent", "允许并生成指令", "复制创建指令", "设置 → Agent"}
+				}
+				for _, text := range entryPoints {
+					if !strings.Contains(body, text) {
+						t.Errorf("missing support instructions for %q", text)
+					}
+				}
 			}
-			for _, forbidden := range []string{"data-cfemail", "<form", "<iframe", "private-value", "untrusted.example", "@import", "ZgotmplZ"} {
+			for _, forbidden := range []string{"data-cfemail", "Settings → Automations", "Removed cards", "已移除卡片", "设置 → 自动化", "scripts and their versions", "脚本及历史版本", "<form", "<iframe", "private-value", "untrusted.example", "@import", "ZgotmplZ"} {
 				if strings.Contains(body, forbidden) {
 					t.Errorf("unexpected %q", forbidden)
 				}

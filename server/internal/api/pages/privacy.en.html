@@ -1,25 +1,25 @@
 {{template "head" .}}
-<time datetime="2026-12-20">Updated December 20, 2026</time>
-<p>OrbiPin runs your automations on a server and syncs cards across devices on your account. This policy covers the OrbiPin apps, widgets and hosted service.</p>
+<time datetime="2026-12-21">Updated December 21, 2026</time>
+<p>OrbiPin runs your programs on a server and syncs them across devices on your account. A program can publish cards or send alerts. This policy covers the OrbiPin apps, widgets and hosted service.</p>
 
 <p>The independent developer listed as the seller on OrbiPin’s App Store page operates this service and is responsible for handling your personal data. Contact {{.Contact}} about privacy or account security.</p>
-<p>You can explore examples before signing in. These previews use data bundled with the app. Browsing them creates no account, cloud card or push notification.</p>
+<p>You can explore examples before signing in. These previews use data bundled with the app. Browsing them creates no account, online program or push notification.</p>
 
 <h2>Sign-in and device sync</h2>
 <p>When you sign in with Apple, we verify Apple’s credentials and store a hash of your account identifier to retrieve your workspace. OrbiPin does not need your Apple Account password.</p>
 <p>To identify your devices and sync cards, we store device names, models, system versions, supported features, recent connection times and push tokens. The device stores session credentials in Keychain and may cache cards and images.</p>
 
-<h2>Cards and automations</h2>
-<p>We store card content, display preferences, scripts and their versions, schedules, program state and permissions. Scripts may save data returned by other services. Button parameters, webhook requests and run logs may also contain information you provide.</p>
-<p>We encrypt external API keys saved in Settings → Credentials. With your approval, the server can attach a key to HTTPS requests from a specific program version to an approved domain. This protection does not cover secrets pasted into scripts, cards or subscription URLs.</p>
+<h2>Programs and cards</h2>
+<p>We store program names, icons, descriptions, scripts, triggers, state and permissions, along with card content and display preferences. Scripts may save data returned by other services. Button parameters, webhook requests and run logs may also contain information you provide.</p>
+<p>We encrypt external API keys saved in Settings → Credentials. With your approval, the server can attach a key to HTTPS requests from the program to an approved domain. Changes to code or permissions require new approval. This protection does not cover secrets pasted into scripts, cards or subscription URLs.</p>
 
 <h2>Where and why we process data</h2>
 <p>When you sign in, OrbiPin runs programs and stores your workspace and database backups on Akamai Cloud servers in Los Angeles, United States. Requests may pass through Cloudflare and Apple infrastructure in other countries. Your chosen Agents and external services may also process data elsewhere. Local protections may differ from your own. Contact us for information about applicable transfer safeguards.</p>
-<p>We use account and workspace data to provide the sync and automation service you request. We process limited operational records and aggregate usage counts for our legitimate interests in securing and improving the service. Where applicable law requires consent, we ask for it. You can turn off notifications in system settings, revoke access or delete your account in OrbiPin.</p>
+<p>We use account and workspace data to sync your data and run your programs. We process limited operational records and aggregate usage counts for our legitimate interests in securing and improving the service. Where applicable law requires consent, we ask for it. You can turn off notifications in system settings, revoke access or delete your account in OrbiPin.</p>
 
 <h2>Who receives data</h2>
-<p><strong>Agents you connect.</strong> A connection prompt contains a private link. Anyone with the link can see all your cards, scripts and run history, create, run, edit or delete automations, and configure alerts. Connecting an Agent does not grant it direct access to keys in your credential vault. Share it only with an Agent you trust. Its provider’s privacy policy applies to information you share with it.</p>
-<p><strong>External services.</strong> Scripts can send data to domains declared by the program without asking for each request. Use of saved credentials requires separate approval. When a device loads a remote image, the image host may receive its IP address and the request path. Check the script and destination before granting access.</p>
+<p><strong>Agents you connect.</strong> A connection prompt contains a private link. Anyone with the link can see all your cards, scripts and run history, create, run, edit or delete programs, and configure alerts. Connecting an Agent does not grant it direct access to keys in your credential vault. Share it only with an Agent you trust. Its provider’s privacy policy applies to information you share with it.</p>
+<p><strong>External services.</strong> Scripts can send data to domains declared by the program without asking for each request. Use of saved credentials requires separate approval. When a device loads a remote image, the image host may receive its IP address and the request path. Check the program’s permissions and destination before granting access.</p>
 <p><strong>Cloudflare.</strong> Our traffic passes through Cloudflare. Your device’s encrypted connection ends at Cloudflare, which can process IP addresses, paths, headers and content, including private links and authorization data. Requests continue to our server over HTTPS.</p>
 <p>Programs can send alerts. We store the title and message in a queue until delivery finishes or retries stop. We retain a hash of the event key for about a day to avoid duplicate alerts. You can turn off notifications in iOS Settings.</p>
 <p><strong>Apple.</strong> To deliver alerts and update widgets and Live Activities, Apple Push Notification service (APNs) receives push tokens and payloads. Alerts include a title and message. Live Activities may include card titles and display data. Avoid placing sensitive content on your Lock Screen.</p>
@@ -30,8 +30,8 @@
 <p>During beta testing, Apple shares usage information, crash reports and submitted feedback with the developer through TestFlight. These can include contact information, device details and screenshots. We use them to investigate issues. See <a href="https://www.apple.com/legal/privacy/data/en/test-flight/">TestFlight &amp; Privacy</a>.</p>
 
 <h2 id="delete">Control access and delete your account</h2>
-<p>In Settings, you can revoke an Agent, remove a device or delete credentials. Existing automations keep running after you revoke an Agent. Removing a card hides it. To stop processing, disable or delete the program in Automations.</p>
-<p>To <strong>delete your account</strong>, open Settings → Delete Account in OrbiPin. Confirm with the same Apple Account. The server deletes your workspace, cards, automations, credentials and associated records. Devices and Agents lose access. You can also review Sign in with Apple in your Apple Account settings.</p>
+<p>In Settings, you can revoke an Agent, remove a device or delete credentials. Revoking an Agent or hiding a card leaves existing programs running. Open Programs to disable a program or permanently delete it and all its cards. You can delete standalone cards separately.</p>
+<p>To <strong>delete your account</strong>, open Settings → Delete Account in OrbiPin. Confirm with the same Apple Account. The server deletes your workspace, programs, cards, credentials and associated records. Devices and Agents lose access. You can also review Sign in with Apple in your Apple Account settings.</p>
 <p>Offline devices may temporarily retain cached content. Previously generated aggregate reports stay unchanged. System logs rotate. The server ordinarily keeps encrypted database backups for about three days. External services manage information they already received. Apple and GitHub separately manage TestFlight feedback and public posts.</p>
 
 <h2>Your rights and how to reach us</h2>

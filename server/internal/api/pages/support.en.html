@@ -1,21 +1,27 @@
 {{template "head" .}}
-<p>For help, privacy requests or abuse reports, email {{.Contact}}. Keep keys and connection prompts private.</p>
-<h2>Make your first card</h2>
+<p>For help, privacy requests or abuse reports, email {{.Contact}}.</p>
+<h2>Try your first program</h2>
 <ol>
-  <li>Choose Explore Examples. You can preview the different widget sizes, Lock Screen and Dynamic Island layouts without signing in.</li>
-  <li>Sign in with Apple and return to Explore Examples. Start a 25-minute focus session, add a counter or try a checklist. If you already have cards, tap + to find the examples.</li>
-  <li>Touch and hold an empty area of your iPhone Home Screen, add OrbiPin from the widget gallery, then edit the widget to select your card.</li>
+  <li>On the welcome screen, tap Explore Examples to preview widget, Lock Screen and Dynamic Island layouts offline.</li>
+  <li>Sign in with Apple. In Programs, tap + → Example Programs. Choose Start 25 min or add Counter or Before you go.</li>
+  <li>Touch and hold an empty area of your iPhone Home Screen, add an OrbiPin widget, then edit the widget to select a card.</li>
 </ol>
-<h2>Customize a card with your Agent</h2>
-<p>Go to Settings → Agents → Connect an Agent. Name it and review its access. Send the connection prompt only to a trusted Agent that can open links and make HTTP requests. Describe what you want to see and when to update it. Revoke access in Settings at any time.</p>
+<h2>Ask your Agent to create a program</h2>
+<p>In Programs, tap + → Connect an Agent. Name it, review its access and tap Allow and Create Prompt. Send the connection prompt to a trusted Agent that can open links and make web requests.</p>
+<p>Once connected, ask your Agent directly or choose + → Copy Creation Prompt. For example, “Show my next class on the Home Screen and start a countdown in the Dynamic Island 15 minutes before class.” One program can create several cards or just send alerts.</p>
 <h2>Common questions</h2>
 <details>
-  <summary>How do I get notifications from an automation?</summary>
-  <p>Tell your Agent when to notify you and what the alert should say. After signing in, allow notifications on your iPhone. If you previously declined, open notification settings from OrbiPin. Check whether Focus is silencing alerts. A program can send the same event key once per 24 hours. Each account can send up to 10 alerts per hour.</p>
+  <summary>How do I stop a program or hide a card?</summary>
+  <p>Open the program and switch off Enable program to stop runs and alerts. To hide just one card, adjust its display locations in the program. The program keeps running.</p>
+  <p>Choosing Delete program permanently removes the program and all its cards. A standalone card with no program can be deleted separately.</p>
+</details>
+<details>
+  <summary>How do I get notifications?</summary>
+  <p>Tell your Agent when to notify you and what the alert should say. Allow notifications after signing in. Check your iPhone notification settings and Focus if alerts are missing. A program can send the same event key once per 24 hours. Each account can send up to 10 alerts per hour.</p>
 </details>
 <details>
   <summary>Why hasn’t my widget updated?</summary>
-  <p>Open OrbiPin to check the card. If the app is also out of date, check Settings → Run history and make sure the automation is enabled. If only the widget is stale, check which card it displays. The system schedules widget refreshes.</p>
+  <p>Open the program, make sure it’s enabled and check Run history. If the app is up to date, check the card selected in the widget and its display locations. The system schedules widget refreshes.</p>
 </details>
 <details>
   <summary>Why don’t I see the Dynamic Island?</summary>
@@ -23,28 +29,18 @@
 </details>
 <details>
   <summary>What if I shared my connection prompt by mistake?</summary>
-  <p>Immediately revoke the Agent in Settings → Agents. Check the automations it created or changed, disable suspicious programs and review credential grants. If an external key was exposed, replace it with the service that issued it.</p>
+  <p>Immediately revoke that Agent in Settings → Agents. Existing programs keep running. Check recent changes and credential approvals, disable suspicious programs and replace any exposed keys with the service that issued them.</p>
 </details>
 <details>
-  <summary>How do I restore a card or stop updates?</summary>
-  <p>Restore hidden cards in Settings → Removed cards. Removing a card hides it. To stop its automation, disable the program in Settings → Automations.</p>
-</details>
-<details>
-  <summary>What are the automation limits?</summary>
-  <p>Each account supports 10 programs, 5 scheduled rules and 32 queued or running jobs. Fixed intervals start at 5 minutes. Each program can have 8 triggers and 128 state entries totaling up to 1 MiB. Each account can store 128 display records, including history. Ask your Agent to update existing cards to avoid duplicates.</p>
+  <summary>What are the program limits?</summary>
+  <p>Each account supports 10 programs, 5 scheduled rules, 32 queued or running jobs and 128 display records including history. Fixed intervals start at 5 minutes. Each program can have 8 triggers and 128 state entries totaling up to 1 MiB.</p>
 </details>
 <details>
   <summary>How do I delete my account?</summary>
   <p>Go to Settings → Delete Account and confirm with the same Apple Account. Deletion is permanent. To leave just one device, choose Sign Out. <a href="/privacy?lang=en#delete">See what gets deleted</a>.</p>
 </details>
-
-<details>
-  <summary>How can I stop an automation or report misuse?</summary>
-  <p>Disable or delete its program in Settings → Automations. Revoking an Agent blocks its access but existing programs keep running. Do not send spam, disclose private information or access services without permission. Report suspicious activity by email, including the approximate time it happened.</p>
-</details>
-
 <h2 id="feedback">Contact the developer</h2>
-<p>For private support or security reports, email {{.Contact}}.</p>
+<p>For private support or security reports, email {{.Contact}}. Do not send spam, disclose private information or access services without permission. Include the approximate time when reporting abuse.</p>
 <p>During beta testing, open TestFlight, select OrbiPin and choose Send Beta Feedback. Include your system and app versions, steps to reproduce the issue and when it happened.</p>
 <p>For public questions and suggestions, use <a href="https://github.com/oines/orbipin/issues">GitHub Issues</a>. Anyone can read these posts. Redact personal details in screenshots and never send connection prompts, private links, credentials, full logs or subscription URLs.</p>
 {{template "foot" .}}
