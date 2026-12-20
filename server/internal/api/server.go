@@ -11,12 +11,13 @@ import (
 const apiVersion = "1.1.0"
 
 type Server struct {
-	workspaceID string
-	identities  identityResolver
-	svc         *core.Service
-	mux         *http.ServeMux
-	upgrader    websocket.Upgrader
-	sockets     socketRegistry
+	workspaceID                   string
+	identities                    identityResolver
+	invitationBudget, setupBudget pairBudget
+	svc                           *core.Service
+	mux                           *http.ServeMux
+	upgrader                      websocket.Upgrader
+	sockets                       socketRegistry
 }
 
 func New(svc *core.Service) (*Server, error) {
@@ -66,6 +67,7 @@ func (srv *Server) routes() {
 		m.HandleFunc(method+" /api/v1/cards/{id}", srv.auth([]string{"admin", "device"}, srv.handleCard))
 	}
 
+	m.HandleFunc("GET /api/v1/cards/removed", srv.auth(adminOnly, srv.handleRemovedCards))
 	m.HandleFunc("GET /api/v1/surfaces", srv.auth(agentOrAdmin, srv.handleListSurfaces))
 	m.HandleFunc("POST /api/v1/surfaces", srv.auth(agentOrAdmin, srv.handlePublishSurface))
 	m.HandleFunc("GET /api/v1/surfaces/{id}", srv.auth(agentOrAdmin, srv.handleGetSurface))
@@ -79,6 +81,7 @@ func (srv *Server) routes() {
 	m.HandleFunc("PATCH /api/v1/devices/{id}", srv.auth(adminOnly, srv.handlePatchDevice))
 	m.HandleFunc("DELETE /api/v1/devices/{id}", srv.auth(adminOnly, srv.handleDeleteDevice))
 
+	m.HandleFunc("DELETE /api/v1/device/self", srv.auth([]string{"device"}, srv.handleLeave))
 	m.HandleFunc("GET /api/v1/device/state", srv.auth([]string{"device"}, srv.handleDeviceState))
 	m.HandleFunc("POST /api/v1/device/push-tokens", srv.auth([]string{"device"}, srv.handleDevicePushTokens))
 	m.HandleFunc("POST /api/v1/device/live-activities", srv.auth([]string{"device"}, srv.handleLiveActivityCreate))

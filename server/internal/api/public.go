@@ -8,6 +8,7 @@ import (
 	"github.com/orbipin/orbipin/server/internal/apperr"
 	"github.com/orbipin/orbipin/server/internal/core"
 	"github.com/orbipin/orbipin/server/internal/model"
+	"github.com/orbipin/orbipin/server/internal/store"
 	"github.com/orbipin/orbipin/skills"
 )
 
@@ -51,10 +52,18 @@ func (srv *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 		srv.writeErr(w, err)
 		return
 	}
+	if !srv.allowPair(w, strings.HasPrefix(strings.TrimSpace(req.Code), store.SetupCodePrefix)) {
+		return
+	}
 	pair, err := srv.svc.Pair(req)
 	if err != nil {
 		srv.writeErr(w, err)
 		return
+	}
+	if pair.Recovered {
+		// Recovery has committed. Existing administrator sockets include legacy
+		// non-device tokens as well as privileged connections from the app.
+		srv.sockets.revalidate(srv.svc.Store)
 	}
 	srv.writeJSON(w, 200, pair)
 }

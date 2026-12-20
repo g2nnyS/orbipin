@@ -60,6 +60,10 @@ func (srv *Server) handlePatchDevice(w http.ResponseWriter, r *http.Request, a *
 	srv.writeJSON(w, 200, d)
 }
 
+func (srv *Server) handleLeave(w http.ResponseWriter, r *http.Request, a *authInfo) {
+	srv.unpair(w, *a.DeviceID)
+}
+
 func (srv *Server) handleDeleteDevice(w http.ResponseWriter, r *http.Request, a *authInfo) {
 	id := r.PathValue("id")
 	if a.DeviceID != nil && id == *a.DeviceID {
