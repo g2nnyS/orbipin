@@ -115,6 +115,9 @@ func (p *Preview) Run(ctx context.Context, program model.ProgramInput, now int64
 				}
 				scheduled++
 			case "cron":
+				if cronTooFrequent(t.Config, store.MinIntervalSeconds) {
+					return nil, fmt.Errorf("cron triggers must fire at most once every %d seconds", store.MinIntervalSeconds)
+				}
 				scheduled++
 			}
 		}

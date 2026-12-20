@@ -402,3 +402,130 @@ func TestAPNsIDOnDeliveryEvent(t *testing.T) {
 		t.Fatal("missing or invalid APNs correlation")
 	}
 }
+
+func TestPermanentRejectionStopsRetriesAndClearsInvalidTokens(t *testing.T) {
+	t.Run("non-token permanent error keeps route", func(t *testing.T) {
+		s, push, device := deliveryFixture(t, "widget")
+		push.respond = func(context.Context, int) error {
+			return &apns.StatusError{Status: 400, Reason: "PayloadTooLarge"}
+		}
+		title, key := "Card", "k"
+		if _, err := s.PublishSurface(nil, model.SurfaceInput{
+			Key: &key, Title: &title, Presentations: []string{"widget"},
+			View: json.RawMessage(`{"version":2,"root":{"type":"text","text":"hi"}}`),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		s.delivery.drain(t.Context())
+		if len(push.calls) != 1 {
+			t.Fatalf("expected 1 attempt, got %d", len(push.calls))
+		}
+		if w := pendingDelivery(t, s.Store, model.NowMs()+60000); w != nil {
+			t.Fatalf("permanent rejection was retried: %v", w)
+		}
+		_, widget, _, err := s.Store.DevicePushTokens(device)
+		if err != nil || widget != "device-token" {
+			t.Fatalf("valid token cleared unexpectedly: %q, %v", widget, err)
+		}
+	})
+
+	t.Run("410 clears widget token and stops retries", func(t *testing.T) {
+		s, push, device := deliveryFixture(t, "widget")
+		push.respond = func(context.Context, int) error {
+			return &apns.StatusError{Status: 410, Reason: "Unregistered"}
+		}
+		title, key := "Card", "k"
+		if _, err := s.PublishSurface(nil, model.SurfaceInput{
+			Key: &key, Title: &title, Presentations: []string{"widget"},
+			View: json.RawMessage(`{"version":2,"root":{"type":"text","text":"hi"}}`),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		s.delivery.drain(t.Context())
+		if len(push.calls) != 1 || pendingDelivery(t, s.Store, model.NowMs()+60000) != nil {
+			t.Fatalf("unexpected retries: %v", push.calls)
+		}
+		_, widget, _, err := s.Store.DevicePushTokens(device)
+		if err != nil || widget != "" {
+			t.Fatalf("dead widget token survived: %q, %v", widget, err)
+		}
+	})
+
+	t.Run("BadDeviceToken clears dead activity update route", func(t *testing.T) {
+		s, push, device := deliveryFixture(t, "live_activity_start")
+		sf := publishLive(t, s)
+		s.delivery.drain(t.Context())
+		if err := s.RegisterActivity(device, sf.ID, "act-1", "dead-token", ""); err != nil {
+			t.Fatal(err)
+		}
+		push.respond = func(context.Context, int) error {
+			return &apns.StatusError{Status: 400, Reason: "BadDeviceToken"}
+		}
+		s.delivery.drain(t.Context())
+		recs, err := s.Store.ActiveLiveActivitiesForSurface(sf.ID)
+		if err != nil || len(recs) != 0 {
+			t.Fatalf("dead live activity survived: %v, %v", recs, err)
+		}
+	})
+
+	t.Run("410 on notification clears app token", func(t *testing.T) {
+		s, _, device := deliveryFixture(t, "app")
+		push := &fakePush{respond: func(context.Context, int) error {
+			return &apns.StatusError{Status: 410, Reason: "Unregistered"}
+		}}
+		s.delivery.push = push
+		name := "notify-dead"
+		source := `export function run(){orbipin.notify({key:"k1",title:"Hi",body:"Body"});}`
+		perm := model.DefaultPermissions()
+		perm.Notifications = true
+		p, err := s.CreateProgram(model.ProgramInput{Name: &name, Source: &source, Permissions: &perm})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.ManualRun(p.ID, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.ExecuteDueJobs(t.Context(), 1); err != nil {
+			t.Fatal(err)
+		}
+		s.DrainDelivery(t.Context())
+		appTok, _, _, err := s.Store.DevicePushTokens(device)
+		if err != nil || appTok != "" {
+			t.Fatalf("dead app push token survived: %q, %v", appTok, err)
+		}
+	})
+}
+
+func TestInteractiveJobsPreemptScheduledJobs(t *testing.T) {
+	s := testExecutionService(t)
+	nameA, nameB := "bg-prog", "tap-prog"
+	src := `export function run() {}`
+	bg, err := s.CreateProgram(model.ProgramInput{Name: &nameA, Source: &src})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tap, err := s.CreateProgram(model.ProgramInput{Name: &nameB, Source: &src})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Store.EnqueueJob(store.EnqueueJobData{
+		ProgramID: bg.ID, Kind: "trigger", IdempotencyKey: "bg:1", RunAtMs: 1000,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Store.EnqueueJob(store.EnqueueJobData{
+		ProgramID: tap.ID, Kind: "action", IdempotencyKey: "act:1", RunAtMs: 2000,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := s.Store.ClaimDueJobs(3000, 60_000, 1)
+	if err != nil || len(claimed) != 1 {
+		t.Fatalf("claim: %v, %v", claimed, err)
+	}
+	if claimed[0].ProgramID != tap.ID || claimed[0].Kind != "action" {
+		t.Fatalf("expected action job to preempt earlier trigger, got %+v", claimed[0])
+	}
+	if offset := cronJitterMs("trg_sample"); offset < 0 || offset >= cronJitterWindow || offset != cronJitterMs("trg_sample") {
+		t.Fatalf("non-deterministic or out-of-range jitter: %d", offset)
+	}
+}

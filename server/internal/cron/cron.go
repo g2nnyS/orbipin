@@ -146,3 +146,46 @@ func (s *Schedule) Next(t time.Time) time.Time {
 	}
 	return time.Time{}
 }
+
+// TooFrequent reports whether any two consecutive activations can occur
+// strictly less than minMinutes apart (1..60).
+func (s *Schedule) TooFrequent(minMinutes int) bool {
+	if minMinutes <= 1 {
+		return false
+	}
+	var mins []int
+	for m := 0; m < 60; m++ {
+		if s.minutes[m] {
+			mins = append(mins, m)
+		}
+	}
+	if len(mins) == 0 {
+		return false
+	}
+	for i := 1; i < len(mins); i++ {
+		if mins[i]-mins[i-1] < minMinutes {
+			return true
+		}
+	}
+	if 60-mins[len(mins)-1]+mins[0] >= minMinutes {
+		return false
+	}
+	for h := 0; h < 23; h++ {
+		if s.hours[h] && s.hours[h+1] {
+			return true
+		}
+	}
+	if !s.hours[23] || !s.hours[0] {
+		return false
+	}
+	// Span 8 years (covering leap years and every weekday/date combination).
+	prev := false
+	for d := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC); d.Year() < 2032; d = d.AddDate(0, 0, 1) {
+		match := s.months[int(d.Month())] && s.dayMatches(d)
+		if match && prev {
+			return true
+		}
+		prev = match
+	}
+	return false
+}

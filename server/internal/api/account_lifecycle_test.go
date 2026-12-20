@@ -8,12 +8,12 @@ import (
 )
 
 func TestWorkspaceCancellation(t *testing.T) {
-	s := &Server{}
-	s.active, s.stop = context.WithCancel(t.Context())
+	runs := newWorkspaceRuns()
+	const ws = "ws_test"
 	var tasks sync.WaitGroup
 	started := make(chan struct{})
 	tasks.Go(func() {
-		s.background(t.Context(), func(ctx context.Context) {
+		runs.background(t.Context(), ws, func(ctx context.Context) {
 			close(started)
 			select {
 			case <-ctx.Done():
@@ -23,7 +23,12 @@ func TestWorkspaceCancellation(t *testing.T) {
 		})
 	})
 	<-started
-	s.stop()
+	runs.cancel(ws)
 	tasks.Wait()
-	s.background(t.Context(), func(context.Context) { t.Fatal("ran stale notification") })
+	runs.mu.Lock()
+	remaining := len(runs.cancels)
+	runs.mu.Unlock()
+	if remaining != 0 {
+		t.Fatalf("expected zero retained workspace entries, got %d", remaining)
+	}
 }

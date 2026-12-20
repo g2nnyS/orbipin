@@ -14,15 +14,26 @@ import (
 	"github.com/orbipin/orbipin/server/internal/store"
 )
 
-type Service struct {
-	Store      *store.Store
-	Bus        *bus.Bus
-	APNs       *apns.Client
-	Runtime    *runtime.Engine
-	PublicURL  string
-	Clock      func() int64
-	HTTPClient *http.Client
+// Presence abstracts live WebSocket fan-out and online device presence so
+// hosted workspaces can share an auto-evicting hub with zero idle memory.
+type Presence interface {
+	Publish(msg map[string]any)
+	DeviceConnected(deviceID string)
+	DeviceDisconnected(deviceID string)
+	IsDeviceOnline(deviceID string) bool
+}
 
+type Service struct {
+	Store          *store.Store
+	Bus            *bus.Bus
+	APNs           *apns.Client
+	Runtime        *runtime.Engine
+	PublicURL      string
+	Clock          func() int64
+	HTTPClient     *http.Client
+	OnWakeDelivery func()
+
+	presence Presence
 	onlineMu sync.RWMutex
 	online   map[string]int
 	delivery *dispatcher
@@ -41,6 +52,30 @@ func New(st *store.Store, b *bus.Bus, apnsClient *apns.Client, rt *runtime.Engin
 	return s
 }
 
+// NewScoped creates a lightweight, ephemeral Service backed by a shared Presence hub.
+func NewScoped(st *store.Store, presence Presence, apnsClient *apns.Client, rt *runtime.Engine, publicURL string, onWakeDelivery func()) *Service {
+	s := &Service{
+		Store:          st,
+		APNs:           apnsClient,
+		Runtime:        rt,
+		PublicURL:      strings.TrimRight(publicURL, "/"),
+		OnWakeDelivery: onWakeDelivery,
+		presence:       presence,
+	}
+	s.delivery = &dispatcher{db: st, push: apnsClient, online: s.IsDeviceOnline, record: s.recordEvent}
+	return s
+}
+
+func (s *Service) publish(msg map[string]any) {
+	if s.presence != nil {
+		s.presence.Publish(msg)
+		return
+	}
+	if s.Bus != nil {
+		s.Bus.Publish(msg)
+	}
+}
+
 func (s *Service) now() int64 {
 	if s.Clock != nil {
 		return s.Clock()
@@ -55,7 +90,7 @@ func (s *Service) recordEvent(e model.Event) model.Event {
 		}
 		return e
 	}
-	s.Bus.Publish(map[string]any{"type": "event", "event": e})
+	s.publish(map[string]any{"type": "event", "event": e})
 	return e
 }
 
@@ -64,16 +99,16 @@ func (s *Service) broadcastSurface(sf *model.Surface, ended bool) {
 	if ended {
 		typ = "surface.ended"
 	}
-	s.Bus.Publish(map[string]any{"type": typ, "surface": sf})
+	s.publish(map[string]any{"type": typ, "surface": sf})
 }
 
 func (s *Service) broadcastProgram(id string, version int) {
 	s.cardsChanged()
-	s.Bus.Publish(map[string]any{"type": "program.updated", "program": map[string]any{"id": id, "latestVersion": version}})
+	s.publish(map[string]any{"type": "program.updated", "program": map[string]any{"id": id, "latestVersion": version}})
 }
 
 func (s *Service) broadcastDevice(d *model.Device) {
-	s.Bus.Publish(map[string]any{"type": "device.updated", "device": d})
+	s.publish(map[string]any{"type": "device.updated", "device": d})
 }
 
 // RecordDeviceEvent records an event attributed to a device.

@@ -35,7 +35,7 @@ func (s *Service) PatchCard(id string, patch model.CardPatch) error {
 }
 
 func (s *Service) cardsChanged() {
-	s.Bus.Publish(map[string]any{"type": "cards.changed"})
+	s.publish(map[string]any{"type": "cards.changed"})
 	s.wakeDelivery()
 }
 

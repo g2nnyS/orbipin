@@ -10,24 +10,35 @@ import (
 )
 
 func (s *Service) DeviceConnected(deviceID string) {
-	s.onlineMu.Lock()
-	s.online[deviceID]++
-	s.onlineMu.Unlock()
+	if s.presence != nil {
+		s.presence.DeviceConnected(deviceID)
+	} else {
+		s.onlineMu.Lock()
+		s.online[deviceID]++
+		s.onlineMu.Unlock()
+	}
 	_, _ = s.refreshDevice(deviceID)
 }
 
 func (s *Service) DeviceDisconnected(deviceID string) {
-	s.onlineMu.Lock()
-	if s.online[deviceID] <= 1 {
-		delete(s.online, deviceID)
+	if s.presence != nil {
+		s.presence.DeviceDisconnected(deviceID)
 	} else {
-		s.online[deviceID]--
+		s.onlineMu.Lock()
+		if s.online[deviceID] <= 1 {
+			delete(s.online, deviceID)
+		} else {
+			s.online[deviceID]--
+		}
+		s.onlineMu.Unlock()
 	}
-	s.onlineMu.Unlock()
 	_, _ = s.refreshDevice(deviceID)
 }
 
 func (s *Service) IsDeviceOnline(deviceID string) bool {
+	if s.presence != nil {
+		return s.presence.IsDeviceOnline(deviceID)
+	}
 	s.onlineMu.RLock()
 	defer s.onlineMu.RUnlock()
 	return s.online[deviceID] > 0

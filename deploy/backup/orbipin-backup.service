@@ -11,6 +11,7 @@ TimeoutStartSec=20min
 LimitFSIZE=2G
 Nice=15
 IOSchedulingClass=idle
+MemoryMax=160M
 NoNewPrivileges=yes
 PrivateTmp=yes
 PrivateDevices=yes

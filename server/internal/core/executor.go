@@ -29,6 +29,7 @@ type executor struct {
 	runner        scriptRunner
 	newHost       func(model.Job, store.ExecutionProgram) *programHost
 	afterSurfaces func([]store.SurfaceChange, string)
+	wakeDelivery  func()
 	record        func(model.Event) model.Event
 	now           func() int64
 	timeout       time.Duration
@@ -46,7 +47,7 @@ func (s *Service) runTimeout() time.Duration {
 func (s *Service) ExecuteJob(ctx context.Context, job model.Job) error {
 	e := executor{
 		jobs: s.Store, runner: s.Runtime, newHost: s.newProgramHost,
-		afterSurfaces: s.afterSurfaces, record: s.recordEvent, now: s.now, timeout: s.runTimeout(),
+		afterSurfaces: s.afterSurfaces, wakeDelivery: s.wakeDelivery, record: s.recordEvent, now: s.now, timeout: s.runTimeout(),
 	}
 	err := e.execute(ctx, job)
 	// A newer lease or deletion already settled this attempt's ownership.
@@ -93,6 +94,9 @@ func (e executor) execute(ctx context.Context, job model.Job) error {
 		return e.handleError(job, err, host.externalWrite, duration)
 	}
 	e.afterSurfaces(changes, job.ID)
+	if len(changes) == 0 && len(host.notifications) > 0 && e.wakeDelivery != nil {
+		e.wakeDelivery()
+	}
 	e.record(model.Event{
 		Type: "program.run", Level: "info", ProgramID: &job.ProgramID, Message: "completed",
 		Data: mustJSON(map[string]any{"jobId": job.ID, "kind": job.Kind, "attempt": job.Attempts, "durationMs": duration}),

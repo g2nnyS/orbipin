@@ -30,6 +30,6 @@ func (s *Service) DeleteProgram(id string) error {
 		return err
 	}
 	s.cardsChanged()
-	s.Bus.Publish(map[string]any{"type": "program.deleted", "programId": id})
+	s.publish(map[string]any{"type": "program.deleted", "programId": id})
 	return nil
 }

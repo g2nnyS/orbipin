@@ -52,6 +52,9 @@ func (d *dispatcher) sendNotification(ctx context.Context, n store.NotificationD
 			// Never persist arbitrary transport errors, which may contain a
 			// URL, push route or the original request payload.
 			status, reason, level = "failed", "APNs delivery failed", "warn"
+			if apns.InvalidToken(err) {
+				_ = d.db.ClearDevicePushToken(n.DeviceID, "app", n.Token)
+			}
 			if !apns.PermanentRejection(err) {
 				retryAt = model.NowMs() + 1000<<(n.Attempt-1)
 			}

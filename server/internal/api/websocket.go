@@ -26,6 +26,13 @@ func (srv *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		srv.writeErr(w, apperr.New(401, "unauthorized", "missing or invalid token"))
 		return
 	}
+	srv.serveWS(w, r, a, func() bool {
+		current, err := srv.resolveToken(raw)
+		return err == nil && current != nil
+	})
+}
+
+func (srv *Server) serveWS(w http.ResponseWriter, r *http.Request, a *authInfo, recheck func() bool) {
 	// Gorilla writes its own handshake after hijacking the connection.
 	header := http.Header{requestIDHeader: w.Header().Values(requestIDHeader)}
 	conn, err := srv.upgrader.Upgrade(w, r, header)
@@ -37,10 +44,10 @@ func (srv *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		rec.status = http.StatusSwitchingProtocols
 		rec.logRequest(r, rec.status)
 	}
-	srv.sockets.add(conn, a)
-	defer srv.sockets.remove(conn)
+	srv.addSocket(conn, a)
+	defer srv.removeSocket(conn)
 	// A revoke may have committed between authentication and registration.
-	if current, err := srv.resolveToken(raw); err != nil || current == nil {
+	if recheck != nil && !recheck() {
 		return
 	}
 	conn.SetReadLimit(4096)
@@ -54,7 +61,7 @@ func (srv *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		srv.svc.DeviceConnected(*a.DeviceID)
 		defer srv.svc.DeviceDisconnected(*a.DeviceID)
 	}
-	ch, unsub := srv.svc.Bus.Subscribe()
+	ch, unsub := srv.subscribeBus()
 	defer unsub()
 	done := make(chan struct{})
 	go func() {

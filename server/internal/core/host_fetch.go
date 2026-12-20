@@ -14,7 +14,7 @@ import (
 
 const (
 	maxFetchResponseBytes = 1 << 20
-	fetchTimeout          = 12 * time.Second
+	fetchTimeout          = 5 * time.Second
 )
 
 func (h *programHost) Fetch(ctx context.Context, rawURL string, opts map[string]any) (map[string]any, error) {

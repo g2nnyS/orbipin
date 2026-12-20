@@ -54,7 +54,7 @@ func (srv *Server) handlePatchDevice(w http.ResponseWriter, r *http.Request, a *
 		}
 		d, err = srv.svc.SetDeviceAdmin(id, *body.IsAdmin)
 		if err == nil && !*body.IsAdmin {
-			srv.sockets.revalidate(srv.svc.Store)
+			srv.revalidateSockets()
 		}
 	}
 	if err != nil {
@@ -81,7 +81,7 @@ func (srv *Server) unpair(w http.ResponseWriter, id string) {
 		srv.writeErr(w, err)
 		return
 	}
-	srv.sockets.revoke("device", id)
+	srv.revokeSockets("device", id)
 	w.WriteHeader(204)
 }
 

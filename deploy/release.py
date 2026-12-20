@@ -2,6 +2,7 @@
 """Stream a fixed release to a forced SSH command. No client-selected paths."""
 import fcntl
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -9,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 
 FILES = ("orbipin", "orbipin-sandboxd", "rootfs/runner", "config.json")
@@ -46,6 +48,17 @@ def systemctl(*args):
     subprocess.run(["/usr/bin/systemctl", *args], check=True, timeout=40)
 
 
+def ready(status, body):
+    try:
+        data = json.loads(body)
+    except (ValueError, TypeError):
+        return False
+    if status == 200 and data.get("ok") is True:
+        return True
+    # Allow a pre-existing queue backlog during deploy; fail on DB, scheduler or sandbox.
+    return status == 503 and data.get("failed") == ["queue"]
+
+
 def switch(folder):
     tmp = BASE / ".new"
     tmp.unlink(missing_ok=True)
@@ -53,12 +66,19 @@ def switch(folder):
     tmp.replace(CURRENT)
     systemctl("restart", "orbipin-sandbox.service")
     systemctl("restart", "orbipin.service")
-    for _ in range(25):
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
         time.sleep(1)
         try:
-            with urllib.request.urlopen("http://127.0.0.1:8787/api/v1/health", timeout=2) as r:
-                if r.status == 200 and b'"ok":true' in r.read(1024):
+            with urllib.request.urlopen("http://127.0.0.1:8787/readyz", timeout=10) as r:
+                if ready(r.status, r.read(2048)):
                     return
+        except urllib.error.HTTPError as err:
+            try:
+                if ready(err.code, err.read(2048)):
+                    return
+            finally:
+                err.close()
         except OSError:
             continue
     raise RuntimeError("release did not start")

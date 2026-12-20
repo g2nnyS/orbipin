@@ -51,6 +51,10 @@ type dispatcher struct {
 }
 
 func (s *Service) wakeDelivery() {
+	if s.OnWakeDelivery != nil {
+		s.OnWakeDelivery()
+		return
+	}
 	if !s.delivery.push.Configured() {
 		// Local dry-run reports skipped deliveries deterministically without network I/O.
 		s.delivery.drain(context.Background())
@@ -97,7 +101,7 @@ func (d *dispatcher) drain(ctx context.Context) {
 		}
 		var retry int64
 		if err != nil {
-			if work.Attempts < 2 {
+			if !apns.PermanentRejection(err) && work.Attempts < 2 {
 				retry = model.NowMs() + 1000<<work.Attempts
 			}
 			log.Printf("delivery %d attempt %d failed: %v", work.Sequence, work.Attempts+1, err)
@@ -129,7 +133,11 @@ func (d *dispatcher) send(ctx context.Context, w store.Delivery) error {
 		if widget == "" {
 			return nil
 		}
-		return d.deliver(ctx, w.DeviceID, sf, "widget_push", widget, apns.WidgetPayload(), apns.SendOptions{PushType: "widgets", Topic: d.push.WidgetTopic()})
+		err = d.deliver(ctx, w.DeviceID, sf, "widget_push", widget, apns.WidgetPayload(), apns.SendOptions{PushType: "widgets", Topic: d.push.WidgetTopic()})
+		if apns.InvalidToken(err) {
+			_ = d.db.ClearDevicePushToken(w.DeviceID, "widget", widget)
+		}
+		return err
 	}
 	visible := sf.Status == "active" && !sf.Removed && !sf.Paused && slices.Contains(sf.Presentations, "live_activity") && slices.Contains(sf.Locations, "live_activity")
 	if sf.ExpiresAt != "" {
@@ -162,6 +170,10 @@ func (d *dispatcher) send(ctx context.Context, w store.Delivery) error {
 		if !visible || rec.Cycle != sf.Cycle {
 			if rec.PushToken != "" {
 				if err = notify("end", rec.PushToken, rec.Cycle); err != nil {
+					if apns.InvalidToken(err) {
+						_ = d.db.ClearLiveActivityToken(w.DeviceID, rec.ActivityID, rec.PushToken)
+						continue
+					}
 					return err
 				}
 			}
@@ -173,6 +185,10 @@ func (d *dispatcher) send(ctx context.Context, w store.Delivery) error {
 		started = true
 		if rec.PushToken != "" {
 			if err = notify("update", rec.PushToken, rec.Cycle); err != nil {
+				if apns.InvalidToken(err) {
+					_ = d.db.ClearLiveActivityToken(w.DeviceID, rec.ActivityID, rec.PushToken)
+					continue
+				}
 				return err
 			}
 		}
@@ -184,7 +200,11 @@ func (d *dispatcher) send(ctx context.Context, w store.Delivery) error {
 	if err != nil || sent {
 		return err
 	}
-	return notify("start", start, sf.Cycle)
+	err = notify("start", start, sf.Cycle)
+	if apns.InvalidToken(err) {
+		_ = d.db.ClearDevicePushToken(w.DeviceID, "live_activity_start", start)
+	}
+	return err
 }
 
 func (d *dispatcher) deliver(ctx context.Context, deviceID string, sf *model.Surface, kind, token string, payload []byte, opts apns.SendOptions) error {

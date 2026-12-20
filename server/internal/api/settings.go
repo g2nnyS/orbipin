@@ -87,7 +87,7 @@ func (srv *Server) handleRevokeToken(w http.ResponseWriter, r *http.Request, a *
 		srv.writeErr(w, err)
 		return
 	}
-	srv.sockets.revoke("token", r.PathValue("id"))
+	srv.revokeSockets("token", r.PathValue("id"))
 	w.WriteHeader(204)
 }
 

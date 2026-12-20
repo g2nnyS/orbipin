@@ -113,3 +113,12 @@ func nextCronRun(config map[string]any, nowMs int64) (int64, error) {
 	}
 	return next.UnixMilli(), nil
 }
+
+func cronTooFrequent(config map[string]any, minSeconds int64) bool {
+	expr, _ := config["expr"].(string)
+	schedule, err := cron.Parse(expr)
+	if err != nil {
+		return false
+	}
+	return schedule.TooFrequent(int((minSeconds + 59) / 60))
+}

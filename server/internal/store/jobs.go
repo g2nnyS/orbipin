@@ -163,12 +163,11 @@ func (s *Store) ClaimDueJobs(nowMs int64, leaseMs int64, limit int) ([]model.Job
 		return nil, err
 	}
 	defer tx.Rollback()
-	// Take one due job per idle program. A lease protects the whole program
-	// while JavaScript awaits a network call. rowid settles ties at the same
-	// millisecond in stable insertion order. Expired leases recover first.
+	// Take one due job per idle program. Interactive actions and manual runs
+	// preempt background schedules; expired leases recover first per program.
 	rows, err := tx.Query(`WITH due AS (
-		SELECT rowid AS seq, program_id, run_at,
-			ROW_NUMBER() OVER (PARTITION BY program_id ORDER BY status = 'running' DESC, run_at, rowid) AS priority
+		SELECT rowid AS seq, program_id, kind, run_at,
+			ROW_NUMBER() OVER (PARTITION BY program_id ORDER BY status = 'running' DESC, (kind IN ('action','manual')) DESC, run_at, rowid) AS priority
 		FROM jobs
 		WHERE (status = 'pending' AND run_at <= ?) OR (status = 'running' AND lease_until <= ?)
 	)
@@ -177,7 +176,8 @@ func (s *Store) ClaimDueJobs(nowMs int64, leaseMs int64, limit int) ([]model.Job
 		SELECT 1 FROM jobs busy WHERE busy.program_id = due.program_id
 		AND busy.status = 'running' AND busy.lease_until > ?
 	)
-	ORDER BY run_at, seq LIMIT ?) ORDER BY run_at, rowid`, nowMs, nowMs, nowMs, limit)
+	ORDER BY (kind IN ('action','manual')) DESC, run_at, seq LIMIT ?)
+	ORDER BY (kind IN ('action','manual')) DESC, run_at, rowid`, nowMs, nowMs, nowMs, limit)
 	if err != nil {
 		return nil, err
 	}

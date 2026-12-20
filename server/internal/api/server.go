@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"net/http"
 
 	"github.com/gorilla/websocket"
@@ -13,9 +12,6 @@ const apiVersion = "1.1.0"
 
 type Server struct {
 	tools                         previewTools
-	active                        context.Context
-	stop                          context.CancelFunc
-	writes                        window
 	workspaceID                   string
 	identities                    identityResolver
 	invitationBudget, setupBudget pairBudget
@@ -23,6 +19,46 @@ type Server struct {
 	mux                           *http.ServeMux
 	upgrader                      websocket.Upgrader
 	sockets                       socketRegistry
+	hub                           *presenceHub
+}
+
+func (srv *Server) addSocket(c *websocket.Conn, a *authInfo) {
+	if srv.hub != nil {
+		srv.hub.AddSocket(srv.workspaceID, c, a)
+		return
+	}
+	srv.sockets.add(c, a)
+}
+
+func (srv *Server) removeSocket(c *websocket.Conn) {
+	if srv.hub != nil {
+		srv.hub.RemoveSocket(srv.workspaceID, c)
+		return
+	}
+	srv.sockets.remove(c)
+}
+
+func (srv *Server) revokeSockets(kind, id string) {
+	if srv.hub != nil {
+		srv.hub.Revoke(srv.workspaceID, kind, id)
+		return
+	}
+	srv.sockets.revoke(kind, id)
+}
+
+func (srv *Server) revalidateSockets() {
+	if srv.hub != nil {
+		srv.hub.Revalidate(srv.workspaceID, srv.svc.Store)
+		return
+	}
+	srv.sockets.revalidate(srv.svc.Store)
+}
+
+func (srv *Server) subscribeBus() (<-chan map[string]any, func()) {
+	if srv.hub != nil {
+		return srv.hub.Subscribe(srv.workspaceID)
+	}
+	return srv.svc.Bus.Subscribe()
 }
 
 func New(svc *core.Service) (*Server, error) {

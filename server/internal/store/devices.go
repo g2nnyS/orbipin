@@ -111,7 +111,35 @@ func (s *Store) RevokeDevice(id string) error {
 }
 
 func (s *Store) TouchDevice(id string) error {
-	_, err := s.db.Exec(`UPDATE devices SET last_seen_at = ? WHERE id = ?`, model.NowMs(), id)
+	now := model.NowMs()
+	_, err := s.db.Exec(`UPDATE devices SET last_seen_at = ? WHERE id = ? AND (last_seen_at IS NULL OR last_seen_at < ?)`, now, id, now-15000)
+	return err
+}
+
+func (s *Store) ClearDevicePushToken(deviceID, kind, token string) error {
+	if token == "" {
+		return nil
+	}
+	var col string
+	switch kind {
+	case "app":
+		col = "app_push_token"
+	case "widget":
+		col = "widget_push_token"
+	case "live_activity_start":
+		col = "live_activity_start_token"
+	default:
+		return fmt.Errorf("unsupported push token kind %q", kind)
+	}
+	_, err := s.db.Exec(`UPDATE devices SET `+col+` = '' WHERE id = ? AND `+col+` = ?`, deviceID, token)
+	return err
+}
+
+func (s *Store) ClearLiveActivityToken(deviceID, activityID, token string) error {
+	if token == "" {
+		return nil
+	}
+	_, err := s.db.Exec(`UPDATE live_activities SET ended_at = ?, push_token = '' WHERE device_id = ? AND activity_id = ? AND push_token = ? AND ended_at IS NULL`, model.NowMs(), deviceID, activityID, token)
 	return err
 }
 

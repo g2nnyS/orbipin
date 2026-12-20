@@ -167,7 +167,15 @@ func TestNotificationPayloadAndHeaders(t *testing.T) {
 			t.Fatalf("missing %s", header)
 		}
 	}
-	if !PermanentRejection(&rejection{status: 410}) || PermanentRejection(&rejection{status: 429}) || PermanentRejection(&rejection{status: 503}) {
+	if !PermanentRejection(&StatusError{Status: 410}) || PermanentRejection(&StatusError{Status: 429}) || PermanentRejection(&StatusError{Status: 503}) {
 		t.Fatal("wrong alert retry policy")
+	}
+	if !InvalidToken(&StatusError{Status: 410, Reason: "Unregistered"}) ||
+		!InvalidToken(&StatusError{Status: 400, Reason: "BadDeviceToken"}) ||
+		!InvalidToken(&StatusError{Status: 400, Reason: "DeviceTokenNotForTopic"}) ||
+		InvalidToken(&StatusError{Status: 400, Reason: "PayloadTooLarge"}) ||
+		InvalidToken(&StatusError{Status: 429}) ||
+		InvalidToken(&StatusError{Status: 503}) {
+		t.Fatal("wrong invalid token classification")
 	}
 }

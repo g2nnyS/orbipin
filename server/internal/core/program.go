@@ -74,6 +74,13 @@ func (s *Service) programPatch(in model.ProgramInput, now int64) (store.UpdatePr
 		if err != nil {
 			return data, err
 		}
+		if s.Store.Hosted() {
+			for _, t := range triggers {
+				if t.Kind == "cron" && cronTooFrequent(t.Config, store.MinIntervalSeconds) {
+					return data, apperr.BadRequest("invalid_trigger", "cron triggers must fire at most once every %d seconds", store.MinIntervalSeconds)
+				}
+			}
+		}
 		data.Triggers = &triggers
 	}
 	return data, nil

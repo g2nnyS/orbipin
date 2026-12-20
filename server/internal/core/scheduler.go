@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"hash/fnv"
 	"log"
 	"sync"
 	"time"
@@ -11,7 +12,16 @@ import (
 	"github.com/orbipin/orbipin/server/internal/store"
 )
 
-const workers = 4
+const (
+	workers          = 4
+	cronJitterWindow = 50_000 // Spread minute-aligned cron bursts across 0..50s.
+)
+
+func cronJitterMs(triggerID string) int64 {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(triggerID))
+	return int64(h.Sum32() % cronJitterWindow)
+}
 
 type scheduleQueue interface {
 	DueScheduleTriggers(nowMs int64) ([]model.Trigger, error)
@@ -25,12 +35,14 @@ type scheduler struct {
 	expire  func(int64) error
 	execute func(context.Context, model.Job) error
 	leaseMs int64
+	jitter  bool
 }
 
 func (s *Service) scheduler() scheduler {
 	return scheduler{
 		queue: s.Store, now: s.now, expire: s.expireSurfaces, execute: s.ExecuteJob,
 		leaseMs: max(120_000, s.runTimeout().Milliseconds()+30_000),
+		jitter:  s.Store.Hosted(),
 	}
 }
 
@@ -58,13 +70,19 @@ func (sc scheduler) enqueueDue(ctx context.Context) error {
 			log.Printf("invalid schedule %s: %v", t.ID, err)
 			continue
 		}
+		runAt := now
+		if t.Kind == "cron" && sc.jitter {
+			if target := slot + cronJitterMs(t.ID); target > runAt {
+				runAt = target
+			}
+		}
 		job := store.EnqueueJobData{
 			ProgramID: t.ProgramID, TriggerID: &t.ID, Kind: "trigger",
 			Payload: mustJSON(map[string]any{
 				"triggerId": t.ID, "kind": t.Kind, "config": t.Config, "scheduledAtMs": slot,
 			}),
 			IdempotencyKey: fmt.Sprintf("trigger:%s:%d", t.ID, slot),
-			RunAtMs:        now,
+			RunAtMs:        runAt,
 		}
 		if err := sc.queue.AdvanceSchedule(job, slot, next); err != nil {
 			return err

@@ -37,3 +37,40 @@ func TestParseInvalid(t *testing.T) {
 		}
 	}
 }
+
+func TestTooFrequent(t *testing.T) {
+	tooFast := []string{
+		"* * * * *",
+		"*/2 * * * *",
+		"*/4 * * * *",
+		"0,3 8 * * *",
+		"58,1 * * * *",
+		"59,1 23,0 * * *",
+	}
+	for _, expr := range tooFast {
+		sch, err := Parse(expr)
+		if err != nil {
+			t.Fatalf("parse %q: %v", expr, err)
+		}
+		if !sch.TooFrequent(5) {
+			t.Errorf("expected %q to be rejected as too frequent", expr)
+		}
+	}
+	allowed := []string{
+		"*/5 * * * *",
+		"*/10 * * * *",
+		"0 8 * * 1-5",
+		"0,5 8 * * *",
+		"59 8 * * *",
+		"59,1 23,0 1 1 *",
+	}
+	for _, expr := range allowed {
+		sch, err := Parse(expr)
+		if err != nil {
+			t.Fatalf("parse %q: %v", expr, err)
+		}
+		if sch.TooFrequent(5) {
+			t.Errorf("expected %q to be allowed at 5m minimum", expr)
+		}
+	}
+}

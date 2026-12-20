@@ -164,24 +164,37 @@ func (c *Client) Send(ctx context.Context, deviceToken string, payload []byte, o
 		if reason == "" {
 			reason = http.StatusText(status)
 		}
-		return &rejection{status: status, reason: reason}
+		return &StatusError{Status: status, Reason: reason}
 	}
 	return nil
 }
 
-type rejection struct {
-	status int
-	reason string
+// StatusError represents an HTTP rejection returned by APNs.
+type StatusError struct {
+	Status int
+	Reason string
 }
 
-func (r *rejection) Error() string {
-	return fmt.Sprintf("APNs rejected request: %d %s", r.status, r.reason)
+func (r *StatusError) Error() string {
+	return fmt.Sprintf("APNs rejected request: %d %s", r.Status, r.Reason)
 }
 
 // PermanentRejection excludes temporary rate limits and provider failures.
 func PermanentRejection(err error) bool {
-	var r *rejection
-	return errors.As(err, &r) && r.status != http.StatusTooManyRequests && r.status < 500
+	var r *StatusError
+	return errors.As(err, &r) && r.Status != http.StatusTooManyRequests && r.Status < 500
+}
+
+// InvalidToken reports whether APNs rejected the push token itself.
+func InvalidToken(err error) bool {
+	var r *StatusError
+	if !errors.As(err, &r) {
+		return false
+	}
+	if r.Status == http.StatusGone {
+		return true
+	}
+	return r.Status == http.StatusBadRequest && (r.Reason == "BadDeviceToken" || r.Reason == "DeviceTokenNotForTopic")
 }
 
 func (c *Client) post(ctx context.Context, deviceToken string, payload []byte, opts SendOptions, bearer string) (int, string, error) {

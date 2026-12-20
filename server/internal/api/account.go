@@ -114,14 +114,13 @@ func (h *Hosted) signIn(w http.ResponseWriter, r *http.Request) {
 		h.writeErr(w, err)
 		return
 	}
-	if srv, err := h.scope(r.Context(), st.WorkspaceID()); err == nil {
-		srv.svc.RecordDeviceEvent("device.signed_in", session.Device.ID, map[string]any{"platform": d.Platform})
-		srv.svc.Bus.Publish(map[string]any{"type": "device.updated", "device": session.Device})
-	}
+	srv := h.ephemeral(st.WorkspaceID())
+	srv.svc.RecordDeviceEvent("device.signed_in", session.Device.ID, map[string]any{"platform": d.Platform})
+	h.hub.Publish(st.WorkspaceID(), map[string]any{"type": "device.updated", "device": session.Device})
 	h.writeJSON(w, 200, session)
 }
 
-func (h *Hosted) deleteAccount(w http.ResponseWriter, r *http.Request, s *Server, a *authInfo) {
+func (h *Hosted) deleteAccount(_ *Server, w http.ResponseWriter, r *http.Request, a *authInfo) {
 	var p appleid.Proof
 	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
 	if err := decodeJSON(r, &p); err != nil {
@@ -139,11 +138,9 @@ func (h *Hosted) deleteAccount(w http.ResponseWriter, r *http.Request, s *Server
 		h.writeErr(w, err)
 		return
 	}
-	h.mu.Lock()
-	s.stop()
-	delete(h.accounts, s.workspaceID)
-	h.mu.Unlock()
-	s.sockets.revalidate(s.svc.Store)
+	h.runs.cancel(a.WorkspaceID)
+	h.hub.CloseWorkspace(a.WorkspaceID)
+	h.limits.delete(a.WorkspaceID)
 	// Account erasure must still succeed when Apple's revoke endpoint is down.
 	if h.revoke != nil {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 12*time.Second)

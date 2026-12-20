@@ -69,7 +69,7 @@ func (srv *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 	if pair.Recovered {
 		// Recovery has committed. Existing administrator sockets include legacy
 		// non-device tokens as well as privileged connections from the app.
-		srv.sockets.revalidate(srv.svc.Store)
+		srv.revalidateSockets()
 	}
 	srv.writeJSON(w, 200, pair)
 }
