@@ -3,10 +3,13 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	"github.com/orbipin/orbipin/server/internal/model"
 )
+
+var ErrEventTargetDeleted = errors.New("event target was deleted")
 
 func (s *Store) InsertEvent(e *model.Event) error {
 	if e.ID == "" {
@@ -32,8 +35,16 @@ func (s *Store) InsertEvent(e *model.Event) error {
 		query += " AND EXISTS (SELECT 1 FROM surfaces WHERE id=? AND status!='retiring')"
 		args = append(args, *e.SurfaceID)
 	}
-	_, err := s.db.Exec(query, args...)
-	return err
+	result, err := s.db.Exec(query, args...)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrEventTargetDeleted
+	}
+	return nil
 }
 
 func (s *Store) ListEvents(f model.EventFilter) ([]model.Event, error) {

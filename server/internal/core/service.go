@@ -49,11 +49,11 @@ func (s *Service) now() int64 {
 }
 
 func (s *Service) recordEvent(e model.Event) model.Event {
-	if e.ID == "" {
-		e.ID = store.NewID("evt")
-	}
 	if err := s.Store.InsertEvent(&e); err != nil {
-		log.Printf("record event: %v", err)
+		if err != store.ErrEventTargetDeleted {
+			log.Printf("record event: %v", err)
+		}
+		return e
 	}
 	s.Bus.Publish(map[string]any{"type": "event", "event": e})
 	return e

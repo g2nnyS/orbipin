@@ -79,9 +79,12 @@ func (s *Store) InsertDelivery(deviceID, surfaceID, kind, token, status, msg str
 }
 
 func (s *Store) RecordDelivery(deviceID, surfaceID string, cycle int, kind, token, status, msg string, size int) error {
+	// Notifications have no surface. Widget and Live Activity receipts must
+	// still belong to a visible database row when their APNs call completes.
 	_, err := s.db.Exec(`INSERT INTO delivery_logs(id,device_id,surface_id,cycle,kind,token_suffix,status,error,payload_bytes,created_at)
- SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM surfaces WHERE id=? AND status!='retiring')`,
-		NewID("dlv"), deviceID, surfaceID, cycle, kind, tokenSuffix(token), status, msg, size, model.NowMs(), surfaceID)
+ SELECT ?,?,?,?,?,?,?,?,?,? WHERE ? OR EXISTS (SELECT 1 FROM surfaces WHERE id=? AND status!='retiring')`,
+		NewID("dlv"), deviceID, surfaceID, cycle, kind, tokenSuffix(token), status, msg, size, model.NowMs(),
+		kind == "notification" && surfaceID == "", surfaceID)
 	return err
 }
 

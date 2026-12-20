@@ -44,7 +44,9 @@ func TestDeletionDrainsDeviceUpdatesWithoutRestoringCardData(t *testing.T) {
 		t.Fatal("kept card metadata")
 	}
 	mustPG(t, a.RecordDelivery(device, id, 1, "widget_push", "", "sent", "", 0))
-	mustPG(t, a.InsertEvent(&model.Event{Type: "late", SurfaceID: &id}))
+	if err := a.InsertEvent(&model.Event{Type: "late", SurfaceID: &id}); !errors.Is(err, ErrEventTargetDeleted) {
+		t.Fatalf("accepted late event: %v", err)
+	}
 	for _, table := range []string{"events", "delivery_logs"} {
 		var count int
 		mustPG(t, a.db.QueryRow("SELECT count(*) FROM "+table+" WHERE surface_id=?", id).Scan(&count))
@@ -55,5 +57,11 @@ func TestDeletionDrainsDeviceUpdatesWithoutRestoringCardData(t *testing.T) {
 	mustPG(t, a.CompleteDelivery(*last, 0))
 	if _, err = a.DeliverySurface(id); !errors.Is(err, ErrSurfaceNotFound) {
 		t.Fatalf("kept a retired record: %v", err)
+	}
+	mustPG(t, a.RecordDelivery(device, "", 1, "notification", "", "sent", "", 0))
+	var receipts int
+	mustPG(t, a.db.QueryRow("SELECT count(*) FROM delivery_logs WHERE kind='notification' AND device_id=?", device).Scan(&receipts))
+	if receipts != 1 {
+		t.Fatal("lost a notification receipt without a surface")
 	}
 }
