@@ -27,6 +27,8 @@ struct CardLibrary: View {
     @State private var quickActionBusy = false
     @State private var creating = false
     @State private var enrolling = false
+    @State private var browsing = false
+    @State private var selectedExample: String?
     @State private var enrollmentRevision = 0
     @State private var error: String?
 
@@ -41,12 +43,28 @@ struct CardLibrary: View {
                             .accessibilityAddTraits(.isHeader)
                         Spacer()
                         if !session.cards.isEmpty {
-                            Button { creating = true } label: {
+                            Menu {
+                                Button { browsing = true } label: {
+                                    Label {
+                                        Text("browse", tableName: "Starters")
+                                    } icon: { Image(systemName: "rectangle.stack") }
+                                }
+                                Button { creating = true } label: {
+                                    Label("create.prepare", systemImage: "doc.on.doc")
+                                }
+                                if session.management != nil {
+                                    Button { enrolling = true } label: {
+                                        Label("agents.add", systemImage: "plus")
+                                    }
+                                }
+                            } label: {
                                 Image(systemName: "plus").font(.title2)
                                     .frame(width: 44, height: 44)
                                     .background(AppStyle.surface, in: Circle())
                             }
-                            .buttonStyle(.plain)
+                            .menuStyle(.borderlessButton)
+                            .menuIndicator(.hidden)
+                            .fixedSize()
                             .accessibilityLabel(Text("create.title"))
                         }
                         Button {
@@ -69,7 +87,8 @@ struct CardLibrary: View {
                         if session.lastSyncAt == nil, !session.syncFailed {
                             ProgressView().frame(maxWidth: .infinity).padding(.top, 70)
                         } else {
-                            EmptyLibrary(client: session.management, enroll: { enrolling = true }, create: { creating = true })
+                            EmptyLibrary(client: session.management, enroll: { enrolling = true },
+                                         create: { creating = true }, browse: { browsing = true })
                                 .id(enrollmentRevision)
                         }
                     } else {
@@ -111,6 +130,14 @@ struct CardLibrary: View {
         .id(session.management != nil)
         .tint(AppStyle.brand)
         .sheet(isPresented: $creating) { CreateCardPrompt(client: session.management) }
+        .sheet(isPresented: $browsing, onDismiss: {
+            defer { selectedExample = nil }
+            if let id = selectedExample, session.cards.count > 1, session.cards.contains(where: { $0.id == id }) {
+                path.append(.card(id))
+            }
+        }) {
+            StarterGallery(session: session.management == nil ? nil : session) { selectedExample = $0 }
+        }
         .sheet(isPresented: $enrolling, onDismiss: { enrollmentRevision += 1 }) {
             if let client = session.management { AgentEnrollment(client: client) }
         }
@@ -118,6 +145,8 @@ struct CardLibrary: View {
             if !authorized {
                 enrolling = false
                 creating = false
+                browsing = false
+                selectedExample = nil
                 path.removeAll()
             }
         }
@@ -156,27 +185,35 @@ private struct EmptyLibrary: View {
     let client: ManagementClient?
     let enroll: () -> Void
     let create: () -> Void
-    @State private var needsAgent = false
+    let browse: () -> Void
+    @State private var needsAgent = true
 
     var body: some View {
         VStack(spacing: 16) {
             Image(systemName: "rectangle.stack.badge.plus")
                 .font(.system(size: 48)).foregroundStyle(AppStyle.brand)
             Text("empty.create").font(.title2.bold())
-            if needsAgent {
-                Text("empty.agent").foregroundStyle(.secondary).multilineTextAlignment(.center)
+            if client != nil && needsAgent {
                 Button(action: enroll) {
                     Label("agents.add", systemImage: "plus").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent).controlSize(.large)
             } else {
-                Text("empty.request").foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Button(action: create) {
+                    Label("create.prepare", systemImage: "doc.on.doc").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent).controlSize(.large)
             }
-            Button(action: create) {
-                Label("create.prepare", systemImage: "doc.on.doc").frame(maxWidth: .infinity)
+            Button(action: browse) {
+                Label {
+                    Text("browse", tableName: "Starters")
+                } icon: { Image(systemName: "rectangle.stack") }
+                .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered).controlSize(.large)
         }
+        .frame(maxWidth: 380)
+        .frame(maxWidth: .infinity)
         .padding(.horizontal, 10)
         .padding(.top, 58)
         .task(id: client != nil) {

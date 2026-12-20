@@ -1,0 +1,15 @@
+"browse" = "Explore Examples";
+"title" = "Examples";
+"preview" = "Preview";
+"add" = "Add";
+"open" = "Open";
+"start" = "Start 25 min";
+"unavailable" = "Examples unavailable";
+"removed" = "Restore this card in Settings → Removed Cards.";
+"paused" = "Resume this card in your library.";
+"disabled" = "Turn on this program in Settings → Automations.";
+"conflict" = "You already have a different automation with this name. Your version is unchanged.";
+"limit" = "You’ve reached the automation limit. Delete an unused program before adding another.";
+"busy" = "Too many requests are waiting. Try again in a moment.";
+"failed" = "The card couldn’t start. Check Run History in Settings.";
+"pending" = "Your request was received. Refresh your library in a moment.";
