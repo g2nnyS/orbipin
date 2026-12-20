@@ -101,6 +101,39 @@ func TestOfflinePermissionsAndLimits(t *testing.T) {
 		t.Fatal("real network call")
 	}
 }
+
+func TestProgramDescriptionsInManifest(t *testing.T) {
+	const source = `export function run(){orbipin.surface.publish({title:"Count",view:{version:2,root:{type:"text",text:"0"}}})}`
+	spec := map[string]any{
+		"name": "counter", "displayName": "计数器", "symbol": "number",
+		"behaviors": []string{"在设备间同步计数。"}, "actions": map[string]string{"add": "计数加一"},
+		"triggers":   []any{map[string]any{"kind": "action", "config": map[string]string{"actionId": "add"}}},
+		"sourceFile": "unused.js",
+	}
+	manifest := func(data any) string {
+		t.Helper()
+		b, err := json.Marshal(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return writeFile(t, "manifest.json", string(b))
+	}
+	raw, _, rows := runOK(t, source, "--manifest", manifest(spec), "-")
+	if len(rows) != 1 || rows[0].Title != "Count" || strings.Contains(raw, "计数加一") {
+		t.Fatal("program description changed the card output")
+	}
+	for field, value := range map[string]any{
+		"displayName": strings.Repeat("字", 61), "symbol": "not a symbol",
+		"behaviors": []string{"two\nlines"}, "actions": map[string]string{"add": ""},
+		"source": source,
+	} {
+		var out, logs bytes.Buffer
+		err := run(t.Context(), []string{"--manifest", manifest(map[string]any{field: value}), "-"}, strings.NewReader(source), &out, &logs)
+		if err == nil || out.Len() != 0 {
+			t.Errorf("accepted invalid manifest field %q", field)
+		}
+	}
+}
 func TestDeadlinesAndHelp(t *testing.T) {
 	for _, script := range []string{"while(true){} export function run(ctx){}", "export function run(ctx){while(true){}}"} {
 		ctx, cancel := context.WithTimeout(t.Context(), 60*time.Millisecond)

@@ -104,6 +104,10 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			}
 			var spec struct {
 				Name        *string               `json:"name"`
+				DisplayName *string               `json:"displayName"`
+				Symbol      *string               `json:"symbol"`
+				Behaviors   *[]string             `json:"behaviors"`
+				Actions     *map[string]string    `json:"actions"`
 				SourceFile  string                `json:"sourceFile"`
 				Permissions *model.Permissions    `json:"permissions"`
 				Triggers    *[]model.TriggerInput `json:"triggers"`
@@ -112,6 +116,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 				return fmt.Errorf("manifest: %w", err)
 			}
 			program.Name, program.Permissions, program.Triggers = spec.Name, spec.Permissions, spec.Triggers
+			program.DisplayName, program.Symbol = spec.DisplayName, spec.Symbol
+			program.Behaviors, program.Actions = spec.Behaviors, spec.Actions
 		}
 		result.Surfaces, err = p.Run(ctx, program, now.UnixMilli(), stderr)
 		result.Notifications = p.Notifications

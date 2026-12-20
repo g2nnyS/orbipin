@@ -1,4 +1,4 @@
-# 离线预览卡片
+# 离线预览程序
 
 `orbipin-preview` 在 Agent 所在的 Linux、Windows 或 macOS 环境生成 PNG。工具无需登录，不依赖 Xcode 或 Apple 开发者证书。运行环境需要能执行本地程序，Agent 还需要能打开 PNG 才能检查画面。只使用已验证来源的工具和脱敏数据。
 
@@ -19,7 +19,7 @@ echo '{"version":2,"root":{"type":"text","text":"下一班车还有 3 分钟"}}'
 
 ## 选择输入
 
-- JavaScript 文件导出 `run(ctx)`，独立运行一次。可选的清单使用[示例格式](../../../examples/github-release/manifest.json)，仅检查声明和权限，不会根据清单另读脚本或启动定时器。没有清单时默认开放状态和视图，只允许模拟响应中出现的主机。
+- JavaScript 文件导出 `run(ctx)`，独立运行一次。可选的[程序清单](../../../examples/github-release/manifest.json)支持 `name`、`displayName`、`symbol`、`behaviors`、`actions`、`permissions`、`triggers` 和 `sourceFile`。工具校验这些字段，只执行命令行指定的脚本。定时器不会启动。没有清单时默认开放状态和视图，只允许模拟响应中出现的主机。
 - JSON 可以是一份 View v2、一份包含 `title` 和 `view` 的发布请求，或 `GET /api/v1/surfaces` 返回的 `{"surfaces":[...]}`。裸视图默认为小组件。预览灵动岛时在发布请求中设置 `"presentations":["live_activity"]`。快照保留已有的 ID 和版本。
 - `-` 从标准输入读取，以左大括号开头时按 JSON 处理。
 
