@@ -36,3 +36,16 @@ coverage.*
 
 # Build output
 /bin/
+
+# Operator-only credentials and database exports
+*.pem
+*.key
+*.pfx
+*.cer
+*.provisionprofile
+*.dump
+*.age
+*.sqlite
+*.sqlite3
+*.env
+__pycache__/
