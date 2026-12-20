@@ -37,6 +37,7 @@ SELECT login IS NOT NULL, issued, used, published IS NOT NULL, active,
        coalesce(published >= $3 AND published < $4, false), action,
        EXISTS(SELECT FROM live_activities WHERE workspace_id=$1 AND created_at >= $3 AND created_at < $4),
        due, oldest, expired,
-       (SELECT count(*) FROM delivery_queue WHERE workspace_id=$1 AND due<=$2),
+       (SELECT count(*) FROM delivery_queue WHERE workspace_id=$1 AND due<=$2)
+         + (SELECT count(*) FROM notification_outbox WHERE workspace_id=$1 AND due<=$2),
        done, failed, skipped, accepted, rejected, unsent
 FROM device CROSS JOIN agent CROSS JOIN card CROSS JOIN processed CROSS JOIN pushes CROSS JOIN queue

@@ -101,6 +101,9 @@ func (s *Store) pruneHistory(ctx context.Context, beforeMs int64) error {
 	if _, err = tx.ExecContext(ctx, pruneJobs, beforeMs, time.Now().Add(-actionRetention).UnixMilli()); err != nil {
 		return err
 	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM notification_outbox WHERE created_at <= $1", time.Now().Add(-notificationWindow).UnixMilli()); err != nil {
+		return err
+	}
 	for _, stmt := range pruneLogs {
 		if _, err = tx.ExecContext(ctx, stmt, beforeMs, maxHistoryRows); err != nil {
 			return err

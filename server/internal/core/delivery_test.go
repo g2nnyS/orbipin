@@ -26,6 +26,7 @@ type fakePush struct {
 }
 
 func (*fakePush) Configured() bool          { return true }
+func (*fakePush) Topic() string             { return "app.test" }
 func (*fakePush) WidgetTopic() string       { return "widgets.test" }
 func (*fakePush) LiveActivityTopic() string { return "live.test" }
 

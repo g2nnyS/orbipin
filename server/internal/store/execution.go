@@ -88,7 +88,7 @@ func (s *Store) BeginExternalWrite(job model.Job, versionID string) error {
 
 // CommitExecution atomically publishes the local result of one successful run.
 // No JavaScript, HTTP, APNs or event subscribers run while this transaction is open.
-func (s *Store) CommitExecution(job model.Job, versionID string, state StateChanges, surfaces []SurfaceChange) error {
+func (s *Store) CommitExecution(job model.Job, versionID string, state StateChanges, surfaces []SurfaceChange, notifications ...model.Notification) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -107,6 +107,14 @@ func (s *Store) CommitExecution(job model.Job, versionID string, state StateChan
 	}
 	if err := ApplySurfaces(tx, surfaces); err != nil {
 		return err
+	}
+	if len(notifications) > 1 {
+		return ErrNotificationLimit
+	}
+	if len(notifications) == 1 {
+		if err := queueNotification(tx, job, versionID, notifications[0], model.NowMs()); err != nil {
+			return err
+		}
 	}
 	if err := finishAttempt(tx, job, "done", 0, ""); err != nil {
 		return err

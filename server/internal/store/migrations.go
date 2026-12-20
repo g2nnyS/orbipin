@@ -1,6 +1,12 @@
 package store
 
-import "fmt"
+import (
+	_ "embed"
+	"fmt"
+)
+
+//go:embed sqlite_notifications.sql
+var sqliteNotifications string
 
 // Version zero is the original schema, including databases created before cards.
 // Keep schema changes and the migration marker atomic even on an interrupted boot.
@@ -34,6 +40,9 @@ func (s *Store) upgrade() error {
  PRAGMA user_version=2;`); err != nil {
 			return fmt.Errorf("migrate to schema 2: %w", err)
 		}
+	}
+	if _, err = tx.Exec(sqliteNotifications); err != nil {
+		return fmt.Errorf("install notification outbox: %w", err)
 	}
 	if _, err = tx.Exec("INSERT OR IGNORE INTO settings(key,value) VALUES('workspace_id',?)", NewID("ws")); err != nil {
 		return err

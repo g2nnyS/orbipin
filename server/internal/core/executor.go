@@ -15,7 +15,7 @@ import (
 
 type executionStore interface {
 	LoadExecution(model.Job) (store.ExecutionProgram, error)
-	CommitExecution(model.Job, string, store.StateChanges, []store.SurfaceChange) error
+	CommitExecution(model.Job, string, store.StateChanges, []store.SurfaceChange, ...model.Notification) error
 	FailAttempt(model.Job, int64, string) error
 	SkipAttempt(model.Job, string) error
 }
@@ -86,7 +86,7 @@ func (e executor) execute(ctx context.Context, job model.Job) error {
 	}
 
 	changes := host.surfaces.Changes()
-	if err := e.jobs.CommitExecution(job, program.VersionID, host.changes, changes); err != nil {
+	if err := e.jobs.CommitExecution(job, program.VersionID, host.changes, changes, host.notifications...); err != nil {
 		return e.handleError(job, err, host.externalWrite, duration)
 	}
 	e.afterSurfaces(changes, job.ID)
@@ -162,7 +162,11 @@ func (e executor) handleError(job model.Job, cause error, externalWrite bool, du
 	if widgetLimit {
 		data["code"] = billing.WidgetLimitCode
 	}
-	quotaExceeded := widgetLimit || errors.Is(cause, store.ErrSurfaceLimit) || errors.Is(cause, store.ErrStateKeys) || errors.Is(cause, store.ErrStateBytes)
+	notificationLimit := errors.Is(cause, store.ErrNotificationLimit)
+	if notificationLimit {
+		data["code"] = "notification_limit"
+	}
+	quotaExceeded := notificationLimit || widgetLimit || errors.Is(cause, store.ErrSurfaceLimit) || errors.Is(cause, store.ErrStateKeys) || errors.Is(cause, store.ErrStateBytes)
 	if !externalWrite && !quotaExceeded && job.Attempts < job.MaxAttempts {
 		backoff := min(int64(30_000), int64(1000)<<min(5, max(0, job.Attempts-1)))
 		nextRun = e.now() + backoff

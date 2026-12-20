@@ -36,6 +36,7 @@ func liveAttrs(sf *model.Surface) apns.LiveActivityAttributes {
 type pushSender interface {
 	Configured() bool
 	Send(context.Context, string, []byte, apns.SendOptions) error
+	Topic() string
 	LiveActivityTopic() string
 	WidgetTopic() string
 }
@@ -79,6 +80,7 @@ func (s *Service) RunDelivery(ctx context.Context) {
 func (d *dispatcher) drain(ctx context.Context) {
 	d.drainMu.Lock()
 	defer d.drainMu.Unlock()
+	d.drainNotifications(ctx)
 	for i := 0; i < 100 && ctx.Err() == nil; i++ {
 		now := model.NowMs()
 		work, err := d.db.NextDelivery(now)

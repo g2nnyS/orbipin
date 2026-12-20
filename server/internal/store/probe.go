@@ -23,6 +23,7 @@ func (p *Postgres) QueueBacklogged(ctx context.Context, now time.Time) (bool, er
 		OR EXISTS(SELECT 1 FROM jobs WHERE status='running' AND lease_until <= $1)
 		OR EXISTS(SELECT 1 FROM triggers t JOIN programs p ON p.workspace_id=t.workspace_id AND p.id=t.program_id
 			WHERE p.enabled=1 AND t.enabled=1 AND t.kind IN ('cron','interval') AND t.next_run_at <= $1)
+		OR EXISTS(SELECT 1 FROM notification_outbox WHERE due <= $1)
 		OR EXISTS(SELECT 1 FROM delivery_queue WHERE due <= $2 OFFSET 99 LIMIT 1)`,
 		now.Add(-2*time.Minute).UnixMilli(), now.UnixMilli()).Scan(&lag)
 	return lag, err

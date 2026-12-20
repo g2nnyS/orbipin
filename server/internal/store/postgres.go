@@ -32,6 +32,9 @@ var retentionSchema string
 //go:embed postgres_push.sql
 var pushOwnership string
 
+//go:embed postgres_notifications.sql
+var notificationSchema string
+
 func OpenPostgres(ctx context.Context, dsn string) (*Postgres, error) {
 	if strings.TrimSpace(dsn) == "" {
 		return nil, errors.New("PostgreSQL DSN is required")
@@ -103,6 +106,16 @@ func (p *Postgres) migrate(ctx context.Context) error {
 	if !hasPushGuard {
 		if _, err = tx.ExecContext(ctx, pushOwnership); err != nil {
 			return fmt.Errorf("protect push routes: %w", err)
+		}
+	}
+	// Additive schema-2 change. Older releases can still open the database.
+	var installed bool
+	if err = tx.QueryRowContext(ctx, "SELECT to_regclass('public.notification_outbox') IS NOT NULL").Scan(&installed); err != nil {
+		return err
+	}
+	if !installed {
+		if _, err = tx.ExecContext(ctx, notificationSchema); err != nil {
+			return fmt.Errorf("install notification outbox: %w", err)
 		}
 	}
 	return tx.Commit()
@@ -199,6 +212,7 @@ func (p *Postgres) DueWorkspaces(ctx context.Context, nowMs int64) ([]string, er
         UNION ALL SELECT workspace_id,lease_until FROM jobs WHERE status='running' AND lease_until <= $1
         UNION ALL SELECT workspace_id,expires_at FROM surfaces WHERE status='active' AND expires_at <= $1
         UNION ALL SELECT workspace_id,due FROM delivery_queue WHERE due <= $1
+        UNION ALL SELECT workspace_id,due FROM notification_outbox WHERE due <= $1
     ) q GROUP BY workspace_id ORDER BY min(due),workspace_id`, nowMs)
 	if err != nil {
 		return nil, err
