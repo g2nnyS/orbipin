@@ -1,6 +1,6 @@
 # OrbiPin examples
 
-These programs use the same API available to any connected agent. Run the commands from the repository root with Node.js 18 or later. In OrbiPin, use **+ → Connect Agent** for the examples and set `ORBIPIN_TOKEN` to the bearer token in its private Skill. You can revoke this agent independently.
+These programs use the same API available to any connected agent. Run the commands from the repository root with Node.js 18 or later. In OrbiPin, use **Programs → + → Connect an Agent** for the examples and set `ORBIPIN_TOKEN` to the bearer token in its private Skill. You can revoke this agent independently.
 
 ```sh
 export ORBIPIN_URL=https://orbipin.oines.dev
