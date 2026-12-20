@@ -52,7 +52,9 @@ func (srv *Server) routes() {
 	m.HandleFunc("GET /skill.md", srv.handleSkill)
 	m.HandleFunc("GET /SKILL.md", srv.handleSkill)
 	m.HandleFunc("GET /api/v1/skill", srv.handleSkillJSON)
-	if !srv.svc.Store.Hosted() {
+	if srv.svc.Store.Hosted() {
+		m.HandleFunc("GET /api/v1/account/usage", srv.auth(adminOnly, srv.handleUsage))
+	} else {
 		m.HandleFunc("POST /api/v1/pair", srv.handlePair)
 	}
 	m.HandleFunc("POST /api/v1/hooks/{key}", srv.handleWebhook)

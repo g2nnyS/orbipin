@@ -20,6 +20,7 @@ import (
 	"github.com/orbipin/orbipin/server/internal/api"
 	"github.com/orbipin/orbipin/server/internal/apns"
 	"github.com/orbipin/orbipin/server/internal/appleid"
+	"github.com/orbipin/orbipin/server/internal/billing"
 	"github.com/orbipin/orbipin/server/internal/runtime"
 	"github.com/orbipin/orbipin/server/internal/store"
 )
@@ -55,6 +56,12 @@ func run() error {
 	}
 	defer db.Close()
 	db.UseVault(vault)
+	// No paid entitlement provider is installed. Only the server selects the policy.
+	policy, err := billing.NewWidgetPolicy(os.Getenv("ORBIPIN_FREE_WIDGET_LIMIT"), os.Getenv("ORBIPIN_PAID_WIDGET_LIMIT"), nil)
+	if err != nil {
+		return err
+	}
+	db.UseWidgetPolicy(policy)
 
 	rt := runtime.NewIsolated(env("ORBIPIN_SOCKET", "/run/orbipin-sandbox/runner.sock"))
 	ready, cancel := context.WithTimeout(ctx, 12*time.Second)

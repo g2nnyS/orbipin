@@ -8,8 +8,10 @@ import (
 	"strings"
 )
 
+const WidgetLimitCode = "widget_limit"
+
 var (
-	ErrWidgetLimit            = errors.New("widget limit reached; pause a widget card or turn off its widget location before enabling another")
+	ErrWidgetLimit            = errors.New("widget limit reached. Pause a card or turn off its widget location before enabling another")
 	ErrEntitlementUnavailable = errors.New("cannot verify widget allowance")
 )
 

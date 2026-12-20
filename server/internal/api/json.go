@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/orbipin/orbipin/server/internal/apperr"
+	"github.com/orbipin/orbipin/server/internal/billing"
 )
 
 func (srv *Server) writeJSON(w http.ResponseWriter, status int, v any) {
@@ -23,6 +24,12 @@ func (srv *Server) writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func (srv *Server) writeErr(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, billing.ErrWidgetLimit):
+		err = apperr.New(http.StatusConflict, billing.WidgetLimitCode, billing.ErrWidgetLimit.Error())
+	case errors.Is(err, billing.ErrEntitlementUnavailable):
+		err = apperr.New(http.StatusServiceUnavailable, "entitlement_unavailable", billing.ErrEntitlementUnavailable.Error())
+	}
 	var ae *apperr.Error
 	if errors.As(err, &ae) {
 		srv.writeJSON(w, ae.Status, map[string]any{"error": map[string]string{"code": ae.Code, "message": ae.Message}})

@@ -12,6 +12,15 @@ import (
 	"github.com/orbipin/orbipin/server/internal/view"
 )
 
+func (srv *Server) handleUsage(w http.ResponseWriter, _ *http.Request, _ *authInfo) {
+	usage, err := srv.svc.Store.WidgetUsage()
+	if err != nil {
+		srv.writeErr(w, err)
+		return
+	}
+	srv.writeJSON(w, http.StatusOK, map[string]any{"widgets": usage})
+}
+
 func (srv *Server) handleSettings(w http.ResponseWriter, r *http.Request, a *authInfo) {
 	svc := srv.svc
 	srv.writeJSON(w, 200, map[string]any{

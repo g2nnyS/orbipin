@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/orbipin/orbipin/server/internal/billing"
 	"github.com/orbipin/orbipin/server/internal/model"
 	"github.com/orbipin/orbipin/server/internal/runtime"
 	"github.com/orbipin/orbipin/server/internal/store"
@@ -157,7 +158,11 @@ func (e executor) handleError(job model.Job, cause error, externalWrite bool, du
 	data := map[string]any{"jobId": job.ID, "attempt": job.Attempts, "durationMs": duration, "error": reason}
 	event := model.Event{Type: "program.failed", Level: "error", ProgramID: &job.ProgramID, Message: "run failed"}
 	var nextRun int64
-	quotaExceeded := errors.Is(cause, store.ErrSurfaceLimit) || errors.Is(cause, store.ErrStateKeys) || errors.Is(cause, store.ErrStateBytes)
+	widgetLimit := errors.Is(cause, billing.ErrWidgetLimit)
+	if widgetLimit {
+		data["code"] = billing.WidgetLimitCode
+	}
+	quotaExceeded := widgetLimit || errors.Is(cause, store.ErrSurfaceLimit) || errors.Is(cause, store.ErrStateKeys) || errors.Is(cause, store.ErrStateBytes)
 	if !externalWrite && !quotaExceeded && job.Attempts < job.MaxAttempts {
 		backoff := min(int64(30_000), int64(1000)<<min(5, max(0, job.Attempts-1)))
 		nextRun = e.now() + backoff
