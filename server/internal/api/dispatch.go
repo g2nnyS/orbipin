@@ -19,6 +19,11 @@ func (h *Hosted) notify(id string) {
 	}
 }
 
+// LastScan reports progress of the actual scheduler, including idle scans.
+func (h *Hosted) LastScan() time.Time {
+	return time.UnixMilli(h.lastScan.Load())
+}
+
 func (h *Hosted) Run(ctx context.Context) {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
@@ -34,9 +39,13 @@ func (h *Hosted) Run(ctx context.Context) {
 	}
 	scan := func() {
 		ids, err := h.db.DueWorkspaces(ctx, model.NowMs())
-		if err != nil && ctx.Err() == nil {
-			log.Print("could not load scheduled work")
+		if err != nil {
+			if ctx.Err() == nil {
+				log.Print("could not load scheduled work")
+			}
+			return
 		}
+		h.lastScan.Store(time.Now().UnixMilli())
 		for _, id := range ids {
 			enqueue(id)
 		}

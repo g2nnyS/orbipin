@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/orbipin/orbipin/server/internal/apns"
@@ -28,6 +29,7 @@ type Hosted struct {
 	mu         sync.Mutex
 	accounts   map[string]*Server
 	wake       chan string
+	lastScan   atomic.Int64
 }
 
 func NewHosted(db *store.Postgres, apple AppleVerifier, revoke AppleRevoker, push *apns.Client, rt *runtime.Engine, base string) *Hosted {

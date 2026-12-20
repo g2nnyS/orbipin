@@ -100,7 +100,8 @@ func run() error {
 	if addr, ok := listener.Addr().(*net.TCPAddr); !ok || !addr.IP.IsLoopback() {
 		return errors.New("bind the API to loopback behind the HTTPS proxy")
 	}
-	server := &http.Server{Handler: api.WithLogging(h), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 75 * time.Second, MaxHeaderBytes: 32 << 10, BaseContext: func(net.Listener) context.Context { return ctx }}
+	probe := readiness{address: listener.Addr().String(), queue: db.QueueBacklogged, sandbox: rt.Ready, lastScan: h.LastScan}
+	server := &http.Server{Handler: api.WithLogging(probe.wrap(h)), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 75 * time.Second, MaxHeaderBytes: 32 << 10, BaseContext: func(net.Listener) context.Context { return ctx }}
 	log.Printf("hosted API ready on %s, APNs=%t, Apple revocation=%t", listener.Addr(), push.Configured(), revoke != nil)
 	var workers sync.WaitGroup
 	workers.Go(func() { h.Run(ctx) })
