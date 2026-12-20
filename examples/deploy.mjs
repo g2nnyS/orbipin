@@ -23,7 +23,7 @@ let configJson = null;
 let base = process.env.ORBIPIN_URL || "https://orbipin.oines.dev";
 const token = process.env.ORBIPIN_TOKEN || "";
 for (let i = 1; i < args.length; i++) {
-  if (args[i] === "--config") configJson = args[++i];
+  if (args[i] === "--config" && i + 1 < args.length) configJson = args[++i];
   else if (args[i] === "--base") base = args[++i];
   else usage();
 }
@@ -40,8 +40,8 @@ if (endpoint.username || endpoint.password || endpoint.search || endpoint.hash |
 base = endpoint.origin;
 
 const exampleDir = join(__dirname, name);
-const manifest = JSON.parse(await readFile(join(exampleDir, "manifest.json"), "utf8"));
-const source = await readFile(join(exampleDir, manifest.sourceFile || "program.js"), "utf8");
+const {sourceFile = "program.js", ...manifest} = JSON.parse(await readFile(join(exampleDir, "manifest.json"), "utf8"));
+const source = await readFile(join(exampleDir, sourceFile), "utf8");
 
 async function request(path, options = {}) {
   const res = await fetch(base + path, {
@@ -68,34 +68,26 @@ async function request(path, options = {}) {
   return json;
 }
 
-const payload = {
-  name: manifest.name,
-  source,
-  permissions: manifest.permissions,
-  triggers: manifest.triggers,
-};
-
+const config = configJson === null ? null : JSON.parse(configJson);
+if (configJson !== null && (!config || typeof config !== "object" || Array.isArray(config))) usage();
+const payload = { ...manifest, source };
 const list = await request("/api/v1/programs");
-const existing = (list.programs || []).find((p) => p.name === manifest.name);
-let program;
-if (existing) {
-  program = await request(`/api/v1/programs/${existing.id}`, { method: "PUT", body: { ...payload, expectedUpdatedAt: existing.updatedAt } });
-  console.log(`Updated ${manifest.name} (${program.id}) v${program.latestVersion}`);
-} else {
-  program = await request("/api/v1/programs", { method: "POST", body: payload });
-  console.log(`Created ${manifest.name} (${program.id}) v${program.latestVersion}`);
-}
+const existing = list.programs.find((p) => p.name === manifest.name);
+const program = existing
+  ? await request(`/api/v1/programs/${existing.id}`, {
+      method: "PUT",
+      body: { ...payload, expectedUpdatedAt: existing.updatedAt },
+    })
+  : await request("/api/v1/programs", { method: "POST", body: payload });
 
-if (configJson) {
-  const config = JSON.parse(configJson);
+console.log(`${existing ? "Updated" : "Created"} ${program.displayName || program.name} (${program.id})`);
+if (program.enabled) {
   const result = await request(`/api/v1/programs/${program.id}/run`, {
     method: "POST",
-    body: { payload: { config } },
+    body: config ? { payload: { config } } : {},
   });
-  console.log(`Config queued (job ${result.jobId})`);
-} else {
-  const result = await request(`/api/v1/programs/${program.id}/run`, { method: "POST", body: {} });
   console.log(`Run queued (job ${result.jobId})`);
+  console.log(`Events: ${base}/api/v1/events?programId=${program.id}&limit=20`);
+} else {
+  console.log("Program is disabled. No run queued or configuration applied.");
 }
-
-console.log(`Events: ${base}/api/v1/events?programId=${program.id}&limit=20`);

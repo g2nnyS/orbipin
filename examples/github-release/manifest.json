@@ -1,5 +1,9 @@
 {
   "name": "github-release",
+  "displayName": "版本发布",
+  "symbol": "arrow.triangle.branch",
+  "behaviors": ["显示发布进度和失败步骤。", "发布成功后结束展示。"],
+  "actions": {"retry-failed": "在 GitHub 重试失败的任务"},
   "sourceFile": "program.js",
   "permissions": {
     "http": ["api.github.com"],

@@ -1,12 +1,14 @@
 # OrbiPin examples
 
-These programs use the same API available to any connected agent. Run the commands from the repository root with Node.js 18 or later. In Settings, create an agent for the examples and set `ORBIPIN_TOKEN` to the bearer token in its private Skill. You can revoke this agent independently.
+These programs use the same API available to any connected agent. Run the commands from the repository root with Node.js 18 or later. In OrbiPin, use **+ → Connect Agent** for the examples and set `ORBIPIN_TOKEN` to the bearer token in its private Skill. You can revoke this agent independently.
 
 ```sh
 export ORBIPIN_URL=https://orbipin.oines.dev
 ```
 
-The deployment script creates or updates the named program and queues one manual run. Passing `--config` replaces its saved configuration on a successful run. Omitting the flag keeps the previous configuration. Scheduled runs and button taps also keep that configuration.
+The deployment script creates or updates the named program. It queues one manual run if the program is enabled. A disabled program stays disabled. Passing `--config` replaces its saved configuration on a successful run. Omitting the flag keeps the previous configuration. Scheduled runs and button taps also keep that configuration.
+
+Each [manifest](campus-schedule/manifest.json) defines the program name, icon, behavior, button actions, permissions and triggers. To test with sample data first, use the [offline preview tool](../server/cmd/orbipin-check/README.md).
 
 ## 我的课表 · campus-schedule
 
@@ -48,7 +50,7 @@ node examples/deploy.mjs github-release --config '{"repo":"oines/astral","workfl
 
 The program checks the latest workflow run every five minutes. It shows the active step and completed job count on the widget and Live Activity. A failed run shows the failing step and a link to the logs. A successful release ends the card.
 
-Public workflows can be read without a credential. For private workflows or to retry failed jobs, save `GITHUB_TOKEN` under **Settings → External credentials**. Review the deployed source, grant this version access under **Credential access**, and save. A source or permission change requires approval again.
+Public workflows can be read without a credential. For private workflows or to retry failed jobs, save `GITHUB_TOKEN` under **Settings → External credentials**. Open the program, review its permissions and approve **Credential access**. A source or permission change requires approval again.
 
 The retry button requests `rerun-failed-jobs` for the failed run. If the result of the write is uncertain, check GitHub before tapping again. OrbiPin does not automatically replay this write.
 

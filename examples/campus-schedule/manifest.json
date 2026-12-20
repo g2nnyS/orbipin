@@ -1,5 +1,9 @@
 {
   "name": "campus-schedule",
+  "displayName": "我的课表",
+  "symbol": "graduationcap.fill",
+  "behaviors": ["课前倒计时，上课后显示剩余时间。", "上课地点变更时保留原教室。"],
+  "actions": {"mark-arrived": "将这节课标记为已到"},
   "sourceFile": "program.js",
   "permissions": {
     "http": [],
