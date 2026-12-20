@@ -81,7 +81,6 @@ func (srv *Server) routes() {
 		m.HandleFunc(method+" /api/v1/cards/{id}", srv.auth([]string{"admin", "device"}, srv.handleCard))
 	}
 
-	m.HandleFunc("GET /api/v1/cards/removed", srv.auth(adminOnly, srv.handleRemovedCards))
 	m.HandleFunc("GET /api/v1/surfaces", srv.auth(agentOrAdmin, srv.handleListSurfaces))
 	m.HandleFunc("POST /api/v1/surfaces", srv.auth(agentOrAdmin, srv.handlePublishSurface))
 	m.HandleFunc("GET /api/v1/surfaces/{id}", srv.auth(agentOrAdmin, srv.handleGetSurface))

@@ -145,7 +145,7 @@ func (tx *transaction) checkAdditionalSurfaces(inserts int) error {
 		return nil
 	}
 	var count int
-	if err := tx.QueryRow("SELECT count(*) FROM surfaces WHERE workspace_id=?", tx.db.scope).Scan(&count); err != nil {
+	if err := tx.QueryRow("SELECT count(*) FROM surfaces WHERE workspace_id=? AND status!='retiring'", tx.db.scope).Scan(&count); err != nil {
 		return err
 	}
 	if count+inserts > MaxSurfaces {

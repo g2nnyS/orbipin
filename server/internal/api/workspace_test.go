@@ -40,29 +40,18 @@ func TestWorkspaceBoundaryAndNativeOnlyServer(t *testing.T) {
 	}
 }
 
-func TestPrivateManagementRequestsAndRestoringHiddenCards(t *testing.T) {
+func TestPrivateManagementRequestsAndPermanentCardDeletion(t *testing.T) {
 	e := newTestEnv(t)
 	owner := e.pairWithCode(e.managementCode(false), true)
 	agent := e.newAgentToken("test")
 	path := "/api/v1/cards/removed"
-	e.mustStatus(403, "GET", path, owner.Token, nil)
-	e.mustStatus(403, "GET", path, agent, nil)
-	publish := func() map[string]any {
-		return e.mustStatus(201, "POST", "/api/v1/surfaces", agent, plainCard("widget"))
-	}
-	sf := publish()
+	e.mustStatus(404, "GET", path, owner.ManagementToken, nil)
+	sf := e.mustStatus(201, "POST", "/api/v1/surfaces", agent, plainCard("widget"))
 	card := "/api/v1/cards/" + sf["cardId"].(string)
+	e.mustStatus(403, "DELETE", card, agent, nil)
 	e.mustStatus(204, "DELETE", card, owner.Token, nil)
-	e.mustStatus(200, "POST", "/api/v1/surfaces/"+sf["id"].(string)+"/end", agent, nil)
-	hidden := e.mustStatus(200, "GET", path, owner.ManagementToken, nil)["surfaces"].([]any)
-	if len(hidden) != 1 || hidden[0].(map[string]any)["removed"] != true {
-		t.Fatal("lost hidden card between publications")
-	}
-	e.mustStatus(403, "PATCH", card, owner.Token, `{"removed":false}`)
-	e.mustStatus(200, "PATCH", card, owner.ManagementToken, `{"removed":false}`)
-	if publish()["removed"] == true {
-		t.Fatal("restored card still hidden")
-	}
+	e.mustStatus(404, "GET", "/api/v1/surfaces/"+sf["id"].(string), agent, nil)
+	e.mustStatus(400, "PATCH", card, owner.ManagementToken, `{"removed":false}`)
 	wsURL := "ws" + strings.TrimPrefix(e.httpSrv.URL, "http") + "/api/v1/ws?token=" + owner.ManagementToken
 	c, r, err := websocket.DefaultDialer.Dial(wsURL, nil)
 	if c != nil {

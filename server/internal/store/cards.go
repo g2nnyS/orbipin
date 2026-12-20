@@ -69,8 +69,27 @@ func (s *Store) PresentedSurface(id string) (*model.Surface, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.enrichedSurface(sf)
+}
+
+// A content-free routing row must be accessible only to the push dispatcher.
+func (s *Store) DeliverySurface(id string) (*model.Surface, error) {
+	sf, err := scanSurface(s.db.QueryRow("SELECT "+surfaceCols+" FROM surfaces WHERE id=?", id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrSurfaceNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if sf.Status == "retiring" {
+		return sf, nil
+	}
+	return s.enrichedSurface(sf)
+}
+
+func (s *Store) enrichedSurface(sf *model.Surface) (*model.Surface, error) {
 	list := []model.Surface{*sf}
-	if err = s.Enrich(list); err != nil {
+	if err := s.Enrich(list); err != nil {
 		return nil, err
 	}
 	return &list[0], nil
@@ -101,9 +120,6 @@ func (s *Store) SetCardPreferences(id string, in model.CardPatch) error {
 	if in.Paused != nil {
 		paused = *in.Paused
 	}
-	if in.Removed != nil {
-		removed = *in.Removed
-	}
 	if in.Locations != nil {
 		raw, err := json.Marshal(*in.Locations)
 		if err != nil {
@@ -112,7 +128,7 @@ func (s *Store) SetCardPreferences(id string, in model.CardPatch) error {
 		locations = string(raw)
 	}
 	if err = tx.changeWidgets(func() error {
-		_, err := tx.Exec("UPDATE card_preferences SET paused=?,removed=?,locations=? WHERE card_id=?", boolInt(paused), boolInt(removed), locations, id)
+		_, err := tx.Exec("UPDATE card_preferences SET paused=?,locations=? WHERE card_id=?", boolInt(paused), locations, id)
 		return err
 	}); err != nil {
 		return err
@@ -161,26 +177,4 @@ func queueChanged(tx *transaction, field, id string, resume bool) error {
 		}
 	}
 	return nil
-}
-
-// Removed cards may outlive their most recent activity. Return all matching
-// presentations, even if none of them is currently active.
-func (s *Store) RemovedSurfaces() ([]model.Surface, error) {
-	rows, err := s.db.Query("SELECT " + surfaceCols + " FROM surfaces WHERE card_id IN (SELECT card_id FROM card_preferences WHERE removed=1) ORDER BY updated_at DESC")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []model.Surface{}
-	for rows.Next() {
-		sf, err := scanSurface(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, *sf)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return out, s.Enrich(out)
 }

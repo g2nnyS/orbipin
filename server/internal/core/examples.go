@@ -35,10 +35,8 @@ func (s *Service) InstallExample(id, language string) (store.ExampleInstallation
 		err = apperr.New(409, "surface_limit", store.ErrSurfaceLimit.Error())
 	case errors.Is(err, store.ErrProgramDisabled):
 		err = apperr.Conflict("program_disabled", "program is disabled")
-	case errors.Is(err, store.ErrCardRemoved):
-		err = apperr.Conflict("card_removed", "restore this card from Removed Cards")
 	case errors.Is(err, store.ErrCardPaused):
-		err = apperr.Conflict("card_paused", "resume this card from the library")
+		err = apperr.Conflict("card_paused", "resume this card in its program")
 	case err != nil:
 		err = queueError(programError(err))
 	case result.Created:

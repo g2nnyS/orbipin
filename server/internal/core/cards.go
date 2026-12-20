@@ -11,8 +11,8 @@ import (
 
 // Preferences apply to every presentation of a card, independently of its JS producer.
 func (s *Service) PatchCard(id string, patch model.CardPatch) error {
-	if patch.Paused == nil && patch.Locations == nil && patch.Removed == nil {
-		return apperr.BadRequest("invalid_patch", "expected paused, locations or removed")
+	if patch.Paused == nil && patch.Locations == nil {
+		return apperr.BadRequest("invalid_patch", "expected paused or locations")
 	}
 	if patch.Locations != nil {
 		seen := map[string]bool{}

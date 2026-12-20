@@ -192,15 +192,20 @@ func TestCardPreferencesSurviveRepublishAndRestart(t *testing.T) {
 		t.Fatal("direct publication should not run a program")
 	}
 	e.mustStatus(204, "DELETE", path, token, nil)
-	publish("live_activity")
+	e.restart()
 	if len(state()) != 0 {
-		t.Fatal("removed card returned on refresh")
+		t.Fatal("deleted output returned")
+	}
+	for _, row := range []map[string]any{widget, live} {
+		e.mustStatus(404, "GET", "/api/v1/surfaces/"+row["id"].(string), agent, nil)
 	}
 	e.mustStatus(404, "POST", "/api/v1/actions", token, act)
-	e.mustStatus(200, "PATCH", path, testAdminToken, `{"removed":false,"locations":[]}`)
-	if restored := state(); len(restored) != 2 || len(restored[0].(map[string]any)["locations"].([]any)) != 0 {
-		t.Fatal("restore in app only failed")
+	e.mustStatus(404, "DELETE", path, token, nil)
+	fresh := publish("live_activity")
+	if fresh["id"] == live["id"] || len(state()) != 1 {
+		t.Fatal("new publication inherited deleted output")
 	}
+
 }
 
 func TestSecretApprovalBelongsToReviewedCode(t *testing.T) {

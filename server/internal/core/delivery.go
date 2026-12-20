@@ -117,7 +117,7 @@ func (d *dispatcher) send(ctx context.Context, w store.Delivery) error {
 	if dev.RevokedAt != nil {
 		return nil
 	}
-	sf, err := d.db.PresentedSurface(w.SurfaceID)
+	sf, err := d.db.DeliverySurface(w.SurfaceID)
 	if err != nil {
 		return err
 	}
@@ -201,6 +201,9 @@ func (d *dispatcher) deliver(ctx context.Context, deviceID string, sf *model.Sur
 		} else {
 			status, msg = "sent", ""
 		}
+	}
+	if sf.Status == "retiring" {
+		return sendErr
 	}
 	if err := d.db.RecordDelivery(deviceID, sf.ID, sf.Cycle, kind, token, status, msg, len(payload)); err != nil {
 		return fmt.Errorf("record delivery: %w", err)

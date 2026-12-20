@@ -10,7 +10,6 @@ import (
 )
 
 var (
-	ErrCardRemoved    = errors.New("card was removed")
 	ErrCardPaused     = errors.New("card is paused")
 	ErrExampleChanged = errors.New("example changed before its first run")
 )
@@ -133,7 +132,7 @@ func (tx *transaction) exampleActive(programID string, now int64) (bool, error) 
 	case err != nil:
 		return false, err
 	case removed:
-		return false, ErrCardRemoved
+		return false, ErrNameTaken
 	case paused:
 		return false, ErrCardPaused
 	}

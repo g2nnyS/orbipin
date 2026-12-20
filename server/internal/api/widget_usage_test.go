@@ -82,9 +82,8 @@ func TestHostedWidgetUsageAndPolicy(t *testing.T) {
 	e.mustStatus(204, "DELETE", card, admin, nil)
 	check(0)
 	e.mustStatus(201, "POST", surfaces, admin, publish("extra", "extra"))
-	if out := e.mustStatus(409, "PATCH", card, admin, map[string]bool{"removed": false}); errCode(out) != "widget_limit" {
-		t.Fatal("restore did not enforce allowance", out)
-	}
+	e.mustStatus(404, "GET", surfaces+"/"+first["id"].(string), admin, nil)
+	e.mustStatus(404, "PATCH", card, admin, map[string]bool{"paused": false})
 
 	// An async invocation already returned 202. Its only authoritative outcome
 	// is the terminal job and failure event; the JS state must be absent.

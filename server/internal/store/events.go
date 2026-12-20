@@ -20,8 +20,19 @@ func (s *Store) InsertEvent(e *model.Event) error {
 	if e.Level == "" {
 		e.Level = "info"
 	}
-	_, err := s.db.Exec(`INSERT INTO events(id, type, level, program_id, surface_id, device_id, message, data, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		e.ID, e.Type, e.Level, e.ProgramID, e.SurfaceID, e.DeviceID, e.Message, string(e.Data), now)
+	// A job or push can finish after the owner deletes its program.
+	query := `INSERT INTO events(id, type, level, program_id, surface_id, device_id, message, data, created_at)
+ SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE TRUE`
+	args := []any{e.ID, e.Type, e.Level, e.ProgramID, e.SurfaceID, e.DeviceID, e.Message, string(e.Data), now}
+	if e.ProgramID != nil {
+		query += " AND EXISTS (SELECT 1 FROM programs WHERE id=?)"
+		args = append(args, *e.ProgramID)
+	}
+	if e.SurfaceID != nil {
+		query += " AND EXISTS (SELECT 1 FROM surfaces WHERE id=? AND status!='retiring')"
+		args = append(args, *e.SurfaceID)
+	}
+	_, err := s.db.Exec(query, args...)
 	return err
 }
 

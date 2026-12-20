@@ -173,7 +173,7 @@ type CardMetadata struct {
 	CardSymbol      string       `json:"cardSymbol,omitempty"`
 	Paused          bool         `json:"paused"`
 	ProgramDisabled bool         `json:"programDisabled,omitempty"`
-	Removed         bool         `json:"removed,omitempty"`
+	Removed         bool         `json:"-"`
 	Locations       []string     `json:"locations"`
 	ProgramName     string       `json:"programName,omitempty"`
 	Rule            string       `json:"rule,omitempty"`

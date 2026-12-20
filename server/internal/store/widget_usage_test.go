@@ -73,7 +73,6 @@ func TestWidgetUsageByCardAndPreference(t *testing.T) {
 		disable, enable model.CardPatch
 	}{
 		{"paused", model.CardPatch{Paused: &on}, model.CardPatch{Paused: &off}},
-		{"removed", model.CardPatch{Removed: &on}, model.CardPatch{Removed: &off}},
 		{"location", model.CardPatch{Locations: &hide}, model.CardPatch{Locations: &show}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

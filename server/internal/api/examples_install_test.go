@@ -98,10 +98,12 @@ func TestExamplesInstallAndRestart(t *testing.T) {
 			if code := errCode(install(409, "en")); code != "card_paused" {
 				t.Fatal(code)
 			}
-			e.mustStatus(204, "DELETE", path, testAdminToken, nil)
-			if code := errCode(install(409, "en")); code != "card_removed" {
+			if code := errCode(e.mustStatus(409, "DELETE", path, testAdminToken, nil)); code != "program_card" {
 				t.Fatal(code)
 			}
+			e.mustStatus(204, "DELETE", "/api/v1/programs/"+pid, testAdminToken, nil)
+			e.mustStatus(404, "GET", "/api/v1/surfaces/"+initial.ID, testAdminToken, nil)
+
 			if n, err := e.svc.ExecuteDueJobs(t.Context(), 10); n != 0 || err != nil {
 				t.Fatal("queued hidden example", n, err)
 			}

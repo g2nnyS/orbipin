@@ -56,8 +56,18 @@ func (s *Store) CompleteDelivery(d Delivery, retryAt int64) error {
 		_, err := s.db.Exec("UPDATE delivery_queue SET attempts=attempts+1,due=? WHERE seq=?", retryAt, d.Sequence)
 		return err
 	}
-	_, err := s.db.Exec("DELETE FROM delivery_queue WHERE seq=?", d.Sequence)
-	return err
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.Exec("DELETE FROM delivery_queue WHERE seq=?", d.Sequence); err != nil {
+		return err
+	}
+	if err = tx.clearRetired(d.SurfaceID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) InsertDelivery(deviceID, surfaceID, kind, token, status, msg string, size int) error {
@@ -70,7 +80,8 @@ func (s *Store) InsertDelivery(deviceID, surfaceID, kind, token, status, msg str
 
 func (s *Store) RecordDelivery(deviceID, surfaceID string, cycle int, kind, token, status, msg string, size int) error {
 	_, err := s.db.Exec(`INSERT INTO delivery_logs(id,device_id,surface_id,cycle,kind,token_suffix,status,error,payload_bytes,created_at)
- VALUES(?,?,?,?,?,?,?,?,?,?)`, NewID("dlv"), deviceID, surfaceID, cycle, kind, tokenSuffix(token), status, msg, size, model.NowMs())
+ SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM surfaces WHERE id=? AND status!='retiring')`,
+		NewID("dlv"), deviceID, surfaceID, cycle, kind, tokenSuffix(token), status, msg, size, model.NowMs(), surfaceID)
 	return err
 }
 

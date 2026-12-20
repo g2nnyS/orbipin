@@ -45,7 +45,7 @@ func scanSurface(row rowScanner) (*model.Surface, error) {
 }
 
 func (s *Store) GetSurface(id string) (*model.Surface, error) {
-	sf, err := scanSurface(s.db.QueryRow(`SELECT `+surfaceCols+` FROM surfaces WHERE id = ?`, id))
+	sf, err := scanSurface(s.db.QueryRow(`SELECT `+surfaceCols+` FROM surfaces WHERE id = ? AND status!='retiring'`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrSurfaceNotFound
 	}
@@ -56,10 +56,10 @@ func (s *Store) ListSurfaces(status string, limit int) ([]model.Surface, error) 
 	if limit <= 0 || limit > 500 {
 		limit = 200
 	}
-	q := `SELECT ` + surfaceCols + ` FROM surfaces`
+	q := `SELECT ` + surfaceCols + ` FROM surfaces WHERE status!='retiring'`
 	args := []any{}
 	if status != "" {
-		q += ` WHERE status = ?`
+		q += ` AND status = ?`
 		args = append(args, status)
 	}
 	q += ` ORDER BY updated_at DESC LIMIT ?`
