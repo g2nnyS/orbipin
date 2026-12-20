@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"strconv"
 	"strings"
@@ -49,7 +50,11 @@ func (db workspaceDB) bind(q string) string {
 // of the original store without serializing unrelated tenants. Transaction-local
 // settings disappear on both commit and rollback, including after driver errors.
 func (db workspaceDB) begin(write bool) (*transaction, error) {
-	tx, err := db.pool.Begin()
+	return db.beginContext(context.Background(), write)
+}
+
+func (db workspaceDB) beginContext(ctx context.Context, write bool) (*transaction, error) {
+	tx, err := db.pool.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +64,7 @@ func (db workspaceDB) begin(write bool) (*transaction, error) {
 			query += " FOR NO KEY UPDATE"
 		}
 		var scope string
-		if err := tx.QueryRow(query, db.scope).Scan(&scope); err != nil {
+		if err := tx.QueryRowContext(ctx, query, db.scope).Scan(&scope); err != nil {
 			tx.Rollback()
 			return nil, err
 		}

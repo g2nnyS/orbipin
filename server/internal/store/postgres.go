@@ -16,12 +16,16 @@ import (
 // Postgres owns the only pool. Its directory API returns workspace IDs, never
 // user data. The caller must still authenticate with the selected Store.
 type Postgres struct {
-	pool  *sql.DB
-	vault *Vault
+	pool      *sql.DB
+	vault     *Vault
+	retention retentionCursor
 }
 
 //go:embed postgres.sql
 var initialSchema string
+
+//go:embed postgres_retention.sql
+var retentionSchema string
 
 func OpenPostgres(ctx context.Context, dsn string) (*Postgres, error) {
 	if strings.TrimSpace(dsn) == "" {
@@ -72,17 +76,18 @@ func (p *Postgres) migrate(ctx context.Context) error {
 	if err = tx.QueryRowContext(ctx, "SELECT coalesce(max(version),0) FROM orbipin_migrations").Scan(&version); err != nil {
 		return err
 	}
-	switch version {
-	case 0:
-		if _, err = tx.ExecContext(ctx, initialSchema); err != nil {
-			return err
-		}
-		if _, err = tx.ExecContext(ctx, "INSERT INTO orbipin_migrations VALUES(1)"); err != nil {
-			return err
-		}
-	case 1:
-	default:
+	migrations := []string{initialSchema, retentionSchema}
+	if version < 0 || version > len(migrations) {
 		return fmt.Errorf("unsupported PostgreSQL schema version %d", version)
+	}
+	for version < len(migrations) {
+		if _, err = tx.ExecContext(ctx, migrations[version]); err != nil {
+			return fmt.Errorf("apply migration %d: %w", version+1, err)
+		}
+		version++
+		if _, err = tx.ExecContext(ctx, "INSERT INTO orbipin_migrations VALUES($1)", version); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

@@ -222,3 +222,62 @@ func TestPostgresAutomationAndDelivery(t *testing.T) {
 	_, err = a.DeleteProgram(task.ID)
 	mustPG(t, err)
 }
+
+func TestPostgresRetentionKeepsLeasesReceiptsAndIdempotency(t *testing.T) {
+	p := pgDirectory(t)
+	a, _ := account(t, p)
+	sess, err := a.RegisterDevice(model.Device{Name: "Phone", Platform: "ios"})
+	mustPG(t, err)
+	task, err := a.CreateProgram(CreateProgramData{Name: "retention", Enabled: true, Triggers: []TriggerSpec{{Kind: "action", Enabled: true}}})
+	mustPG(t, err)
+	action := EnqueueJobData{ProgramID: task.ID, TriggerID: &task.Triggers[0].ID, Kind: "action", IdempotencyKey: "action", RunAtMs: 100}
+	actionID, _, err := a.EnqueueJob(action)
+	mustPG(t, err)
+	mustPG(t, a.SkipAttempt(claimJobs(t, a, 100, 1)[0], "finished"))
+	finished := queueTestJob(t, a, task.ID)
+	mustPG(t, a.SkipAttempt(claimJobs(t, a, 100, 1)[0], "finished"))
+	running := queueTestJob(t, a, task.ID)
+	pending := queueTestJob(t, a, task.ID)
+	claimJobs(t, a, 100, 1)
+	sf := model.Surface{ID: "surface", Status: "active", Cycle: 1, Version: 1, View: []byte("{}"), Presentations: []string{"widget"}, CreatedAt: model.FormatMs(1), UpdatedAt: model.FormatMs(1)}
+	mustPG(t, a.CommitSurfaces([]SurfaceChange{{Surface: sf}}))
+	for _, kind := range []string{"liveactivity_start", "widget_push", "widget_push", "liveactivity_update"} {
+		mustPG(t, a.RecordDelivery(sess.Device.ID, sf.ID, sf.Cycle, kind, "", "sent", "", 0))
+	}
+	mustPG(t, a.InsertEvent(&model.Event{Type: "old"}))
+	for _, stmt := range []string{
+		"UPDATE jobs SET updated_at=5",
+		"UPDATE events SET created_at=5",
+		"UPDATE delivery_logs SET created_at=5",
+	} {
+		_, err = a.db.Exec(stmt)
+		mustPG(t, err)
+	}
+	mustPG(t, a.InsertEvent(&model.Event{Type: "recent"}))
+	mustPG(t, p.Prune(t.Context(), 10))
+	for _, id := range []string{running, pending} {
+		if j, err := a.GetJob(id); err != nil || j == nil {
+			t.Fatalf("live job missing: %v", err)
+		}
+	}
+	if j, err := a.GetJob(finished); err != nil || j != nil {
+		t.Fatalf("terminal job not removed: %v", err)
+	}
+	id, created, err := a.EnqueueJob(action)
+	if err != nil || created || id != actionID {
+		t.Fatal("action replayed after pruning")
+	}
+	events, err := a.ListEvents(model.EventFilter{})
+	if err != nil || len(events) != 1 || events[0].Type != "recent" {
+		t.Fatalf("events: %+v %v", events, err)
+	}
+	started, err := a.Started(sess.Device.ID, sf.ID, 1)
+	if err != nil || !started {
+		t.Fatalf("lost current live activity receipt: %v", err)
+	}
+	var kept int
+	mustPG(t, a.db.QueryRow("SELECT COUNT(*) FROM delivery_logs").Scan(&kept))
+	if kept != 2 {
+		t.Fatalf("expected one receipt per channel, got %d", kept)
+	}
+}
