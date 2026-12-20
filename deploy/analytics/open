@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""Run an ephemeral, loopback-only Grafana with a snapshot of OrbiPin totals."""
+
+import argparse
+import hashlib
+import json
+import os
+import secrets
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+from board import SOURCE, UID, dashboard  # noqa: E402
+
+HERE = Path(__file__).resolve().parent
+LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def fetch(host):
+    if not host or host.startswith("-") or any(c.isspace() for c in host):
+        raise ValueError("expected an SSH host")
+    cmd = [
+        "ssh",
+        "-T",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "-o",
+        "ForwardAgent=no",
+        "-o",
+        "ClearAllForwardings=yes",
+        "-o",
+        "ConnectTimeout=12",
+        host,
+        "python3 -I -B -",
+    ]
+    response = subprocess.run(
+        cmd, input=(HERE / "collect.py").read_bytes(), stdout=subprocess.PIPE, timeout=75, check=True
+    )
+    if len(response.stdout) > 131072:
+        raise ValueError("unexpected report size")
+    return json.loads(response.stdout)
+
+
+def unpack(folder):
+    # Homebrew verifies the bottle on fetch. Compare it to signed formula
+    # metadata again before unpacking an existing cache into our private dir.
+    brew = shutil.which("brew")
+    if not brew:
+        raise RuntimeError("需要 Homebrew。请先安装 Homebrew，再运行此命令。")
+    env = dict(
+        os.environ,
+        HOMEBREW_NO_AUTO_UPDATE="1",
+        HOMEBREW_NO_ANALYTICS="1",
+        HOMEBREW_NO_INSTALL_CLEANUP="1",
+        HOMEBREW_NO_ENV_HINTS="1",
+    )
+
+    def info(*args):
+        return subprocess.check_output([brew, *args, "grafana"], env=env, text=True)
+
+    formula = json.loads(info("info", "--json=v2"))["formulae"][0]
+    archive = Path(info("--cache", "--force-bottle").strip())
+    if not archive.is_file():
+        print("首次启动需要下载 Grafana OSS。仅下载 Homebrew 预编译包，不安装系统服务。", flush=True)
+        subprocess.run([brew, "fetch", "--force-bottle", "grafana"], env=env, check=True)
+    sha = hashlib.sha256()
+    with archive.open("rb") as stream:
+        for part in iter(lambda: stream.read(1 << 20), b""):
+            sha.update(part)
+    bottles = formula["bottle"]["stable"]["files"].values()
+    if not any(f["sha256"] == sha.hexdigest() for f in bottles):
+        raise RuntimeError("Grafana 校验未通过。请检查 Homebrew 中的 Grafana 缓存和版本。")
+    dest = folder / "grafana"
+    dest.mkdir()
+    subprocess.run(["tar", "-xzf", str(archive), "--strip-components", "2", "-C", str(dest)], check=True)
+    if not (dest / "share/grafana/conf/defaults.ini").is_file() or not (dest / "bin/grafana").is_file():
+        raise RuntimeError("Homebrew 发行包结构发生变化，未启动 Grafana。")
+    return dest
+
+
+def provision(folder, board):
+    store = folder / "boards"
+    store.mkdir()
+    (store / "orbipin.json").write_text(
+        json.dumps(board, ensure_ascii=False, allow_nan=False), encoding="utf8"
+    )
+    config = folder / "provisioning"
+    for kind in ("datasources", "dashboards", "alerting", "plugins", "access-control", "appmanifests"):
+        (config / kind).mkdir(parents=True)
+    (config / "datasources" / "aggregate.yaml").write_text(
+        json.dumps(
+            {
+                "apiVersion": 1,
+                "datasources": [
+                    {**SOURCE, "name": "OrbiPin", "access": "proxy", "isDefault": True, "editable": False}
+                ],
+            }
+        )
+    )
+    (config / "dashboards" / "overview.yaml").write_text(
+        json.dumps(
+            {
+                "apiVersion": 1,
+                "providers": [
+                    {
+                        "name": "OrbiPin",
+                        "type": "file",
+                        "orgId": 1,
+                        "allowUiUpdates": False,
+                        "disableDeletion": True,
+                        "options": {"path": str(store)},
+                    }
+                ],
+            }
+        )
+    )
+    return config
+
+
+def choose_port():
+    with socket.socket() as server:
+        server.bind(("127.0.0.1", 0))
+        return server.getsockname()[1]
+
+
+def start(folder, grafana, config, port):
+    origin = f"http://127.0.0.1:{port}"
+    env = {
+        "HOME": str(folder),
+        "PATH": "/usr/bin:/bin",
+        "TMPDIR": str(folder),
+        "LANG": "en_US.UTF-8",
+        "GF_PATHS_DATA": str(folder / "data"),
+        "GF_PATHS_PLUGINS": str(folder / "plugins"),
+        "GF_PATHS_PROVISIONING": str(config),
+        "GF_PATHS_LOGS": str(folder / "logs"),
+        "GF_SERVER_HTTP_PORT": str(port),
+        "GF_SERVER_ROOT_URL": origin + "/",
+        "GF_SECURITY_ADMIN_PASSWORD": secrets.token_hex(32),
+        "GF_SECURITY_SECRET_KEY": secrets.token_hex(32),
+        "HTTP_PROXY": "http://127.0.0.1:9",
+        "HTTPS_PROXY": "http://127.0.0.1:9",
+        "NO_PROXY": "127.0.0.1",
+    }
+    args = [
+        str(grafana / "bin/grafana"),
+        "server",
+        "--homepath",
+        str(grafana / "share/grafana"),
+        "--config",
+        str(HERE / "local.ini"),
+    ]
+    with (folder / "grafana.log").open("w") as log:
+        return subprocess.Popen(
+            args, cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT
+        )
+
+
+def ready(process, port):
+    origin = f"http://127.0.0.1:{port}"
+    until = time.monotonic() + 60
+    while time.monotonic() < until and process.poll() is None:
+        try:
+            with LOCAL.open(origin + "/api/dashboards/uid/" + UID, timeout=2) as response:
+                board = json.load(response)["dashboard"]
+            with LOCAL.open(origin + "/api/datasources/uid/" + SOURCE["uid"], timeout=2) as response:
+                datasource = json.load(response)
+            if board["uid"] == UID and board["panels"] and datasource["type"] == SOURCE["type"]:
+                return origin + "/d/" + UID + "/orbipin?kiosk"
+            time.sleep(0.3)
+        except (urllib.error.URLError, TimeoutError):
+            time.sleep(0.3)
+    raise RuntimeError("本机 Grafana 启动或加载仪表盘失败。")
+
+
+def main():
+    args = argparse.ArgumentParser(description="打开 OrbiPin 的本机只读 Grafana 面板，Ctrl+C 退出。")
+    args.add_argument(
+        "host", nargs="?", default=os.getenv("ORBIPIN_SSH_HOST"), help="SSH 主机或 ORBIPIN_SSH_HOST"
+    )
+    args.add_argument("--no-open", action="store_true", help="只打印本机链接，不自动打开浏览器")
+    args.add_argument("--check", action="store_true", help="检查数据源和仪表盘加载，完成后退出")
+    opts = args.parse_args()
+    if not opts.host:
+        args.error("请指定有权读取汇总报表的 SSH 主机。")
+    os.umask(0o077)
+    with tempfile.TemporaryDirectory(prefix="orbipin-analytics-", dir="/tmp") as temp:
+        folder = Path(temp)
+        grafana = unpack(folder)
+        print("正在读取服务器汇总并启动本机 Grafana…", flush=True)
+        config = provision(folder, dashboard(fetch(opts.host)))
+        port = choose_port()
+        proc = start(folder, grafana, config, port)
+        try:
+            url = ready(proc, port)
+            if opts.check:
+                print("汇总读取、数据源和仪表盘检查通过。")
+                return
+            print(f"{url}\n此页为启动时的快照。按 Ctrl+C 关闭并清理本机数据。", flush=True)
+            if not opts.no_open:
+                subprocess.run(["/usr/bin/open", url], check=True)
+            if proc.wait() != 0:
+                raise RuntimeError("Grafana 已意外退出。")
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    signal.signal(signal.SIGHUP, signal.default_int_handler)
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass
+    except RuntimeError as err:
+        sys.exit(str(err))
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        sys.exit("无法启动。请检查 SSH、日报格式、Homebrew 和可用磁盘空间。")
