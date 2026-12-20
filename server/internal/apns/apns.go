@@ -231,7 +231,8 @@ func LiveActivityPayload(event string, attrs LiveActivityAttributes, state LiveA
 		"content-state": state,
 	}
 	if event == "end" {
-		// Keep the final state visible briefly; the app removes it explicitly when it can.
+		// Match the native immediate dismissal policy, especially after a pause.
+		aps["dismissal-date"] = time.Now().Unix() - 1
 	}
 	if includeStartFields {
 		aps["attributes-type"] = "OrbiPinActivityAttributes"

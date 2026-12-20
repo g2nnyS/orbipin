@@ -4,7 +4,7 @@ import "sync"
 
 // Bus is an in-process fan-out for WebSocket messages.
 type Bus struct {
-	mu     sync.RWMutex
+	mu     sync.Mutex
 	subs   map[int]chan map[string]any
 	nextID int
 }
@@ -33,12 +33,16 @@ func (b *Bus) Subscribe() (<-chan map[string]any, func()) {
 
 // Publish delivers a message without blocking the caller.
 func (b *Bus) Publish(msg map[string]any) {
-	b.mu.RLock()
-	defer b.mu.RUnlock()
-	for _, ch := range b.subs {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for id, ch := range b.subs {
 		select {
 		case ch <- msg:
 		default:
+			// A dropped invalidation could leave a removed card visible forever.
+			// Disconnect lagging consumers so they fetch a fresh snapshot.
+			delete(b.subs, id)
+			close(ch)
 		}
 	}
 }
