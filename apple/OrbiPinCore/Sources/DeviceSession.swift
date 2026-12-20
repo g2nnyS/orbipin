@@ -59,8 +59,23 @@ public final class DeviceSession: ObservableObject {
 
     public func start() {
         guard isSignedIn else { return }
+        // A returning app must reconcile ActivityKit even if the current
+        // snapshot is identical to the one last displayed.
+        hasPublished = false
         if connection == .disconnected { connectSocket() }
         Task { await refresh() }
+    }
+
+    /// Stop foreground presence without ending the signed-in device session.
+    public func stopForegroundSync() {
+        socket.stop()
+    }
+
+    /// A push can launch the process before the first unlock after a reboot.
+    public func resumeAfterUnlock() {
+        if !isSignedIn && store.isSignedIn {
+            isSignedIn = true
+        }
     }
 
     public func signIn(with proof: AppleProof, device: DeviceRegistration) async throws {

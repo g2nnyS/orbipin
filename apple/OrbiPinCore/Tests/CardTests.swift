@@ -235,8 +235,81 @@ final class CardTests: XCTestCase {
         XCTAssertEqual(card.primary.view.root.kind.children.count, 2)
     }
 
+    func testFallbackRequiresAStillVisibleActivityAndAnActiveApp() {
+        var plan = ActivityReconciliation()
+        var surface = sample(id: "course", widget: false)
+        plan.refresh([surface])
+        XCTAssertNil(plan.fallback("course", foreground: false, alreadyRunning: false))
+        XCTAssertNil(plan.fallback("course", foreground: true, alreadyRunning: true))
+        surface.version = 2
+        plan.refresh([surface])
+        XCTAssertEqual(plan.fallback("course", foreground: true, alreadyRunning: false)?.version, 2)
+        surface.paused = true
+        plan.refresh([surface])
+        XCTAssertNil(plan.fallback("course", foreground: true, alreadyRunning: false))
+        surface.paused = false
+        surface.expiresAt = "2000-01-01T00:00:00Z"
+        plan.refresh([surface])
+        XCTAssertNil(plan.fallback("course", foreground: true, alreadyRunning: false))
+    }
+
+    func testInitialMissingSnapshotDoesNotEndNewPushToStart() {
+        var plan = ActivityReconciliation()
+        plan.refresh([])
+        XCTAssertFalse(plan.shouldEnd(activityID: "pushed", surfaceID: "s", version: 2))
+        plan.refresh([sample(id: "s", version: 2, widget: false)])
+        for id in ["confirmed", "newer"] {
+            XCTAssertFalse(plan.shouldEnd(activityID: id, surfaceID: "s", version: 2))
+        }
+        plan.refresh([])
+        XCTAssertTrue(plan.shouldEnd(activityID: "confirmed", surfaceID: "s", version: 2))
+        XCTAssertFalse(plan.shouldEnd(activityID: "newer", surfaceID: "s", version: 3))
+        XCTAssertFalse(plan.shouldEnd(activityID: "replacement", surfaceID: "s", version: 3))
+    }
+
+    @MainActor
+    func testActivityTokenUploadRetriesOnlyTransientFailures() async throws {
+        var calls = 0
+        try await ActivityRegistrations.send {
+            calls += 1
+            if calls == 1 { throw OrbiPinError.transport("transient") }
+        }
+        XCTAssertEqual(calls, 2)
+        do {
+            try await ActivityRegistrations.send {
+                calls += 1
+                throw OrbiPinError.server(status: 401, code: "unauthorized", message: "")
+            }
+            XCTFail("Expected a revoked device to be rejected")
+        } catch {
+            XCTAssertEqual(calls, 3)
+        }
+    }
+
+    @MainActor
+    func testBackgroundRetainsDeviceCredentialsAndReconcilesOnReturn() async throws {
+        let store = try signedInStore()
+        defer { store.clearAll() }
+        let latest = ActiveSurface(device: Device(id: "local", name: "Phone", platform: "ios"),
+                                   surfaces: [sample(id: "live", widget: false)])
+        let session = DeviceSession(store: store) { _ in latest }
+        await session.refresh()
+        let published = expectation(description: "Same snapshot is reconciled after foregrounding")
+        session.onSurfacesReplaced = { _ in published.fulfill() }
+        session.start()
+        // Stop before the connection loop runs, as in a quick background transition.
+        session.stopForegroundSync()
+        XCTAssertEqual(session.connection, .disconnected)
+        XCTAssertTrue(session.isSignedIn)
+        XCTAssertNotNil(session.makeClient())
+        XCTAssertEqual(store.loadSurfaces(), latest.surfaces)
+        await fulfillment(of: [published], timeout: 2)
+        XCTAssertEqual(session.connection, .disconnected)
+    }
+
     func testActivityTokensAreRegisteredOncePerActivityAndRetriedAfterFailure() {
         var registration = ActivityRegistrations()
+        XCTAssertFalse(registration.claim("activity-1", token: ""))
         XCTAssertTrue(registration.claim("activity-1", token: "initial"))
         XCTAssertFalse(registration.claim("activity-1", token: "initial"))
         XCTAssertTrue(registration.claim("activity-1", token: "rotated"))

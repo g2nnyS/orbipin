@@ -1,23 +1,15 @@
-import Combine
 import OrbiPinCore
 import UIKit
 import WidgetKit
 
 @MainActor
-final class AppModel: ObservableObject {
+final class AppModel {
     let session: DeviceSession
     private let liveActivities = LiveActivityManager()
-    private var cancellables = Set<AnyCancellable>()
 
     init() {
         let session = DeviceSession()
         self.session = session
-
-        session.objectWillChange
-            .sink { [weak self] _ in
-                self?.objectWillChange.send()
-            }
-            .store(in: &cancellables)
 
         session.onSurfacesReplaced = { [weak self] surfaces in
             WidgetCenter.shared.reloadTimelines(ofKind: "OrbiPinSurface")
@@ -36,13 +28,26 @@ final class AppModel: ObservableObject {
 
     // MARK: - Lifecycle
 
-    func start() async {
+    func observeActivityTokens() {
         guard session.isSignedIn else { return }
         liveActivities.start()
+    }
+
+    func start() async {
+        guard session.isSignedIn else { return }
+        observeActivityTokens()
+        guard UIApplication.shared.applicationState == .active else { return }
+        liveActivities.enterForeground()
         session.start()
         PushRegistrar.shared.register()
         await uploadPendingPushTokens()
-        await liveActivities.registerCurrentTokensIfNeeded()
+    }
+
+    func enterBackground() {
+        // Resident token observers remain useful. A connected WebSocket,
+        // however, tells the service a foreground start is still possible.
+        liveActivities.enterBackground()
+        session.stopForegroundSync()
     }
 
     func disconnect() async {

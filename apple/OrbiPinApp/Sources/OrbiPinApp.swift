@@ -5,22 +5,41 @@ import UIKit
 @main
 struct OrbiPinApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @StateObject private var model = AppModel()
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var model: AppModel { appDelegate.model }
 
     var body: some Scene {
         WindowGroup {
             AccountView(session: model.session, start: model.start, disconnect: model.disconnect)
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { model.enterBackground() }
+        }
     }
 }
 
 /// Receives the APNs device token from UIKit and hands it to `PushRegistrar`.
+@MainActor
 final class AppDelegate: NSObject, UIApplicationDelegate {
+    // A push-to-start wake can launch the process without creating a window.
+    let model = AppModel()
+
     func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
-        true
+        model.observeActivityTokens()
+        return true
+    }
+
+    func applicationProtectedDataDidBecomeAvailable(_ application: UIApplication) {
+        model.session.resumeAfterUnlock()
+        model.observeActivityTokens()
+    }
+
+    func applicationDidEnterBackground(_ application: UIApplication) {
+        model.enterBackground()
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
