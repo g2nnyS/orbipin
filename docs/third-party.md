@@ -1,21 +1,24 @@
 # 第三方依赖
 
-## Go 服务器与命令行
+## 托管服务
 
-运行 `make build` 生成单个 `bin/orbipin`。直接依赖及间接依赖版本见 [go.mod](../go.mod)，模块校验和见 [go.sum](../go.sum)。
+[go.mod](../go.mod) 和 [go.sum](../go.sum) 记录 Go 依赖的版本和模块校验和。
 
-| 直接依赖 | 用途 |
+| 依赖 | 用途 |
 | --- | --- |
-| `modernc.org/sqlite` | 内嵌 SQLite，保存设备、程序、卡片、运行状态与待投递任务 |
-| `github.com/MoeForge/moejs` | 执行自动化脚本。每次调用使用独立运行环境，默认内存上限 32 MiB，超时 8 秒 |
-| `github.com/gorilla/websocket` | 向已授权设备和 Agent 发送实时变更通知 |
-| `github.com/boombuler/barcode/qr` | 在服务器本机生成首次设置和恢复二维码 |
-| `github.com/mattn/go-isatty` | 判断输入和输出是否连接到终端，防止后台启动时自动打印设置链接 |
+| PostgreSQL 17、`github.com/jackc/pgx/v5` | 存储账号、自动化、卡片、任务和投递记录，按工作区实施行级安全策略 |
+| `github.com/golang-jwt/jwt/v5` | 验证 Apple 身份令牌，签发撤销授权所需的客户端令牌 |
+| `github.com/gorilla/websocket` | 向已授权设备和 Agent 发送变更通知 |
+| `github.com/MoeForge/moejs` | 在独立脚本进程内编译和运行 JavaScript |
+| gVisor `runsc` | 为每次执行创建一次性沙箱。配置见[沙箱部署说明](../deploy/sandbox/README.md) |
+| Caddy | HTTPS 终止和 WebSocket 反向代理 |
 
-APNs 客户端使用 Go 标准库处理 HTTP/2、TLS 和签名。未配置 APNs 时，推送记录为跳过。脚本的网络访问另由[出站策略](../server/internal/core/egress.go)控制。
+APNs 客户端使用 Go 标准库处理 HTTP/2、TLS 和签名。脚本通过宿主执行受[出站策略](../server/internal/core/egress.go)限制的网络请求。
+
+本地开发工具 `orbipin-local` 还使用 `modernc.org/sqlite`、`github.com/boombuler/barcode` 和 `github.com/mattn/go-isatty`。托管版[发布包](../deploy/build.sh)不包含该命令。
 
 ## Apple 客户端
 
-客户端使用 Apple 系统框架。SwiftUI、WidgetKit、ActivityKit 和 App Intents 负责界面、小组件、实时活动与按钮操作。Security 提供钥匙串存储。Core Image 在设备上生成邀请二维码，支持扫码的设备使用 VisionKit 和 AVFoundation 识别配对码。
+AuthenticationServices 提供 Apple 登录，Security 提供钥匙串存储。SwiftUI、WidgetKit、ActivityKit 和 App Intents 负责界面、小组件、实时活动与按钮操作。
 
 [XcodeGen 配置](../apple/project.yml)定义工程和目标。XcodeGen 仅用于生成工程，构建及测试步骤见 [Apple 客户端说明](../apple/README.md)。

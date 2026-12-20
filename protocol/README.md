@@ -1,19 +1,18 @@
 # OrbiPin Protocol v1
 
-服务器、Apple 客户端和 Agent Skill 使用同一份协议。HTTP 接口以 `/api/v1` 为前缀，当前服务器报告的版本为 `1.1.0`。JSON 字段使用 camelCase，时间戳使用 RFC 3339 UTC 字符串。部署、升级和管理恢复见[服务器命令](../docs/cli.md)。
+服务器、Apple 客户端和 Agent Skill 使用同一份协议。HTTP 接口以 `/api/v1` 为前缀，当前服务器报告的版本为 `1.1.0`。JSON 字段使用 camelCase，时间戳使用 RFC 3339 UTC 字符串。托管配置与验证见[服务器命令](../docs/cli.md)。
 
 ## 认证与工作区
 
-受保护接口使用请求头 `Authorization: Bearer <token>`。一个服务器实例对应一个工作区。服务器根据凭据确定工作区、角色和设备身份，客户端不能通过请求体或查询参数指定这些权限。
+托管服务基址为 `https://orbipin.oines.dev`。每个 Apple 账号有独立的工作区，同一账号登录的设备共享卡片和自动化。受保护接口使用请求头 `Authorization: Bearer <token>`。服务器根据凭据确定工作区、角色和设备身份。
 
 | 身份 | 凭据 | 权限 |
 | --- | --- | --- |
-| 设备 | 配对响应的 `token`，前缀 `op_dev_` | 获取本机状态、注册推送与实时活动、提交动作、调整展示位置、暂停或移除卡片、解除本机配对 |
-| 管理设备 | 配对响应的 `managementToken`，前缀 `op_mgr_` | 仅在关联设备未撤销且 `isAdmin=true` 时具有管理员权限，包括程序、展示面、事件、设备、Agent、凭据及授权管理 |
-| Agent | 管理员通过 `POST /api/v1/tokens` 创建，前缀 `op_agt_` | 管理同一工作区的程序和展示面，读取事件。不能改卡片展示偏好、签发配对码、管理设备、发放 Agent 令牌或批准凭据授权 |
-| 兼容管理员 | 旧部署保留或显式配置的管理员令牌 | 管理员接口，不绑定设备。新部署默认通过设置链接建立管理设备 |
+| 设备 | 登录响应的 `token`，前缀 `op_dev_` | 获取本机状态、注册推送与实时活动、提交动作、调整展示位置、暂停或移除卡片、退出本机 |
+| 管理员 | 登录响应的 `managementToken`，前缀 `op_mgr_` | 管理本账号的程序、展示面、事件、设备、Agent、凭据及授权 |
+| Agent | 通过 `POST /api/v1/tokens` 创建，前缀 `op_agt_` | 管理同一工作区的程序和展示面，读取事件。不能修改卡片展示偏好、管理设备、发放 Agent 令牌或批准凭据授权 |
 
-**管理设备同时持有两种凭据。** 访问 `/api/v1/device/*`、提交 `POST /api/v1/actions` 时仍使用设备令牌。管理员凭据不能替代设备身份。主应用将管理凭据保存在私有 Keychain 中，小组件和 Intent 只使用设备令牌。
+**同一次登录会签发两种凭据。** 访问 `/api/v1/device/*`、提交 `POST /api/v1/actions` 时使用设备令牌。主应用将管理凭据保存在私有 Keychain 中，小组件和 Intent 只使用设备令牌。详见[账号与设备](#账号与设备)。
 
 无效或已撤销的凭据返回 `401 unauthorized`，有效凭据缺少对应权限返回 `403 forbidden`。API 错误格式如下。
 
@@ -202,7 +201,7 @@
 | `DELETE /api/v1/cards/{cardId}` | 设备、管理员 | 等同设置 `removed=true`，返回 204 |
 | `GET /api/v1/cards/removed` | 管理员 | `{surfaces: Surface[]}`，包括已结束的展示面。客户端按 `cardId` 分组 |
 
-偏好在所有设备间共享。暂停会隐藏展示并拒绝按钮请求，脚本仍可更新卡片。移除后，同一身份的卡片持续隐藏。提交 `{"removed":false}` 可以恢复可见性，不会重启已结束的展示面或停用的程序。使用设备令牌恢复会返回 `403 forbidden`。原生 App 的恢复列表位于管理设备「设置 → 已移除卡片」。仅结束一次展示使用 `POST /api/v1/surfaces/{id}/end`。
+偏好在所有设备间共享。暂停会隐藏展示并拒绝按钮请求，脚本仍可更新卡片。移除后，同一身份的卡片持续隐藏。提交 `{"removed":false}` 可以恢复可见性，不会重启已结束的展示面或停用的程序。使用设备令牌恢复会返回 `403 forbidden`。原生 App 的恢复列表位于「设置 → 已移除卡片」。仅结束一次展示使用 `POST /api/v1/surfaces/{id}/end`。
 
 ## Surface
 
@@ -263,11 +262,11 @@ Apple 端 `OrbiPinActivityAttributes`：
 | 方法与路径 | 说明 |
 | --- | --- |
 | `GET /api/v1/health` | 无需认证，返回 `{"ok":true,"time":"..."}` |
-| `GET /skill.md` 或 `GET /SKILL.md` | 无需认证，返回供 Agent 阅读的 SKILL.md；服务端会把模板中的 `{{ORBIPIN_URL}}`、`{{ORBIPIN_API}}` 替换为当前可访问的 Server 地址（优先 `ORBIPIN_PUBLIC_URL`，否则按请求推导） |
+| `GET /skill.md` 或 `GET /SKILL.md` | 无需认证，返回供 Agent 阅读的 SKILL.md；服务端会把模板中的 `{{ORBIPIN_URL}}`、`{{ORBIPIN_API}}` 替换为托管服务配置的公开地址 |
 | `GET /api/v1/skill` | 无需认证，返回 `{"url": "<base>/skill.md", "markdown": "..."}`，便于 Agent 以 JSON 发现 Skill |
 | `GET /s/{key}/SKILL.md` | 私有 Skill，校验未被吊销的 Agent 凭据，返回当前服务器地址和该凭据。无效时返回 404。响应禁止缓存 |
 
-公开 Skill 只提供 API 用法。管理设备在「设置 → Agent → 接入 Agent」中输入名称并复制指令。App 仅在创建时展示私有链接，但持有者在吊销前可反复读取并使用其中的 Agent 凭据。请勿把私有路径写入日志。反向代理部署时设置 `ORBIPIN_PUBLIC_URL`，否则服务端按请求推导地址。
+公开 Skill 只提供 API 用法。在 App 的「设置 → Agent → 接入 Agent」中输入名称并复制指令。App 仅在创建时展示私有链接，但持有者在吊销前可反复读取并使用其中的 Agent 凭据。请勿把私有路径写入日志。
 
 ### Programs
 
@@ -300,13 +299,14 @@ Apple 端 `OrbiPinActivityAttributes`：
 ```
 
 - `name` 唯一，匹配 `[a-z0-9][a-z0-9-]{1,63}`。
-- `permissions.http` 为主机白名单（允许子域匹配规则：精确主机或 `.example.com` 后缀）；`state` 默认 `true`，`surfaces` 默认 `true`；`secrets` 列出申请读取的凭据名。
-- Trigger `kind`：`interval`（`everySeconds >= 1`）、`cron`（标准 5 段）、`webhook`（生成 `webhookUrl`）、`action`（`actionId`）。
+- `permissions.http` 为主机白名单（允许子域匹配规则：精确主机或 `.example.com` 后缀）；`state` 默认 `true`，`surfaces` 默认 `true`；`secrets` 列出申请使用的凭据名。
+- Trigger `kind`：`interval`（`everySeconds` 为 300 到 2592000 之间的整数）、`cron`（标准 5 段）、`webhook`（生成 `webhookUrl`）、`action`（`actionId`）。
+- 每个账号最多 10 个程序、5 个定时触发器（`interval` 和 `cron` 合计）和 32 个等待或运行中的任务。每个程序最多 8 个触发器。队列满时，新任务可能返回 `429 queue_full`。
 - 程序运行上下文 `ctx`：
 
 ```json
 {
-  "trigger": {"kind": "interval", "id": "trg_...", "config": {}},
+  "trigger": {"kind": "interval", "id": "trg_...", "config": {"everySeconds": 300}},
   "event": {"id": "job_...", "type": "trigger", "payload": {"scheduledAtMs":1797487800000}},
   "jobId": "job_...",
   "now": "2026-12-17T06:10:00Z"
@@ -316,7 +316,7 @@ Apple 端 `OrbiPinActivityAttributes`：
 Program 脚本是 ES Module，必须导出 `export function run(ctx)`（同步执行，宿主提供同步 `orbipin` API）：
 
 ```js
-orbipin.fetch(url, { method?, headers?, body? })   // -> {status, headers, body}
+orbipin.fetch(url, { method?, headers?, body?, credential? })   // -> {status, headers, body}
 orbipin.state.get(key)                              // -> any | null
 orbipin.state.set(key, value)                       // -> true
 orbipin.state.delete(key)                           // -> true
@@ -326,9 +326,23 @@ orbipin.surface.update(id, { title?, presentations?, view?, expiresAt? })  // ->
 orbipin.surface.end(id, { view? })                  // -> Surface
 orbipin.surface.get(id)                             // -> Surface | null
 orbipin.surface.list()                              // -> Surface[]
-orbipin.secret(name)                                // -> string | null
 orbipin.log(message, data?)                         // -> true
 ```
+
+### 通过宿主使用第三方凭据
+
+程序声明 `permissions.http: ["api.github.com"]` 和 `permissions.secrets: ["GITHUB_TOKEN"]`。用户在 App 中保存凭据并批准该程序版本后，脚本用名称引用它。
+
+```js
+const response = orbipin.fetch("https://api.github.com/user", {
+  credential: { name: "GITHUB_TOKEN", type: "bearer" }
+});
+```
+
+- 宿主为 `bearer`（默认）设置 `Authorization: Bearer …`，为 `apiKey` 设置 `X-API-Key`。脚本不能同时指定同名请求头。
+- 引用凭据时，`permissions.http` 必须只包含一个精确主机名，目标必须是该主机的 HTTPS 443 端口。带凭据的请求不会跟随重定向。
+- 未保存凭据或未授权版本时，请求默认失败。仅当目标也支持匿名访问时，才将 `credential.optional` 设为 `true`，允许不带凭据请求。
+- 脚本可处理外部服务的响应，不能读取保存的密钥原文。授权前应核对请求域名和程序用途。
 
 ### Surfaces
 
@@ -352,7 +366,7 @@ orbipin.log(message, data?)                         // -> true
 | 方法与路径 | 说明 |
 | --- | --- |
 | `GET /api/v1/events?limit=100&before=<id>&type=&programId=&surfaceId=` | `{events: Event[]}`，仅管理员与 Agent，按时间倒序。`limit` 范围 1–500，默认 100 |
-| `GET /api/v1/ws` | WebSocket 升级使用 Bearer 请求头。旧版 `?token=` 仅接受 `op_dev_` 设备令牌 |
+| `GET /api/v1/ws` | WebSocket 升级使用 Bearer 请求头。托管服务不接受查询参数中的令牌 |
 
 Event：
 
@@ -370,7 +384,7 @@ Event：
 }
 ```
 
-事件类型：`surface.published`、`surface.updated`、`surface.ended`、`surface.expired`、`action.received`、`program.run`、`program.failed`、`job.skipped`、`program.log`、`delivery`、`device.paired`、`device.token_updated`、`live_activity.started`、`live_activity.ended`。
+事件类型：`surface.published`、`surface.updated`、`surface.ended`、`surface.expired`、`action.received`、`program.run`、`program.failed`、`job.skipped`、`program.log`、`delivery`、`device.signed_in`、`device.token_updated`、`live_activity.started`、`live_activity.ended`。
 
 建立连接后先收到 `{"type":"hello","serverTime":"..."}`。后续消息按连接使用的凭据过滤。
 
@@ -384,47 +398,56 @@ Event：
 
 设备在重连和收到 `cards.changed` 时拉取 `GET /api/v1/device/state`。卡片偏好可以在 Surface 版本不变时更新。客户端按展示面版本合并快照和增量，保留请求期间收到的较新消息。吊销设备或 Agent 会关闭对应连接。仅连接中断不能判定设备失效，应使用本机状态接口重新校验。
 
-### Devices 与配对
+### 账号与设备
 
-| 类型 | 链接格式 | 成功后的权限 |
-| --- | --- | --- |
-| 初始化或恢复 | `orbipin://setup?server=<URL编码的基址>&code=op_setup_...` | 新设备成为管理员 |
-| 邀请设备 | `orbipin://pair?server=<URL编码的基址>&code=<6位数字>` | 普通设备，可由管理员另行提权 |
+1. 向 `POST /api/v1/auth/apple/challenge` 发送空请求，读取 `200 {"nonce":"…"}`。将返回的字符串原样设为 Apple 授权请求的 `nonce`。它只能使用一次，5 分钟后过期。
+2. 将 Apple 返回的 `identityToken` 和 `authorizationCode` 转为 UTF-8 字符串，与 `nonce` 和设备信息一起发送至 `POST /api/v1/auth/apple`。前两步无需 Bearer。
+3. 登录成功后，服务器返回 `200 {device, token, managementToken}`。首次登录自动创建工作区。在其他设备上重复同一流程即可新增设备。
 
-两类码均为一次性，10 分钟有效。配对前向用户展示服务器地址并确认。设置和恢复链接由服务器终端签发，成功签发的新链接会替代上一条设置或恢复链接。恢复码**兑换成功时**撤销所有原管理设备的两种凭据、旧版管理员令牌和未使用的普通邀请码。其他普通设备、Agent 和自动化保留。
+```json
+{
+  "identityToken": "<Apple identity token>",
+  "authorizationCode": "<Apple authorization code>",
+  "nonce": "<challenge nonce>",
+  "device": {
+    "name": "iPhone",
+    "platform": "ios",
+    "capabilities": {"widgets": true, "liveActivities": true}
+  }
+}
+```
+
+`device.platform` 支持 `ios`、`ipados`、`macos`。设备名称最多 64 个字符，`model`、`osVersion` 和 `capabilities` 可省略。
 
 | 方法与路径 | 身份 | 说明 |
 | --- | --- | --- |
-| `POST /api/v1/pair` | 无需 Bearer | `{code, name, platform, model?, osVersion?, capabilities?}` → `200 {device, token, managementToken}`。平台为 `ios`、`ipados` 或 `macos`，名称最多 64 个字符 |
-| `POST /api/v1/pairing-codes` | 管理员 | 生成普通邀请码，返回 `201 {code, expiresAt}`。`code` 为字符串，须保留前导零 |
+| `DELETE /api/v1/account` | 管理员 | 先获取新 nonce 并再次通过 Apple 验证。请求体为 `{identityToken, authorizationCode, nonce}`。确认同一账号后删除工作区及全部会话，返回 204 |
 | `GET /api/v1/devices` | 管理员 | `{devices: Device[]}`，包含已撤销设备 |
-| `PATCH /api/v1/devices/{id}` | 管理员 | `{name}` 或 `{isAdmin}` 二选一，返回更新后的 `Device` |
+| `PATCH /api/v1/devices/{id}` | 管理员 | `{name}`，返回更新后的 `Device`。登录设备的管理角色固定 |
 | `DELETE /api/v1/devices/{id}` | 管理员 | 撤销指定设备的凭据并清理推送与实时活动登记，返回 204 |
-| `DELETE /api/v1/device/self` | 设备 | 解除本机配对，返回 204 |
+| `DELETE /api/v1/device/self` | 设备 | 退出本机并撤销两种凭据，返回 204 |
 | `GET /api/v1/device/state` | 设备 | `{workspaceId, device, surfaces, serverTime}`，排除已移除、已结束和过期项，保留暂停项 |
 | `POST /api/v1/device/push-tokens` | 设备 | `{kind: "app"\|"widget"\|"live_activity_start", token}`，返回 204 |
 | `POST /api/v1/device/live-activities` | 设备 | `{surfaceId, activityId, pushToken}`，返回 204 |
 | `DELETE /api/v1/device/live-activities/{activityId}` | 设备 | 移除本机活动登记，返回 204 |
 | `POST /api/v1/actions` | 设备 | `{surfaceId, actionId, params?, requestId?}` → `202 {eventId, jobId?, triggered}` |
 
-新配对的普通设备和管理设备都收到 `managementToken`，仅在配对响应中返回。服务器在每次管理请求中检查设备角色。`isAdmin` 表示当前角色，`canManage` 表示服务器存在对应的管理凭据。降级后原管理凭据暂时失效，普通设备访问保留。旧服务器未返回这些字段时，客户端按普通设备处理。
+最后一台设备也可以退出，账号、自动化和 Agent 授权会保留。离线仅清除本机数据时，服务器授权仍有效，可从另一台设备移除旧记录。
 
 | 错误 | 处理方式 |
 | --- | --- |
-| `400 invalid_code` | 码无效、已使用或已过期，请重新生成 |
-| `429 pair_limited` | 按 `Retry-After` 等待。普通邀请和设置码分别限流，每类每分钟 12 次 |
-| `409 pair_again` | 旧设备缺少管理凭据，需用新版客户端重新配对再授权 |
-| `409 self_management` | 管理设备不能直接改变自己的角色或删除自己。退出用设备身份调用 `DELETE /api/v1/device/self` |
-| `409 last_admin` | 最后一台管理设备不能被降级、移除或主动退出。先授权另一台设备，或按[恢复流程](../docs/cli.md#丢失管理设备)接管 |
-
-升级时，未初始化管理设备的旧库可通过 `orbipin init` 建立首台管理设备，兼容管理员令牌仍有效。已完成初始化的库使用 `orbipin recover`。离线清除本机数据不会撤销服务器授权。
+| `401 invalid_identity` | 获取新的 nonce，重新通过 Apple 验证 |
+| `403 account_mismatch` | 删除账号时需使用当前会话对应的 Apple 账号 |
+| `409 self_management` | 退出本机时，以设备身份调用 `DELETE /api/v1/device/self` |
+| `429 rate_limited` | 稍后重试。工作区写请求每分钟最多 120 次 |
+| `503 temporarily_unavailable` | 身份验证服务暂不可用，稍后重新登录 |
 
 Device 示例：
 
 ```json
 {
   "id": "dev_...",
-  "isAdmin": false,
+  "isAdmin": true,
   "canManage": true,
   "name": "iPhone",
   "platform": "ios",
@@ -441,7 +464,7 @@ Device 示例：
 
 ### Webhook
 
-`POST /api/v1/hooks/{key}`，无需认证，body 为任意 JSON（≤ 64 KB）。命中 enabled 的 `webhook` Trigger 后入队并返回 `202 {"accepted": true}`；未知 key 返回 404。
+向 `POST /api/v1/hooks/{key}` 提交不超过 64 KiB 的 JSON。路径中的随机密钥即授权凭据，无需另加 Bearer。匹配已启用的 `webhook` 触发器后，任务入队并返回 `202 {"accepted": true}`。未知密钥返回 404。
 
 ### Settings、Token 与凭据（admin）
 
@@ -460,9 +483,9 @@ Device 示例：
 - 手动运行使用请求体的 `payload`。定时配置位于 `ctx.trigger.config`，定时输入仅含 `scheduledAtMs`。Webhook 输入包含 `body` 和 `contentType`。
 - 同一程序的任务串行执行，每次开始时读取最新版本。脚本成功后，状态、Surface、任务完成和待投递记录在短事务内一起提交。失败时不提交暂存修改，保留诊断日志。
 - 发生可能已生效的外部写入后，不再自动重试整次运行。应核对上游结果。推送失败独立重试，每条队列记录最多尝试三次，后续版本会替换尚未投递的旧版本。
-- 请勿将密钥写入程序源码、视图或日志。管理员和 Agent 均能读取源码与事件。凭据需按程序版本明确授权，源码或权限变更后新版本需重新审核。已声明但未保存的值返回 `null`，未声明或已有值但未授权会抛出错误。删除凭据会一并移除对应授权。
-- Program 在独立 Runtime（moejs，纯 Go）中执行；每次运行有超时（默认 8 秒）、内存上限（默认 32 MiB）与源码上限（64 KB）。
-- 脚本按程序隔离状态和展示面，按版本校验凭据。`fetch` 的目标需要符合 `permissions.http` 声明和服务器出站策略，响应体上限 1 MiB。局域网例外见[地址与网络](../docs/cli.md#地址与网络)。
+- 请勿将密钥写入程序源码、状态、视图或日志。管理员和 Agent 均能读取源码与事件。凭据需按程序版本明确授权，源码或权限变更后需重新审核。删除凭据会一并移除对应授权。
+- 每次执行使用独立的 gVisor 沙箱和 moejs 引擎。脚本源码上限为 64 KiB，JS 内存上限 32 MiB，执行预算 8 秒，包含等待空闲实例的时间。
+- 脚本通过宿主的 `fetch` 访问已声明且符合出站策略的公网主机。单次执行最多发起 4 次网络请求，响应体上限为 1 MiB。[沙箱说明](../deploy/sandbox/README.md)列出其他调用和消息限制。
 - 脚本不能自行授予权限或访问其他程序的状态。
 - 调度任务带唯一幂等键：`trigger:<triggerId>:<scheduledAtMs>` 或 `action:<triggerId>:<requestId>`；重启后租约过期可恢复，同一任务不会重复入队。
 - 错过的时间槽只补一次最新槽位，不批量补跑；过期任务标记 `skipped`。

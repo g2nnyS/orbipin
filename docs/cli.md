@@ -1,64 +1,45 @@
-# OrbiPin 服务器命令
+# 托管服务命令
 
-## 首次启动
+在新设备上打开 OrbiPin，使用同一 Apple 账号登录即可找回卡片。需要移除丢失的设备时，进入其他已登录设备的「设置 → 设备」。以下命令供开发和运维使用。
 
-在仓库根目录用 Go 1.26 或更新版本构建。下面以受信任的局域网为例，请将 `192.168.1.50` 换成服务器的实际地址。
+## 构建与测试
+
+在仓库根目录使用 Go 1.26 运行。
 
 ```sh
 make build
-./bin/orbipin -data-dir ./data -addr :8787 -public-url http://192.168.1.50:8787
+go vet ./...
+go test -race ./...
+make release
 ```
 
-新库首次在交互式终端启动时会显示二维码和设置链接。用 OrbiPin 扫码，或在目标设备上打开链接。核对服务器地址并确认配对，这台设备就成为管理设备。
+`make build` 只生成本机的 `bin/orbipin`。部署到 Linux x86-64 时使用 `make release`，它会将 API、沙箱监控进程、独立脚本程序和 OCI 配置写入 `bin/release/`。
 
-**设置链接可授予管理权限，有效期 10 分钟，只能使用一次。** 请在私密终端查看，避免截图外发或写入日志。接入 Agent 时请在 App 的「设置」里选择「接入 Agent」，只发送生成的指令。
+集成测试使用专用的临时 PostgreSQL 17 数据库，连接角色须拥有该库且没有 `SUPERUSER` 和 `BYPASSRLS` 权限。将连接串保存到 `ORBIPIN_TEST_POSTGRES` 后执行 `go test -race -p 1 -count=1 ./...`。串行运行各包，避免调度器消费另一组测试的任务。设置 `ORBIPIN_TEST_SOCKET` 可同时接入[真实沙箱](../deploy/sandbox/README.md)。不要使用生产数据库。
 
-已有管理设备时，到「设置 → 设备 → 添加设备」邀请其他设备。六位配对码只授予普通设备权限。需要另一台管理设备时，配对后选中它，点「设为管理设备」。
+## 服务配置
 
-## 重新生成设置链接
+[API 服务](../deploy/orbipin.service)从 `/etc/orbipin/production.env` 读取配置，systemd 通过凭据目录提供密钥文件。服务启动时检查数据库和沙箱。检查不通过时不会对外提供 API。
 
-后台运行时，服务只提示操作命令。若未看到二维码、链接过期或地址有误，在服务器上另开终端执行以下命令。
+| 环境变量 | 用途 |
+| --- | --- |
+| `ORBIPIN_ADDR` | 仅允许回环地址，默认 `127.0.0.1:8787` |
+| `ORBIPIN_PUBLIC_URL` | 供 Agent Skill 和 Webhook 使用的 HTTPS 基址，默认 `https://orbipin.oines.dev` |
+| `ORBIPIN_DATABASE_URL` | 默认以 `orbipin` 用户通过 `/var/run/postgresql` 连接本机同名数据库 |
+| `ORBIPIN_SOCKET` | 沙箱 Unix socket，默认 `/run/orbipin-sandbox/runner.sock` |
+| `ORBIPIN_VAULT_KEY_FILE` | 默认使用 systemd 提供的 `vault.key`，文件须为 32 字节。生产源文件为 `/etc/orbipin/vault.key` |
+| `ORBIPIN_IOS_ID`、`ORBIPIN_MAC_ID` | 允许登录的 App 标识，默认 `com.orbipin.app` 和 `com.orbipin.mac` |
+| `ORBIPIN_APPLE_TEAM_ID` | Apple 开发团队 ID |
+| `ORBIPIN_SIGNIN_KEY_ID`、`ORBIPIN_SIGNIN_KEY_FILE` | 删除账号时向 Apple 撤销授权所需的密钥 ID 和文件路径 |
+| `ORBIPIN_APNS_KEY_ID`、`ORBIPIN_APNS_KEY_FILE`、`ORBIPIN_APNS_ENV` | APNs 密钥 ID、文件路径和环境。TestFlight 使用默认的 `production`，开发签名使用 `sandbox` |
+
+首次配置可参考[主机初始化脚本](../deploy/bootstrap.sh)和[沙箱安装说明](../deploy/sandbox/README.md)。备份 PostgreSQL 时单独保存凭据加密密钥，丢失或替换它会导致既有的第三方凭据无法解密。代理日志应排除私有 Skill 路径、Webhook 密钥和授权头。
+
+## 验证已部署的版本
 
 ```sh
-./bin/orbipin init -data-dir ./data -public-url http://192.168.1.50:8787
+systemctl status orbipin-sandbox.service orbipin.service
+curl --fail --silent --show-error https://orbipin.oines.dev/api/v1/health
 ```
 
-`init` 和 `recover` 都可在服务运行期间执行。两者只签发链接，执行完即退出。**务必指向正在使用的数据目录**，默认值 `./data` 相对于当前工作目录。每次成功签发都会使上一条设置或恢复链接失效。已经设过管理设备的库只能用 `recover` 恢复管理权限。
-
-若自行部署了 Docker 容器，假设容器名为 `orbipin`，可执行文件在容器的 `PATH` 中，持久化目录为 `/data`，可执行以下命令。把域名换成设备能访问的地址。
-
-```sh
-docker exec orbipin orbipin init -data-dir /data -public-url https://pin.example.com
-```
-
-显式命令即使没有交互式终端也会打印链接。请勿将输出转存到共享日志。
-
-## 丢失管理设备
-
-如果仍有其他管理设备可用，先从那台设备移除丢失的设备。失去所有管理设备时，执行以下命令，在要接管的设备上打开恢复链接并确认。
-
-```sh
-./bin/orbipin recover -data-dir ./data -public-url https://pin.example.com
-```
-
-生成链接时，原有权限保持有效。**新设备配对成功后**，服务器撤销所有原管理设备的管理权限和普通设备访问权限，断开其连接，同时作废旧版管理员令牌和未使用的六位邀请码。其他普通设备、Agent、自动化、卡片和已保存状态保留。
-
-## 地址与网络
-
-| 参数 | 环境变量 | 用途 |
-| --- | --- | --- |
-| `-addr` | `ORBIPIN_ADDR` | HTTP 监听地址，默认 `:8787`。手机上的 `127.0.0.1` 指向手机本身 |
-| `-data-dir` | `ORBIPIN_DATA_DIR` | 数据目录，默认 `./data`，包含 `orbipin.db` |
-| `-public-url` | `ORBIPIN_PUBLIC_URL` | 设备和 Agent 能访问的 HTTP(S) 基址，用于设置链接、Skill 和 Webhook |
-| `-allow-lan` | `ORBIPIN_ALLOW_LAN` | 可供脚本访问的内网服务，默认留空 |
-
-省略 `-public-url` 时，终端会根据监听地址和本机网卡推断地址。多网卡、容器或反向代理环境建议显式指定。使用同机反向代理时，可让服务仅监听 `127.0.0.1:8787`，由代理提供 HTTPS，并将服务和签发命令的 `-public-url` 都设为外部地址。代理须支持 `/api/v1/ws` 的 WebSocket 升级。避免记录授权头、私有 Skill 路径、Webhook 密钥和查询参数。
-
-脚本默认只能访问程序声明的公网主机。若要读取内网服务，在启动参数中加入 `-allow-lan nas.local:8080,192.168.1.42:443`，并在程序的 `permissions.http` 声明对应主机名或 IP。例外按主机和端口精确匹配，仍拒绝回环、本机网卡地址及链路本地地址。脚本请求不使用环境代理。
-
-## 升级、备份与还原
-
-- 升级前停止服务，完整备份数据目录。数据库包含外部凭据和设备推送令牌，请限制备份访问权限。单独保存启动配置及放在目录外的 APNs 密钥。
-- 新库默认不再生成 `bootstrap-token`。旧库已有的管理员令牌仍可用，尚未设过管理设备时可运行 `init`。首次配对会保留旧令牌。需要同时作废旧令牌和所有原管理设备时，使用 `recover`。
-- 旧客户端首次部署仍可显式传入 `-admin-token` 或 `ORBIPIN_ADMIN_TOKEN`。重启时更改该值不会重置已有权限。
-- 还原数据时停止服务，保留当前目录副本，将完整备份还原到独立目录后再指定 `-data-dir` 启动。备份时有效的令牌和待执行任务也会恢复，请核对授权与外部操作执行记录。
+健康接口只报告 HTTP 服务是否响应。Apple 登录、跨设备同步、推送和撤销授权需要分别验证。

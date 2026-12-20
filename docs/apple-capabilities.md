@@ -1,6 +1,6 @@
 # Apple 平台能力核对
 
-核对日期：2026-12-17。所有实现决策以本表为准；标注「待真机验证」的项不以推测代替结论。
+下表记录平台能力和客户端采用的展示策略。模拟器验证范围与待真机验收项目分别列在文末。
 
 ## 交互（小组件 / 实时活动）
 
@@ -125,7 +125,7 @@
 
 ### 本客户端的展示面能力约束与降级映射
 
-`protocol/README.md`、Web 预览与 Apple `OrbiViewCapabilities` 共用以下约束：
+[展示协议](../protocol/README.md)和原生 App 预览以 Apple 客户端的 `OrbiViewCapabilities` 为准。
 
 | 展示面 | 交互（button/toggle） | Link | 远程图片 URL | 单行/折叠 | 其他约束 |
 | --- | --- | --- | --- | --- | --- |
@@ -140,16 +140,16 @@
 
 ## 平台与系统版本（待真机核对）
 
-- OrbiPin.md 提到 macOS 27.3 起 Mac App 可创建独立 Live Activities；本次实现未启用独立 Mac Live Activity，macOS 端提供菜单栏（`MenuBarExtra`）与桌面小组件（`OrbiPinMacWidgets`）。
+- macOS 客户端提供菜单栏（`MenuBarExtra`）与桌面小组件（`OrbiPinMacWidgets`）。当前版本未在 Mac 上独立启动实时活动。
 - Live Activity 动画 ≤2 秒、Always-On 行为、`isDynamicIslandLimitedInWidth`（HIG 提及但当前 iPhoneOS 26.2 SDK swiftinterface 中未找到该环境值）等待真机/新 SDK 核对。
-- 签名、App Groups、推送能力已在工程中配置；实际投递、锁屏 vibrant 渲染与交互行为以真机验收为准。
+- 工程包含 Apple 登录、App Groups 和推送相关的权益声明。开发团队的签名配置、实际投递、锁屏渲染与交互行为仍需真机验收。
 - **SDK 核对**：`WidgetKit` 的 `accessoryCircular` / `accessoryRectangular` / `accessoryInline` 标注为 `@available(macOS, unavailable)`，`systemExtraLarge` 标注为 `@available(iOS 15.0, macOS 14.0, visionOS 26.0)`；`AppIntents.LiveActivityIntent` 标注为 `@available(macOS, unavailable)`。因此 macOS Widget 扩展仅暴露四个系统尺寸，`LiveActivityIntent` 以 `#if os(iOS)` 隔离。`ActivityKit` 框架虽存在于 macOS SDK，但 `ActivityAttributes` / `Activity` 等类型均标注 `@available(macOS, unavailable)`。
 
 ## 模拟器验证记录（2026-12-17）
 
-已在 iPhone 17 Pro（iOS 26.3）模拟器上连接本机 Server 实测：
+以下记录来自 iPhone 17 Pro（iOS 26.3）模拟器连接早期本地服务的测试，未覆盖托管版 Apple 登录和真实推送。
 
-- 配对后 WebSocket 实时刷新，View v2 原语（symbol / 绑定 text / badge / 系统 timer / date / progress / sparkline）正确渲染。
+- WebSocket 连接后实时刷新，View v2 原语（symbol / 绑定 text / badge / 系统 timer / date / progress / sparkline）正确渲染。
 - 锁屏 Live Activity 卡片使用 `lockScreen` 变体渲染，进度条、徽章、按钮均为品牌色；点击按钮触发 `LiveActivityIntent`，Server 收到 `POST /api/v1/actions` 并记录 `action.received`。
 - 灵动岛 compact leading 显示 SF Symbol、compact trailing 显示系统倒计时；首次锁屏出现系统 Live Activity 授权提示，允许后正常展示。
 - 发现并修复：客户端 `ContentState` 曾编码完整 16 变体 `ViewDocument`（7315 字节 > 4 KB），现通过 `liveActivityView` 裁剪为 `root` + `lockScreen` + 7 个灵动岛变体（样例 3040 字节）。
@@ -157,6 +157,9 @@
 
 ## 真机验收清单
 
+- [ ] iPhone 和 Mac 使用同一 Apple 账号登录后同步卡片，另一个账号看不到这些内容
+- [ ] 退出或移除设备后，该设备的管理请求、小组件请求和旧连接均失效
+- [ ] 删除账号要求再次通过 Apple 验证，原有设备及 Agent 的访问凭据失效
 - [ ] 小组件按钮点击在解锁态触发 `AppIntent`，服务端收到动作并回传新状态
 - [ ] Toggle 乐观更新后，服务端失败/超时可回退显示
 - [ ] iPhone 小组件在 Mac 上交互的延迟与等待态（`invalidatableContent`）
