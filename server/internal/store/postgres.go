@@ -11,14 +11,16 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/orbipin/orbipin/server/internal/billing"
 )
 
 // Postgres owns the only pool. Its directory API returns workspace IDs, never
 // user data. The caller must still authenticate with the selected Store.
 type Postgres struct {
-	pool      *sql.DB
-	vault     *Vault
-	retention retentionCursor
+	pool         *sql.DB
+	vault        *Vault
+	retention    retentionCursor
+	widgetPolicy billing.WidgetPolicy
 }
 
 //go:embed postgres.sql
@@ -111,7 +113,7 @@ func (p *Postgres) scoped(id string) *Store {
 		workspaceID: id,
 		hosted:      true,
 		vault:       p.vault,
-		db:          workspaceDB{pool: p.pool, scope: id},
+		db:          workspaceDB{pool: p.pool, scope: id, widgetPolicy: p.widgetPolicy},
 	}
 }
 

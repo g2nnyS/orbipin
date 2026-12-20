@@ -127,7 +127,10 @@ func (s *Store) UpdateProgram(id string, d UpdateProgramData) (*model.ProgramDet
 
 	// Strictly monotonic even when two edits land in one millisecond.
 	now := max(model.NowMs(), updated+1)
-	if _, err := tx.Exec(`UPDATE programs SET name=?,enabled=?,permissions=?,updated_at=? WHERE id=?`, name, boolInt(enabled), permsJSON, now, id); err != nil {
+	if err := tx.changeWidgets(func() error {
+		_, err := tx.Exec(`UPDATE programs SET name=?,enabled=?,permissions=?,updated_at=? WHERE id=?`, name, boolInt(enabled), permsJSON, now, id)
+		return err
+	}); err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
 			return nil, ErrNameTaken
 		}

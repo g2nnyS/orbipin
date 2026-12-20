@@ -197,9 +197,16 @@ func optionalTime(iso string) any {
 }
 
 func ApplySurfaces(tx *transaction, changes []SurfaceChange) error {
+	if len(changes) == 0 {
+		return nil
+	}
 	if err := tx.checkSurfaceBudget(changes); err != nil {
 		return err
 	}
+	return tx.changeWidgets(func() error { return tx.writeSurfaces(changes) })
+}
+
+func (tx *transaction) writeSurfaces(changes []SurfaceChange) error {
 	for _, change := range changes {
 		sf := change.Surface
 		pres, err := json.Marshal(sf.Presentations)

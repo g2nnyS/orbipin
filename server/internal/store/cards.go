@@ -111,7 +111,10 @@ func (s *Store) SetCardPreferences(id string, in model.CardPatch) error {
 		}
 		locations = string(raw)
 	}
-	if _, err = tx.Exec("UPDATE card_preferences SET paused=?,removed=?,locations=? WHERE card_id=?", boolInt(paused), boolInt(removed), locations, id); err != nil {
+	if err = tx.changeWidgets(func() error {
+		_, err := tx.Exec("UPDATE card_preferences SET paused=?,removed=?,locations=? WHERE card_id=?", boolInt(paused), boolInt(removed), locations, id)
+		return err
+	}); err != nil {
 		return err
 	}
 	resume := before && !paused && !removed && strings.Contains(locations, `"live_activity"`)

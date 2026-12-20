@@ -5,14 +5,17 @@ import (
 	"database/sql"
 	"strconv"
 	"strings"
+
+	"github.com/orbipin/orbipin/server/internal/billing"
 )
 
 // workspaceDB is an immutable view of the pool. Empty scope is reserved for
 // legacy, single-workspace SQLite files. No PostgreSQL operation may run on a
 // pooled connection without first binding its transaction to a workspace.
 type workspaceDB struct {
-	pool  *sql.DB
-	scope string
+	pool         *sql.DB
+	scope        string
+	widgetPolicy billing.WidgetPolicy
 }
 
 type transaction struct {
