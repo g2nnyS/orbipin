@@ -4,7 +4,7 @@ import plistlib
 import tempfile
 from pathlib import Path
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
 import release
 
@@ -31,12 +31,17 @@ class AppStore:
 
 
 class ReleaseTests(unittest.TestCase):
-    def test_requires_manual_main_dispatch_before_reading_secrets(self):
-        for ref, event in [("refs/heads/main", "pull_request"), ("refs/heads/dev", "workflow_dispatch")]:
-            env = {"GITHUB_ACTIONS": "true", "GITHUB_REF": ref, "GITHUB_EVENT_NAME": event}
-            with patch.dict("os.environ", env, clear=True):
+    def test_rejects_untrusted_runs_and_automatic_review_before_reading_secrets(self):
+        for destination, override in [
+            ("internal", {"GITHUB_EVENT_NAME": "pull_request"}),
+            ("internal", {"GITHUB_REPOSITORY": "fork/orbipin"}),
+            ("internal", {"GITHUB_REF": "refs/heads/dev"}),
+            ("internal", {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": "refs/heads/dev"}),
+            ("testflight", {}), ("appstore", {}),
+        ]:
+            with self.subTest(override, destination=destination), patch.dict("os.environ", PUSH | override, clear=True):
                 with self.assertRaisesRegex(SystemExit, "manual dispatch"):
-                    release.main("testflight")
+                    release.main(destination)
 
     def test_rejects_ambiguous_identifiers_before_any_upload(self):
         release.validate("1.2.3", "123")
@@ -46,6 +51,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_dispatch_forwards_the_explicit_distribution_choice(self):
         env = {"GITHUB_ACTIONS": "true", "GITHUB_REF": "refs/heads/main",
+               "GITHUB_REPOSITORY": "oines/orbipin",
                "GITHUB_EVENT_NAME": "workflow_dispatch", "VERSION": "1.0", "BUILD": "2",
                "ASC_KEY_ID": "A" * 10, "ASC_ISSUER_ID": "B" * 36, "ASC_KEY_P8_BASE64": "YQ=="}
         for destination, expected in [("internal", True), ("testflight", False)]:
@@ -94,6 +100,106 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual([path for _, path, _ in api.mutations], [
             "reviewSubmissions", "reviewSubmissionItems", "reviewSubmissions/new-review"
         ])
+
+
+PUSH = {"GITHUB_ACTIONS": "true", "GITHUB_REF": "refs/heads/main", "GITHUB_REPOSITORY": "oines/orbipin",
+        "GITHUB_EVENT_NAME": "push", "GITHUB_RUN_NUMBER": "18", "GITHUB_RUN_ATTEMPT": "1",
+        "ASC_KEY_ID": "A" * 10, "ASC_ISSUER_ID": "B" * 36, "ASC_KEY_P8_BASE64": "YQ=="}
+
+
+def build(state="VALID", audience="INTERNAL_ONLY", expired=False):
+    return [{"id": "ios", "attributes": {"processingState": state, "buildAudienceType": audience, "expired": expired}}]
+
+
+class InternalReleaseTests(unittest.TestCase):
+    apps = [{"id": "app"}]
+    groups = [{"id": "group", "attributes": {"name": "OrbiPin Internal", "isInternalGroup": True}}]
+
+    def test_project_version_rejects_missing_ambiguous_or_invalid_values(self):
+        for project in ["", "MARKETING_VERSION: 1.0\nMARKETING_VERSION: 2.0", "MARKETING_VERSION: $(VERSION)"]:
+            with patch.object(Path, "read_text", return_value=project), self.assertRaises(SystemExit):
+                release.project_version()
+
+    def test_push_uses_project_version_run_number_and_waits_for_internal_group(self):
+        api = Mock(side_effect=[self.apps, self.groups, [], [], build("PROCESSING", audience=None), build(),
+                                [{"id": "unrelated"}], build(), [{"id": "ios"}]])
+        env = PUSH | {"VERSION": "8.8", "BUILD": "199"}
+        with patch.dict("os.environ", env, clear=True), patch.object(release, "apple_api", return_value=api), \
+                patch.object(Path, "read_text", return_value='  MARKETING_VERSION: "1.1" # iOS'), \
+                patch.object(release, "upload") as upload, patch("release.time.sleep"):
+            release.main("internal")
+        upload.assert_called_once()
+        self.assertEqual(upload.call_args.args[1:3], ("1.1", "18"))
+        self.assertEqual(upload.call_args.kwargs, {"internal_only": True})
+        filters = {"app": "app", "version": "18", "preReleaseVersion.version": "1.1",
+                   "preReleaseVersion.platform": "IOS"}
+        lookup = call("GET", "builds", filters=filters)
+        assigned = call("GET", "builds", filters=filters | {"betaGroups": "group"})
+        self.assertEqual(api.call_args_list, [call("GET", "apps", filters={"bundleId": "com.orbipin.app"}),
+                                               call("GET", "betaGroups", filters={"app": "app"}),
+                                               lookup, lookup, lookup, lookup, assigned, lookup, assigned])
+
+    def test_requires_one_matching_internal_group_before_upload(self):
+        external = [{"id": "external", "attributes": {"name": "OrbiPin Internal", "isInternalGroup": False}}]
+        for groups in [[], external, self.groups * 2]:
+            publish = Mock()
+            with self.assertRaisesRegex(SystemExit, "Expected one internal group"):
+                release.deliver_internal(Mock(side_effect=[self.apps, groups]), "1.0", "18", publish, rerun=False)
+            publish.assert_not_called()
+
+    def test_retry_verifies_existing_build_without_republishing(self):
+        api = Mock(side_effect=[self.apps, self.groups, build(), [{"id": "ios"}]])
+        with patch.dict("os.environ", PUSH | {"GITHUB_RUN_ATTEMPT": "2"}, clear=True), \
+                patch.object(release, "apple_api", return_value=api), patch.object(release, "upload") as upload:
+            release.main("internal")
+        upload.assert_not_called()
+        self.assertEqual(api.call_args.kwargs["filters"]["betaGroups"], "group")
+
+    def test_cannot_reuse_a_conflicting_invalid_or_expired_build(self):
+        publish = Mock()
+        for existing, rerun, message in [
+            (build(), False, "already exists"),
+            (build(audience="APP_STORE_ELIGIBLE"), True, "internal-only"),
+            (build(state="INVALID"), True, "INVALID"),
+            (build(state="FAILED"), True, "FAILED"),
+            (build(expired=True), True, "expired"),
+        ]:
+            api = Mock(side_effect=[self.apps, self.groups, existing])
+            with self.subTest(message), self.assertRaisesRegex(SystemExit, message):
+                release.deliver_internal(api, "1.0", "18", publish, rerun=rerun)
+        publish.assert_not_called()
+
+    def test_valid_build_without_internal_group_times_out(self):
+        api = Mock(side_effect=[self.apps, self.groups, [], build(), []])
+        with patch("release.time.monotonic", side_effect=[0, 1, 1900]), patch("release.time.sleep"), \
+                self.assertRaisesRegex(SystemExit, "Timed out.*OrbiPin Internal"):
+            release.deliver_internal(api, "1.0", "18", Mock(), rerun=False)
+
+    def test_expired_jwt_and_transient_read_errors_are_retried(self):
+        def response(status):
+            return Mock(status=status, read=Mock(return_value=b'{"data":[]}'))
+
+        with patch("release.http.client.HTTPSConnection") as connection, patch("release.time.sleep"), \
+                patch.object(release, "run", side_effect=[b"eyJ1.payload.first", b"eyJ2.payload.next"]) as mint:
+            request = release.apple_api("key", "issuer", Path("fake"))
+            client = connection.return_value
+            client.getresponse.side_effect = [response(401), TimeoutError(), response(200),
+                                              response(429), response(503), response(200), response(503)]
+            self.assertEqual(request("GET", "apps"), [])
+            self.assertEqual(request("GET", "builds"), [])
+            self.assertEqual(mint.call_count, 2)
+            with self.assertRaisesRegex(SystemExit, "503"):
+                request("POST", "reviewSubmissions")
+            self.assertEqual(client.request.call_count, 7)
+
+    def test_xcode_errors_reveal_only_a_known_category(self):
+        with patch.dict("os.environ", {"IOS_DISTRIBUTION_PASSWORD": "hidden"}), \
+                patch("release.subprocess.run") as run, self.assertRaises(SystemExit) as failure:
+            run.return_value = Mock(returncode=65, stdout=b"Provisioning profile hidden does not match")
+            release.run("xcodebuild", "archive", "hidden")
+        self.assertIn("provisioning profiles", str(failure.exception))
+        self.assertNotIn("hidden", str(failure.exception))
+        self.assertNotIn("IOS_DISTRIBUTION_PASSWORD", run.call_args.kwargs["env"])
 
 
 if __name__ == "__main__":
