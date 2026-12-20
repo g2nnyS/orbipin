@@ -1,0 +1,25 @@
+{
+	admin off
+	# Never put private Skill links or webhooks in proxy error logs.
+	log default {
+		exclude http.log.access http.log.error
+	}
+}
+
+orbipin.oines.dev {
+	tls {
+		issuer acme {
+			disable_tlsalpn_challenge
+		}
+	}
+	header {
+		Cache-Control "private, no-store"
+		Referrer-Policy no-referrer
+		X-Content-Type-Options nosniff
+		-Server
+	}
+	request_body {
+		max_size 1MB
+	}
+	reverse_proxy 127.0.0.1:8787
+}
