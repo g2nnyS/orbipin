@@ -1,6 +1,6 @@
 ---
 name: orbipin
-description: Deploy persistent cards, widgets, Live Activities, lock screen widgets and automations to Apple devices through a self-hosted OrbiPin server.
+description: Deploy persistent cards, widgets, Live Activities, lock screen widgets and automations to Apple devices with OrbiPin.
 ---
 
 # OrbiPin
@@ -10,7 +10,7 @@ OrbiPin lets you publish native Apple widgets, Lock Screen widgets, Live Activit
 Server URL: {{ORBIPIN_URL}}
 API base: {{ORBIPIN_API}}
 
-{{ORBIPIN_AUTH}} Use JSON and `Authorization: Bearer <token>` only with the API base above. Keep this file and its private URL local. Never echo credentials, put them in scripts, send them to an external API, or commit them to source control. A 401 means the link may have been revoked.
+{{ORBIPIN_AUTH}} Use JSON and `Authorization: Bearer <token>` only with the API base above. Keep this file and its private URL local. Never echo credentials, put them in scripts, send them to an external API, or commit them to source control. A 401 means the link may have been revoked. Identify requests with a descriptive User-Agent such as `OrbiPin-Agent/1.0`. Do not follow redirects with credentials.
 
 This workspace belongs to one Apple account. You can manage programs, publish views and inspect events. Device management, card visibility and credential approvals belong to the user. Only change items the user requested.
 
