@@ -146,11 +146,7 @@ func (d *dispatcher) send(ctx context.Context, w store.Delivery) error {
 			delivery.Title = ""
 			delivery.View = []byte(`{"version":2,"root":{"type":"spacer"}}`)
 		}
-		alert := ""
-		if phase == "start" {
-			alert = sf.Title
-		}
-		payload, err := apns.LiveActivityPayload(phase, liveAttrs(&delivery), liveState(&delivery), phase == "start", alert)
+		payload, err := apns.LiveActivityPayload(phase, liveAttrs(&delivery), liveState(&delivery))
 		if err != nil {
 			return err
 		}

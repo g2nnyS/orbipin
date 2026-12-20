@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/orbipin/orbipin/server/internal/apns"
 )
 
 const (
@@ -1029,19 +1031,6 @@ func isNumberEq(v any, want int64) bool {
 	return err == nil && i == want
 }
 
-// LiveActivityContentState mirrors the Apple ContentState structure.
-type LiveActivityContentState struct {
-	SurfaceID string          `json:"surfaceId"`
-	Version   int             `json:"version"`
-	Title     string          `json:"title"`
-	View      json.RawMessage `json:"view"`
-	UpdatedAt string          `json:"updatedAt"`
-}
-
-type LiveActivityAttributes struct {
-	SurfaceID string `json:"surfaceId"`
-}
-
 // LiveActivityView keeps only the parts of a View document that a Live Activity
 // renders (root, data and lock screen / Dynamic Island variants), so widget-only
 // variants do not count against the ActivityKit 4 KB limit.
@@ -1082,28 +1071,17 @@ func CheckLiveActivitySize(surfaceID, title string, viewRaw json.RawMessage, ver
 	if err != nil {
 		return err
 	}
-	state, err := json.Marshal(LiveActivityContentState{
+	// The complete start notification is the largest envelope. It includes
+	// both the ActivityKit data and APNs metadata, including the alert body.
+	state := apns.LiveActivityContentState{
 		SurfaceID: surfaceID, Version: version, Title: title, View: liveView, UpdatedAt: updatedAt,
-	})
+	}
+	start, err := apns.LiveActivityPayload("start", apns.LiveActivityAttributes{SurfaceID: surfaceID}, state)
 	if err != nil {
 		return err
 	}
-	attrs, err := json.Marshal(LiveActivityAttributes{SurfaceID: surfaceID})
-	if err != nil {
-		return err
-	}
-	combined := len(state) + len(attrs)
-	if combined > MaxLiveActivityBytes {
-		return &SizeError{Bytes: combined, Limit: MaxLiveActivityBytes, Kind: "live activity data"}
-	}
-	updateEnvelope, err := json.Marshal(map[string]any{
-		"aps": map[string]any{"timestamp": 0, "event": "update", "content-state": json.RawMessage(state)},
-	})
-	if err != nil {
-		return err
-	}
-	if len(updateEnvelope) > MaxLiveActivityBytes {
-		return &SizeError{Bytes: len(updateEnvelope), Limit: MaxLiveActivityBytes, Kind: "live activity payload"}
+	if len(start) > MaxLiveActivityBytes {
+		return &SizeError{Bytes: len(start), Limit: MaxLiveActivityBytes, Kind: "live activity start payload"}
 	}
 	return nil
 }

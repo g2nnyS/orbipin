@@ -87,7 +87,7 @@ func TestLiveActivityPayloads(t *testing.T) {
 	state := LiveActivityContentState{
 		SurfaceID: "srf_1", Version: 2, Title: "Class", View: json.RawMessage(`{"version":2,"root":{"type":"text","text":"A302"}}`), UpdatedAt: "2026-12-17T00:00:00Z",
 	}
-	start, err := LiveActivityPayload("start", LiveActivityAttributes{SurfaceID: "srf_1"}, state, true, "Class")
+	start, err := LiveActivityPayload("start", LiveActivityAttributes{SurfaceID: "srf_1"}, state)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,16 +97,25 @@ func TestLiveActivityPayloads(t *testing.T) {
 	if aps["event"] != "start" || aps["attributes-type"] != "OrbiPinActivityAttributes" || aps["input-push-token"] == nil {
 		t.Fatalf("unexpected start payload: %v", aps)
 	}
-	if _, ok := aps["alert"]; !ok {
-		t.Fatalf("start payload should carry alert")
+	alert, ok := aps["alert"].(map[string]any)
+	if !ok || alert["title"] != "OrbiPin" || alert["body"] != "Class" || len(alert) != 2 {
+		t.Fatalf("unexpected start alert: %v", alert)
 	}
-	update, _ := LiveActivityPayload("update", LiveActivityAttributes{SurfaceID: "srf_1"}, state, false, "")
+	for _, title := range []string{"", "  ", "OrbiPin"} {
+		empty := state
+		empty.Title = title
+		payload, err := LiveActivityPayload("start", LiveActivityAttributes{SurfaceID: state.SurfaceID}, empty)
+		if err != nil || !strings.Contains(string(payload), `"body":"Live Activity"`) {
+			t.Fatalf("missing fallback: %s, %v", payload, err)
+		}
+	}
+	update, _ := LiveActivityPayload("update", LiveActivityAttributes{SurfaceID: "srf_1"}, state)
 	var updatePayload map[string]map[string]any
 	_ = json.Unmarshal(update, &updatePayload)
 	if updatePayload["aps"]["event"] != "update" || updatePayload["aps"]["attributes-type"] != nil {
 		t.Fatalf("unexpected update payload: %v", updatePayload)
 	}
-	end, _ := LiveActivityPayload("end", LiveActivityAttributes{SurfaceID: "srf_1"}, state, false, "")
+	end, _ := LiveActivityPayload("end", LiveActivityAttributes{SurfaceID: "srf_1"}, state)
 	var endPayload map[string]map[string]any
 	_ = json.Unmarshal(end, &endPayload)
 	if endPayload["aps"]["event"] != "end" || endPayload["aps"]["content-state"] == nil {

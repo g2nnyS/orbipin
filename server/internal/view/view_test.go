@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/orbipin/orbipin/server/internal/apns"
 )
 
 func loadSampleView(t *testing.T) json.RawMessage {
@@ -259,5 +261,31 @@ func TestMaxNodesAndDepth(t *testing.T) {
 	raw, _ = json.Marshal(map[string]any{"version": 2, "root": node})
 	if err := Validate(raw); err == nil {
 		t.Fatal("expected depth limit error")
+	}
+}
+
+func TestLiveActivityStartEnvelopeLimit(t *testing.T) {
+	// Simulate a layout that fits an update but not an alert carrying the same title.
+	title := strings.Repeat("课", 100)
+	children := make([]map[string]string, 14)
+	for i := range children {
+		children[i] = map[string]string{"type": "text", "text": strings.Repeat("x", 213)}
+	}
+	raw, _ := json.Marshal(map[string]any{"version": 2, "root": map[string]any{"type": "vstack", "children": children}})
+	if err := Validate(raw); err != nil {
+		t.Fatal(err)
+	}
+	const id = "srf_00000000000000000000"
+	const stamp = "2026-12-17T00:00:00Z"
+	state := apns.LiveActivityContentState{SurfaceID: id, Version: 1, Title: title, View: raw, UpdatedAt: stamp}
+	attrs := apns.LiveActivityAttributes{SurfaceID: id}
+	update, _ := apns.LiveActivityPayload("update", attrs, state)
+	start, _ := apns.LiveActivityPayload("start", attrs, state)
+	if len(update) > MaxLiveActivityBytes || len(start) <= MaxLiveActivityBytes {
+		t.Fatalf("bad fixture: update %d start %d", len(update), len(start))
+	}
+	var size *SizeError
+	if err := CheckLiveActivitySize(id, title, raw, 1, stamp); !errors.As(err, &size) || size.Bytes != len(start) {
+		t.Fatalf("start size not enforced: %v", err)
 	}
 }

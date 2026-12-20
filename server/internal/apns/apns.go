@@ -227,10 +227,11 @@ type LiveActivityAttributes struct {
 
 type liveAlert struct {
 	Title string `json:"title"`
+	Body  string `json:"body"`
 }
 
 // LiveActivityPayload builds a start/update/end APNs payload for ActivityKit.
-func LiveActivityPayload(event string, attrs LiveActivityAttributes, state LiveActivityContentState, includeStartFields bool, alertTitle string) ([]byte, error) {
+func LiveActivityPayload(event string, attrs LiveActivityAttributes, state LiveActivityContentState) ([]byte, error) {
 	aps := map[string]any{
 		"timestamp":     time.Now().Unix(),
 		"event":         event,
@@ -240,13 +241,15 @@ func LiveActivityPayload(event string, attrs LiveActivityAttributes, state LiveA
 		// Match the native immediate dismissal policy, especially after a pause.
 		aps["dismissal-date"] = time.Now().Unix() - 1
 	}
-	if includeStartFields {
+	if event == "start" {
 		aps["attributes-type"] = "OrbiPinActivityAttributes"
 		aps["attributes"] = attrs
 		aps["input-push-token"] = 1
-	}
-	if event == "start" && alertTitle != "" {
-		aps["alert"] = liveAlert{Title: alertTitle}
+		body := strings.TrimSpace(state.Title)
+		if body == "" || strings.EqualFold(body, "OrbiPin") {
+			body = "Live Activity"
+		}
+		aps["alert"] = liveAlert{Title: "OrbiPin", Body: body}
 	}
 	return json.Marshal(map[string]any{"aps": aps})
 }
