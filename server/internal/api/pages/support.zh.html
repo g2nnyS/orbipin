@@ -1,5 +1,5 @@
 {{template "head" .}}
-<p>遇到问题或需要报告滥用？请联系 <a href="mailto:lky02@icloud.com">lky02@icloud.com</a>。请勿在邮件中发送密钥或接入指令。</p>
+<p>遇到问题或需要报告滥用？请联系 {{.Contact}}。请勿在邮件中发送密钥或接入指令。</p>
 <h2>创建第一张卡片</h2>
 <ol>
   <li>选择「体验示例」。无需登录就可以预览不同尺寸的小组件、锁屏和灵动岛布局。</li>
@@ -44,7 +44,7 @@
 </details>
 
 <h2 id="feedback">联系开发者</h2>
-<p>个人问题和安全报告请写信至 <a href="mailto:lky02@icloud.com">lky02@icloud.com</a>。</p>
+<p>个人问题和安全报告请写信至 {{.Contact}}。</p>
 <p>测试期间，打开 TestFlight，选择 OrbiPin，点「发送 Beta 版反馈」。请说明系统版本、App 版本、复现步骤和发生时间。</p>
 <p>公开问题和建议也可以发到 <a href="https://github.com/oines/orbipin/issues">GitHub Issues</a>。任何人都能看到这些内容。请先遮住截图中的个人信息，不要发送接入指令、私密链接、密钥、完整日志或订阅地址。</p>
 {{template "foot" .}}

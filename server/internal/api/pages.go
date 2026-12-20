@@ -13,6 +13,10 @@ import (
 var pageFiles embed.FS
 var layouts = template.Must(template.ParseFS(pageFiles, "pages/*.html"))
 
+// html/template removes literal HTML comments. Preserve Cloudflare’s opt-out
+// markers around both the mailto URL and its text with a fixed, trusted fragment.
+const contactLink template.HTML = `<!--email_off--><a href="mailto:lky02@icloud.com">lky02@icloud.com</a><!--/email_off-->`
+
 // Render only embedded text at startup. No request fields, identifiers or
 // session state may enter the support or privacy pages.
 func publicPage(name, chineseTitle, englishTitle string) http.HandlerFunc {
@@ -22,7 +26,8 @@ func publicPage(name, chineseTitle, englishTitle string) http.HandlerFunc {
 			Title   string
 			Chinese bool
 			Privacy bool
-		}{title, lang == "zh", name == "privacy"})
+			Contact template.HTML
+		}{title, lang == "zh", name == "privacy", contactLink})
 		if err != nil {
 			panic(err)
 		}
@@ -34,13 +39,12 @@ func publicPage(name, chineseTitle, englishTitle string) http.HandlerFunc {
 		if wantsChinese(r) {
 			body, lang = zh, "zh-Hans"
 		}
-		// Keep the contact link usable with our script-free CSP. The CDN
-		// must not replace it with client-side email deobfuscation.
+		// Keep the address readable without client-side decoding.
 		w.Header().Set("Cache-Control", "private, no-store, no-transform")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Language", lang)
 		w.Header().Add("Vary", "Accept-Language")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
 		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 		if r.Method != http.MethodHead {
 			_, _ = w.Write(body)

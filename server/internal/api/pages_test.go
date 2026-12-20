@@ -34,11 +34,19 @@ func TestPublicInformationPages(t *testing.T) {
 			if w.Code != http.StatusOK || h.Get("Content-Language") != tc.lang || h.Get("Content-Type") != "text/html; charset=utf-8" || h.Get("Content-Length") != strconv.Itoa(w.Body.Len()) {
 				t.Fatalf("unexpected page headers %d %v", w.Code, h)
 			}
-			if h.Get("Vary") != "Accept-Language" || h.Get("Referrer-Policy") != "no-referrer" || h.Get("Set-Cookie") != "" || !strings.Contains(h.Get("Content-Security-Policy"), "default-src 'none'") || h.Get("Cache-Control") != "private, no-store, no-transform" {
+			if h.Get("Vary") != "Accept-Language" || h.Get("Referrer-Policy") != "no-referrer" || h.Get("Set-Cookie") != "" || h.Get("Cache-Control") != "private, no-store, no-transform" {
 				t.Fatal("missing page privacy headers")
 			}
+			const policy = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+			if got := h.Get("Content-Security-Policy"); got != policy {
+				t.Errorf("unexpected policy %q", got)
+			}
 			body := w.Body.String()
-			for _, want := range []string{"<h1>" + tc.title + "</h1>", tc.link, tc.term, "mailto:lky02@icloud.com", `lang="` + tc.lang + `"`, "TestFlight", "prefers-color-scheme:dark", "width=device-width"} {
+			const contact = `<!--email_off--><a href="mailto:lky02@icloud.com">lky02@icloud.com</a><!--/email_off-->`
+			if n := strings.Count(body, contact); n == 0 || strings.Count(body, "lky02@icloud.com") != 2*n {
+				t.Error("each contact link must be readable and exempt from email rewriting")
+			}
+			for _, want := range []string{"<h1>" + tc.title + "</h1>", tc.link, tc.term, `lang="` + tc.lang + `"`, "TestFlight", "prefers-color-scheme:dark", "width=device-width"} {
 				if !strings.Contains(body, want) {
 					t.Errorf("missing %q", want)
 				}
@@ -49,7 +57,7 @@ func TestPublicInformationPages(t *testing.T) {
 			if strings.HasPrefix(tc.path, "/support") && !strings.Contains(body, "Explore Examples") && !strings.Contains(body, "体验示例") {
 				t.Error("missing independent onboarding")
 			}
-			for _, forbidden := range []string{"<script", "<form", "<iframe", "private-value", "untrusted.example", "@import", "ZgotmplZ"} {
+			for _, forbidden := range []string{"data-cfemail", "<form", "<iframe", "private-value", "untrusted.example", "@import", "ZgotmplZ"} {
 				if strings.Contains(body, forbidden) {
 					t.Errorf("unexpected %q", forbidden)
 				}

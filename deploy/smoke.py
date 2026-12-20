@@ -22,6 +22,10 @@ def check(path, status, data=None):
             raise RuntimeError(f"unexpected cache policy for {path}")
         if path == "/api/v1/health" and not res.headers.get("X-Request-ID"):
             raise RuntimeError("missing server request ID")
+        if path.startswith(("/privacy?", "/support?")):
+            csp = res.headers.get("Content-Security-Policy", "")
+            if "script-src 'self'" not in {rule.strip() for rule in csp.split(";")}:
+                raise RuntimeError(f"unexpected script policy for {path}")
         print(res.status, path)
         return res.read()
 
@@ -38,7 +42,7 @@ if __name__ == "__main__":
             html = check(f"{path}?lang={lang}", 200).decode("utf-8")
             if f"<title>{title}" not in html:
                 raise RuntimeError(f"unexpected {lang} page at {path}")
-            if 'href="mailto:lky02@icloud.com"' not in html or "<script" in html.lower() or "data-cfemail" in html:
+            if '<a href="mailto:lky02@icloud.com">lky02@icloud.com</a>' not in html or "data-cfemail" in html:
                 raise RuntimeError(f"missing or rewritten contact link on {lang} page at {path}")
     if BASE.encode() not in check("/skill.md", 200):
         raise RuntimeError("unexpected Skill base URL")

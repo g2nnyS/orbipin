@@ -1,5 +1,5 @@
 {{template "head" .}}
-<p>For help, privacy requests or abuse reports, email <a href="mailto:lky02@icloud.com">lky02@icloud.com</a>. Keep keys and connection prompts private.</p>
+<p>For help, privacy requests or abuse reports, email {{.Contact}}. Keep keys and connection prompts private.</p>
 <h2>Make your first card</h2>
 <ol>
   <li>Choose Explore Examples. You can preview the different widget sizes, Lock Screen and Dynamic Island layouts without signing in.</li>
@@ -44,7 +44,7 @@
 </details>
 
 <h2 id="feedback">Contact the developer</h2>
-<p>For private support or security reports, email <a href="mailto:lky02@icloud.com">lky02@icloud.com</a>.</p>
+<p>For private support or security reports, email {{.Contact}}.</p>
 <p>During beta testing, open TestFlight, select OrbiPin and choose Send Beta Feedback. Include your system and app versions, steps to reproduce the issue and when it happened.</p>
 <p>For public questions and suggestions, use <a href="https://github.com/oines/orbipin/issues">GitHub Issues</a>. Anyone can read these posts. Redact personal details in screenshots and never send connection prompts, private links, credentials, full logs or subscription URLs.</p>
 {{template "foot" .}}
