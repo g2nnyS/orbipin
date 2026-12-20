@@ -1,0 +1,110 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'codex/**']
+  pull_request:
+
+permissions:
+  contents: read
+
+# A PR and a push to the same branch can arrive together. Forks have their
+# own groups, so a contributor's branch cannot cancel jobs in this repository.
+concurrency:
+  group: ci-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      go: ${{ steps.paths.outputs.go }}
+      apple: ${{ steps.paths.outputs.apple }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: paths
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_NAME" != main ]]; then
+            BASE=$(git merge-base origin/main HEAD || true)
+          fi
+          # Test both targets if a new branch or force push has no common base.
+          git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null || BASE=
+          changed() {
+            if [[ -z "$BASE" ]] || ! git diff --quiet "$BASE" HEAD -- .github/workflows/ci.yml "$@"; then
+              echo true
+            else
+              echo false
+            fi
+          }
+          echo "go=$(changed go.mod go.sum Makefile server skills protocol examples deploy/sandbox)" >> "$GITHUB_OUTPUT"
+          echo "apple=$(changed apple protocol)" >> "$GITHUB_OUTPUT"
+
+  server:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: bootstrap-${{ github.run_id }}
+        ports:
+          - '127.0.0.1:5432:5432'
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s
+          --health-timeout 5s --health-retries 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.x'
+      - name: Create an unprivileged owner for the disposable database
+        env:
+          PGPASSWORD: bootstrap-${{ github.run_id }}
+        run: |
+          password=$(openssl rand -hex 24)
+          echo "::add-mask::$password"
+          psql -X -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -v password="$password" <<'SQL'
+          CREATE ROLE orbipin LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'password';
+          CREATE DATABASE orbipin_ci OWNER orbipin;
+          SQL
+          echo "ORBIPIN_TEST_POSTGRES=postgres://orbipin:$password@127.0.0.1:5432/orbipin_ci?sslmode=disable" >> "$GITHUB_ENV"
+      - run: go vet ./...
+      # The API scheduler and store fixtures use the same disposable database.
+      - run: go test -race ./...
+        env:
+          GOFLAGS: -p=1
+
+  apple:
+    needs: changes
+    if: needs.changes.outputs.apple == 'true'
+    runs-on: macos-26
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: apple
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Generate the Xcode project
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+      - name: Build iOS app and widget for the simulator
+        run: >-
+          xcodebuild -quiet -project OrbiPin.xcodeproj -scheme OrbiPin
+          -destination 'generic/platform=iOS Simulator' build CODE_SIGNING_ALLOWED=NO
+      - name: Run macOS tests
+        run: >-
+          xcodebuild -quiet -project OrbiPin.xcodeproj -scheme OrbiPinMac
+          -destination 'platform=macOS' test CODE_SIGNING_ALLOWED=NO
