@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/orbipin/orbipin/server/internal/model"
 )
@@ -253,8 +254,11 @@ func TestPostgresRetentionKeepsLeasesReceiptsAndIdempotency(t *testing.T) {
 		_, err = a.db.Exec(stmt)
 		mustPG(t, err)
 	}
+	_, err = a.db.Exec("UPDATE jobs SET updated_at=? WHERE id=?", time.Now().Add(-15*24*time.Hour).UnixMilli(), actionID)
+	mustPG(t, err)
 	mustPG(t, a.InsertEvent(&model.Event{Type: "recent"}))
-	mustPG(t, p.Prune(t.Context(), 10))
+	cutoff := time.Now().Add(-3 * 24 * time.Hour).UnixMilli()
+	mustPG(t, p.Prune(t.Context(), cutoff))
 	for _, id := range []string{running, pending} {
 		if j, err := a.GetJob(id); err != nil || j == nil {
 			t.Fatalf("live job missing: %v", err)
@@ -279,5 +283,18 @@ func TestPostgresRetentionKeepsLeasesReceiptsAndIdempotency(t *testing.T) {
 	mustPG(t, a.db.QueryRow("SELECT COUNT(*) FROM delivery_logs").Scan(&kept))
 	if kept != 2 {
 		t.Fatalf("expected one receipt per channel, got %d", kept)
+	}
+	_, err = a.db.Exec("UPDATE jobs SET updated_at=? WHERE id=?", time.Now().Add(-31*24*time.Hour).UnixMilli(), actionID)
+	mustPG(t, err)
+	_, err = a.db.Exec(`INSERT INTO events(id,type,created_at)
+        SELECT 'event-'||n,'program.log',?::bigint+n FROM generate_series(1,?::integer) n`, model.NowMs(), maxHistoryRows+1)
+	mustPG(t, err)
+	mustPG(t, a.pruneHistory(t.Context(), cutoff))
+	if j, err := a.GetJob(actionID); err != nil || j != nil {
+		t.Fatalf("stale action idempotency record retained: %v", err)
+	}
+	mustPG(t, a.db.QueryRow("SELECT COUNT(*) FROM events").Scan(&kept))
+	if kept != maxHistoryRows {
+		t.Fatalf("event backlog retained: %d", kept)
 	}
 }

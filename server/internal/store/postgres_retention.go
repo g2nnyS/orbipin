@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"sync"
+	"time"
 )
 
 // Rotate through accounts in bounded batches. Maintenance uses ordinary tenant
@@ -54,19 +55,30 @@ func (p *Postgres) Prune(ctx context.Context, beforeMs int64) error {
 	return firstErr
 }
 
+const (
+	actionRetention = 30 * 24 * time.Hour
+	maxHistoryRows  = 2000
+)
+
 // Retain actionable deduplication keys, ongoing leases and uncertain writes.
 // A live activity may start once per cycle, and an existing widget may need a
 // final invalidation even when its presentation is no longer requested.
-var pruneHistoryStatements = []string{
-	`DELETE FROM jobs WHERE id IN (
+const pruneJobs = `DELETE FROM jobs WHERE id IN (
         SELECT j.id FROM jobs j WHERE j.workspace_id=current_setting('orbipin.workspace') AND j.updated_at < $1 AND j.status IN ('done','failed','skipped')
         AND NOT EXISTS (SELECT 1 FROM job_external_writes WHERE job_id=j.id)
-        AND (j.kind!='action' OR NOT EXISTS (SELECT 1 FROM triggers WHERE id=j.trigger_id))
-        ORDER BY j.updated_at LIMIT 256)`,
+        AND (j.kind!='action' OR j.updated_at < $2)
+        ORDER BY j.updated_at LIMIT 256)`
+
+// Trim noisy tenants too. Bounded deletes avoid long transactions and preserve
+// the most recent events when a script produces a burst between sweeps.
+var pruneLogs = []string{
 	`DELETE FROM events WHERE id IN (
-        SELECT id FROM events WHERE created_at < $1 ORDER BY created_at LIMIT 256)`,
+        SELECT id FROM events WHERE created_at < $1 OR (created_at,id) <= (
+            SELECT created_at,id FROM events ORDER BY created_at DESC,id DESC OFFSET $2 LIMIT 1)
+        ORDER BY created_at,id LIMIT 4096)`,
 	`DELETE FROM delivery_logs WHERE id IN (
-        SELECT l.id FROM delivery_logs l WHERE l.created_at < $1
+        SELECT l.id FROM delivery_logs l WHERE (l.created_at < $1 OR (l.created_at,l.id) <= (
+            SELECT created_at,id FROM delivery_logs ORDER BY created_at DESC,id DESC OFFSET $2 LIMIT 1))
         AND NOT (l.status='sent'
             AND EXISTS (SELECT 1 FROM devices WHERE id=l.device_id AND revoked_at IS NULL)
             AND (
@@ -77,7 +89,7 @@ var pruneHistoryStatements = []string{
                     AND newer.kind='widget_push' AND newer.status='sent'
                     AND (newer.created_at,newer.id)>(l.created_at,l.id)))
             ))
-        ORDER BY l.created_at LIMIT 256)`,
+        ORDER BY l.created_at,l.id LIMIT 2048)`,
 }
 
 func (s *Store) pruneHistory(ctx context.Context, beforeMs int64) error {
@@ -86,8 +98,11 @@ func (s *Store) pruneHistory(ctx context.Context, beforeMs int64) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, stmt := range pruneHistoryStatements {
-		if _, err = tx.ExecContext(ctx, stmt, beforeMs); err != nil {
+	if _, err = tx.ExecContext(ctx, pruneJobs, beforeMs, time.Now().Add(-actionRetention).UnixMilli()); err != nil {
+		return err
+	}
+	for _, stmt := range pruneLogs {
+		if _, err = tx.ExecContext(ctx, stmt, beforeMs, maxHistoryRows); err != nil {
 			return err
 		}
 	}
