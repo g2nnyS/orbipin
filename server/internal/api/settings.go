@@ -69,9 +69,9 @@ func (srv *Server) handleCreateToken(w http.ResponseWriter, r *http.Request, a *
 		srv.writeErr(w, err)
 		return
 	}
-	prompt := "Install this private OrbiPin Skill to manage my cards. Store the credential privately. Never repeat the link or key in chat."
+	prompt := "Read and install this private OrbiPin Skill. Use it to create and manage my programs.\nKeep this URL private and don’t share it elsewhere."
 	if wantsChinese(r) {
-		prompt = "请读取并安装这份私有 OrbiPin Skill，今后用它管理我的卡片。请妥善保存凭证，不要在对话中复述链接或密钥。"
+		prompt = "请读取并安装这份私有 OrbiPin Skill，以后用它为我创建和管理程序。\n请妥善保管这个 URL，不要发到别的地方。"
 	}
 	srv.writeJSON(w, 201, map[string]any{
 		"prompt": prompt + "\n" + srv.baseURL(r) + "/s/" + raw + "/SKILL.md",
