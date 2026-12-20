@@ -34,7 +34,13 @@ func validatePermissions(p model.Permissions) (model.Permissions, error) {
 // A patch omits fields it should leave alone. Both create and update run
 // supplied fields through the same validation and trigger normalization.
 func (s *Service) programPatch(in model.ProgramInput, now int64) (store.UpdateProgramData, error) {
-	data := store.UpdateProgramData{Enabled: in.Enabled, Source: in.Source, Name: in.Name}
+	data := store.UpdateProgramData{
+		Enabled: in.Enabled, Source: in.Source, Name: in.Name,
+		DisplayName: in.DisplayName, Symbol: in.Symbol, Behaviors: in.Behaviors, Actions: in.Actions,
+	}
+	if err := in.ValidateMetadata(); err != nil {
+		return data, apperr.BadRequest("invalid_metadata", "%v", err)
+	}
 	if in.ExpectedUpdatedAt != nil {
 		ms, err := model.ParseTime(*in.ExpectedUpdatedAt)
 		if err != nil {
@@ -92,7 +98,10 @@ func (s *Service) prepareProgram(in model.ProgramInput) (store.CreateProgramData
 	if err != nil {
 		return store.CreateProgramData{}, err
 	}
-	data := store.CreateProgramData{Name: *patch.Name, Source: *patch.Source, Permissions: model.DefaultPermissions(), Enabled: true}
+	data := store.CreateProgramData{
+		Name: *patch.Name, Source: *patch.Source, Permissions: model.DefaultPermissions(), Enabled: true,
+		Metadata: patch.ApplyMetadata(model.ProgramMetadata{}),
+	}
 	if patch.Enabled != nil {
 		data.Enabled = *patch.Enabled
 	}

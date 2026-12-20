@@ -16,6 +16,7 @@ var (
 )
 
 type CreateProgramData struct {
+	Metadata    model.ProgramMetadata
 	Name        string
 	Source      string
 	Permissions model.Permissions
@@ -24,12 +25,34 @@ type CreateProgramData struct {
 }
 
 type UpdateProgramData struct {
+	DisplayName       *string
+	Symbol            *string
+	Behaviors         *[]string
+	Actions           *map[string]string
 	ExpectedUpdatedAt *int64
 	Name              *string
 	Source            *string
 	Permissions       *model.Permissions
 	Triggers          *[]TriggerSpec
 	Enabled           *bool
+}
+
+// ApplyMetadata only touches fields sent by the caller. Map and array
+// values replace a group, so dropped actions cannot linger across edits.
+func (d UpdateProgramData) ApplyMetadata(m model.ProgramMetadata) model.ProgramMetadata {
+	if d.DisplayName != nil {
+		m.DisplayName = strings.TrimSpace(*d.DisplayName)
+	}
+	if d.Symbol != nil {
+		m.Symbol = *d.Symbol
+	}
+	if d.Behaviors != nil {
+		m.Behaviors = *d.Behaviors
+	}
+	if d.Actions != nil {
+		m.Actions = *d.Actions
+	}
+	return m
 }
 
 func (s *Store) CreateProgram(d CreateProgramData) (*model.ProgramDetail, error) {
@@ -51,8 +74,9 @@ func (s *Store) CreateProgram(d CreateProgramData) (*model.ProgramDetail, error)
 func (tx *transaction) insertProgram(id, versionID string, d CreateProgramData) error {
 	now := model.NowMs()
 	permsJSON, _ := json.Marshal(d.Permissions.Normalize())
-	if _, err := tx.Exec(`INSERT INTO programs(id, name, enabled, permissions, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?)`,
-		id, d.Name, boolInt(d.Enabled), string(permsJSON), now, now); err != nil {
+	metaJSON, _ := json.Marshal(d.Metadata)
+	if _, err := tx.Exec(`INSERT INTO programs(id, name, enabled, permissions, created_at, updated_at, metadata) VALUES(?, ?, ?, ?, ?, ?, ?)`,
+		id, d.Name, boolInt(d.Enabled), string(permsJSON), now, now, string(metaJSON)); err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
 			return ErrNameTaken
 		}
@@ -83,13 +107,13 @@ func (s *Store) UpdateProgram(id string, d UpdateProgramData) (*model.ProgramDet
 	}
 	defer tx.Rollback()
 
-	var name, source, permsJSON string
+	var name, source, permsJSON, metadataJSON string
 	var enabled bool
 	var version int
 	var updated int64
-	err = tx.QueryRow(`SELECT p.name,p.enabled,v.permissions,v.version,v.source,p.updated_at
+	err = tx.QueryRow(`SELECT p.name,p.enabled,v.permissions,v.version,v.source,p.updated_at,p.metadata
         FROM programs p JOIN program_versions v ON v.program_id=p.id
-        WHERE p.id=? ORDER BY v.version DESC LIMIT 1`, id).Scan(&name, &enabled, &permsJSON, &version, &source, &updated)
+        WHERE p.id=? ORDER BY v.version DESC LIMIT 1`, id).Scan(&name, &enabled, &permsJSON, &version, &source, &updated, &metadataJSON)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrProgramNotFound
 	}
@@ -110,11 +134,19 @@ func (s *Store) UpdateProgram(id string, d UpdateProgramData) (*model.ProgramDet
 
 	// Version IDs bind both compiled code and explicit secret grants. A
 	// metadata-only edit (including reordered permissions) keeps the version.
+	var metadata model.ProgramMetadata
+	if err := json.Unmarshal([]byte(metadataJSON), &metadata); err != nil {
+		return nil, err
+	}
 	changed := false
 	if d.Source != nil && *d.Source != source {
 		source = *d.Source
 		changed = true
+		// A replacement script may behave differently even if the caller
+		// does not know about descriptions. Retain its identity only.
+		metadata.Behaviors, metadata.Actions = nil, nil
 	}
+	nextMetadata, _ := json.Marshal(d.ApplyMetadata(metadata))
 	if d.Permissions != nil {
 		var current model.Permissions
 		if err := json.Unmarshal([]byte(permsJSON), &current); err != nil {
@@ -134,7 +166,7 @@ func (s *Store) UpdateProgram(id string, d UpdateProgramData) (*model.ProgramDet
 	// Strictly monotonic even when two edits land in one millisecond.
 	now := max(model.NowMs(), updated+1)
 	if err := tx.changeWidgets(func() error {
-		_, err := tx.Exec(`UPDATE programs SET name=?,enabled=?,permissions=?,updated_at=? WHERE id=?`, name, boolInt(enabled), permsJSON, now, id)
+		_, err := tx.Exec(`UPDATE programs SET name=?,enabled=?,permissions=?,updated_at=?,metadata=? WHERE id=?`, name, boolInt(enabled), permsJSON, now, string(nextMetadata), id)
 		return err
 	}); err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
@@ -195,18 +227,21 @@ func (s *Store) ProgramEnabled(id string) (bool, error) {
 	return enabled, err
 }
 
-const summaryQuery = `SELECT p.id,p.name,p.enabled,p.permissions,p.created_at,p.updated_at,
+const summaryQuery = `SELECT p.id,p.name,p.enabled,p.permissions,p.created_at,p.updated_at,p.metadata,
     (SELECT MAX(version) FROM program_versions WHERE program_id=p.id)
     FROM programs p`
 
 func scanProgram(row rowScanner) (model.ProgramSummary, error) {
 	var p model.ProgramSummary
-	var raw string
+	var raw, metadata string
 	var created, updated int64
-	if err := row.Scan(&p.ID, &p.Name, &p.Enabled, &raw, &created, &updated, &p.LatestVersion); err != nil {
+	if err := row.Scan(&p.ID, &p.Name, &p.Enabled, &raw, &created, &updated, &metadata, &p.LatestVersion); err != nil {
 		return p, err
 	}
 	if err := json.Unmarshal([]byte(raw), &p.Permissions); err != nil {
+		return p, err
+	}
+	if err := json.Unmarshal([]byte(metadata), &p.ProgramMetadata); err != nil {
 		return p, err
 	}
 	p.Triggers = []model.Trigger{}

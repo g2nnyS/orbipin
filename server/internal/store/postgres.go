@@ -118,6 +118,18 @@ func (p *Postgres) migrate(ctx context.Context) error {
 			return fmt.Errorf("install notification outbox: %w", err)
 		}
 	}
+	// An additive column inherits the programs table's forced row security.
+	// Avoid taking a DDL lock at every subsequent start.
+	var hasMetadata bool
+	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pg_attribute
+       WHERE attrelid='public.programs'::regclass AND attname='metadata' AND NOT attisdropped)`).Scan(&hasMetadata); err != nil {
+		return err
+	}
+	if !hasMetadata {
+		if _, err = tx.ExecContext(ctx, "ALTER TABLE programs ADD COLUMN metadata TEXT NOT NULL DEFAULT '{}'"); err != nil {
+			return fmt.Errorf("install program metadata: %w", err)
+		}
+	}
 	return tx.Commit()
 }
 

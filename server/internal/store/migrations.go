@@ -41,6 +41,17 @@ func (s *Store) upgrade() error {
 			return fmt.Errorf("migrate to schema 2: %w", err)
 		}
 	}
+	// Keep schema 2 readable by older binaries. Describe existing programs
+	// only when an author supplies metadata, including for inactive programs.
+	var hasMetadata bool
+	if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('programs') WHERE name='metadata')").Scan(&hasMetadata); err != nil {
+		return err
+	}
+	if !hasMetadata {
+		if _, err = tx.Exec("ALTER TABLE programs ADD COLUMN metadata TEXT NOT NULL DEFAULT '{}'"); err != nil {
+			return fmt.Errorf("install program metadata: %w", err)
+		}
+	}
 	if _, err = tx.Exec(sqliteNotifications); err != nil {
 		return fmt.Errorf("install notification outbox: %w", err)
 	}

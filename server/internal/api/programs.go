@@ -84,7 +84,7 @@ func (srv *Server) handlePatchProgram(w http.ResponseWriter, r *http.Request, a 
 		srv.writeErr(w, err)
 		return
 	}
-	if in.Name == nil && in.Enabled == nil {
+	if in.Name == nil && in.Enabled == nil || in.DisplayName != nil || in.Symbol != nil || in.Behaviors != nil || in.Actions != nil {
 		srv.writeErr(w, apperr.BadRequest("invalid_patch", "only name and enabled can be patched"))
 		return
 	}
