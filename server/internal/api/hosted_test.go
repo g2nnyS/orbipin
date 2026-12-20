@@ -150,6 +150,7 @@ func TestHostedAccounts(t *testing.T) {
 	if len(e.mustStatus(200, "GET", state, otherWidget, nil)["surfaces"].([]any)) != 0 {
 		t.Fatal("cross-account data")
 	}
+	testSkillNotification(t, e, agent)
 	second, secondWidget := signIn(userA)
 	if len(e.mustStatus(200, "GET", state, secondWidget, nil)["surfaces"].([]any)) != 1 {
 		t.Fatal("missing sync")
@@ -170,4 +171,45 @@ func TestHostedAccounts(t *testing.T) {
 	e.mustStatus(204, "DELETE", "/api/v1/device/self", otherWidget, nil)
 	other, _ = signIn(userB)
 	e.mustStatus(204, "DELETE", "/api/v1/account", other, proof(userB))
+}
+
+// Run the actual Skill example through the hosted scheduler. The fixture
+// has no push provider or device route, so no network notification can escape.
+func testSkillNotification(t *testing.T, e *testEnv, token string) {
+	t.Helper()
+	_, doc := e.raw("GET", "/api/v1/skill/private", token, nil)
+	_, example, _ := strings.Cut(string(doc), "### Notifications")
+	_, js, _ := strings.Cut(example, "```js\n")
+	source, _, ok := strings.Cut(js, "\n```")
+	if !ok {
+		t.Fatal("no example notification")
+	}
+	result := e.mustStatus(201, "POST", "/api/v1/programs", token, map[string]any{
+		"name": "build-failed", "permissions": map[string]bool{"notifications": true, "surfaces": false}, "source": source,
+	})
+	id := result["id"].(string)
+	receipt := e.mustStatus(202, "POST", "/api/v1/programs/"+id+"/run", token, map[string]any{"payload": map[string]any{"failed": true, "buildId": "42"}})
+	jobID, ok := receipt["jobId"].(string)
+	if !ok || jobID == "" {
+		t.Fatal("run missing job ID")
+	}
+	deadline := time.Now().Add(6 * time.Second)
+	for time.Now().Before(deadline) {
+		events := e.mustStatus(200, "GET", "/api/v1/events?programId="+id, token, nil)["events"].([]any)
+		for _, item := range events {
+			ev := item.(map[string]any)
+			data, _ := ev["data"].(map[string]any)
+			if data["jobId"] != jobID {
+				continue
+			}
+			if ev["type"] == "program.failed" {
+				t.Fatalf("example failed: %s", ev["message"])
+			}
+			if ev["type"] == "delivery" && data["kind"] == "notification" && data["status"] == "skipped" {
+				return
+			}
+		}
+		time.Sleep(70 * time.Millisecond)
+	}
+	t.Fatal("no notification delivery receipt for the Skill example")
 }

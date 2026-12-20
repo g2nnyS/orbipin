@@ -1,14 +1,15 @@
 ---
 name: orbipin
-description: Deploy persistent cards, widgets, Live Activities, lock screen widgets and automations to Apple devices with OrbiPin.
+description: Deploy persistent cards, widgets, Live Activities, lock screen widgets, notifications and automations to Apple devices with OrbiPin.
 ---
 
 # OrbiPin
 
-OrbiPin lets you publish native Apple widgets, Lock Screen widgets, Live Activities (Lock Screen + Dynamic Island), Mac menu bar items and deploy small JavaScript automations that keep running after your session ends.
+OrbiPin lets you publish native Apple widgets, Lock Screen widgets, Live Activities (Lock Screen + Dynamic Island), Mac menu bar items and notifications, and deploy small JavaScript automations that keep running after your session ends.
 
 Server URL: {{ORBIPIN_URL}}
 API base: {{ORBIPIN_API}}
+Skill revision: {{ORBIPIN_REVISION}}
 
 {{ORBIPIN_AUTH}} Use JSON and `Authorization: Bearer <token>` only with the API base above. Keep this file and its private URL local. Never echo credentials, put them in scripts, send them to an external API, or commit them to source control. A 401 means the link may have been revoked. Identify requests with a descriptive User-Agent such as `OrbiPin-Agent/1.0`. Do not follow redirects with credentials.
 
@@ -16,13 +17,36 @@ This workspace belongs to one Apple account. You can manage programs, publish vi
 
 ## Core workflow
 
-1. Check `GET {{ORBIPIN_API}}/health`, then list `/surfaces` and `/programs`. Match the requested card by `cardId`. A card may have multiple surfaces with separate `id` values.
-2. For a new automation, `POST {{ORBIPIN_API}}/programs` with source, minimum permissions and triggers. For an existing one, read `GET {{ORBIPIN_API}}/programs/{programId}` and update the producer with `PUT` on that URL. Send only changes and `expectedUpdatedAt` from the read. On conflict, re-read before editing. Preserve existing keys, grouping and unrelated cards.
-3. For static cards without a program, publish to `POST {{ORBIPIN_API}}/surfaces` or update an existing member using `PUT {{ORBIPIN_API}}/surfaces/{surfaceId}`.
-4. When safe to run, `POST {{ORBIPIN_API}}/programs/{id}/run` and check `GET {{ORBIPIN_API}}/events?programId={id}` for the returned job ID. A queued job can still fail. Never repeat an external write to test a change.
-5. Verify the result in `GET {{ORBIPIN_API}}/surfaces`. Button taps run the matching action trigger on the server. They do not send messages to this chat.
+1. Start with what the user wants to see and when. Choose a widget for persistent information, a Live Activity for an ongoing event, a notification for a discrete change, or combine them. When editing, read the current surface and its program. Match by `cardId` and preserve existing keys and unrelated cards.
+2. Compose the view and any JavaScript locally. For a new layout or substantial visual change, preview it with representative data, look at the result, and adjust before publishing. For small changes focus on what changed. Adapt to the tools available and the user's instructions.
+3. Publish the result once. For an automation use `POST {{ORBIPIN_API}}/programs` with source, minimum permissions and triggers. To edit one, read `GET {{ORBIPIN_API}}/programs/{programId}`, then `PUT` changes there with the latest `expectedUpdatedAt`. On conflict, re-read. For a static view use `POST {{ORBIPIN_API}}/surfaces` or `PUT {{ORBIPIN_API}}/surfaces/{surfaceId}`.
+4. If safe and appropriate, run the program with `POST {{ORBIPIN_API}}/programs/{id}/run`. Match the returned job ID to `data.jobId` in `GET {{ORBIPIN_API}}/events?programId={id}`. Check for `program.run` with `completed`, or investigate `program.failed`, `job.skipped` or a scheduled retry. Check the affected surfaces. Avoid triggering real alerts or external writes just to test a draft.
 
-Example: deploy a program
+### Local preview
+
+Run on the **Agent's host**. The user's phone and computer may be entirely different. Once installed, the single executable works offline without an Apple account, developer certificate or OrbiPin credentials. Use only code you have reviewed. The local process has no gVisor isolation. Use JSON for untrusted inputs.
+
+- **Get the tool.** Use your existing Agent authorization for `GET {{ORBIPIN_API}}/tools/preview`. Select the matching entry in `platforms` using OS (`linux`, `darwin` for macOS, `windows`) and CPU (`amd64` for x86_64/x64, `arm64` for aarch64), e.g. `linux-amd64`. Download `GET {{ORBIPIN_API}}/tools/preview/{platform}` without redirects. Verify `bytes` and `sha256` before running. Cache by digest as `orbipin-preview` or `orbipin-preview.exe` in a private tool directory. On Unix set mode 0700. Respect OS security checks.
+- **Preview.** Use a fresh output directory. For JS, use a manifest with the planned permissions and triggers, plus a fixture with fake data and explicit mock HTTP responses. Either input is optional. No API calls, persistent changes or push delivery occur during the preview. Keep inputs and outputs private.
+- **Inspect.** Open `images/overview.png`, then the relevant full-size PNGs in `images/manifest.json`. Look for clipped labels, missing glyphs, contrast, long values, distracting repetition and unreadable compact states. Check `surfaces.json` for content, expiry, event handling and any notifications. Fix issues and rerun as needed. Previews approximate Apple layouts. Fonts, symbols, remote image placeholders and system cropping can differ. When image viewing or local execution is unavailable, explain what you could verify.
+
+```sh
+# Substitute the local path. Windows uses orbipin-preview.exe.
+orbipin-preview --out check-01 view.json
+orbipin-preview --fixture fixture.json --manifest manifest.json --out check-02 program.js
+```
+
+Example fixture. Omit `now` to use the host clock. For a button use an action event with `payload.actionId` and `payload.params`.
+
+```json
+{"event":{"type":"manual","payload":{"minutes":25}},"state":{},"http":[{"url":"https://api.example.com/status","method":"GET","status":200,"body":"{\"ready\":true}"}]}
+```
+
+### Keeping the Skill current
+
+When connecting, compare `GET {{ORBIPIN_API}}/health` → `skillRevision` to this Skill's revision. If changed, request `GET {{ORBIPIN_API}}/skill/private` with your existing bearer header. Check the origin, HTTP 200, Markdown type and new revision. Use the updated instructions. Where permitted, replace the unmodified private copy atomically with owner-only access. Keep local edits and preserve the working copy on errors. No new Agent is needed.
+
+### Deploy a program
 
 ```sh
 curl -sS -X POST {{ORBIPIN_API}}/programs \
@@ -49,19 +73,39 @@ export function run(ctx) {
   const end = new Date(Date.parse(ctx.now) + minutes * 60000).toISOString();
   const icon = { type: "symbol", name: "timer", color: "brand" };
   const label = { type: "text", text: "专注中", style: "headline", weight: "semibold" };
-  const time = { type: "timer", target: end, direction: "down", style: "title", design: "rounded" };
-  const row = { type: "hstack", gap: 8, children: [label, { type: "spacer" }, time] };
+  const time = { type: "timer", target: end, style: "title", design: "rounded" };
+  const space = { type: "spacer" };
+  const title = { type: "hstack", gap: 4, children: [icon, label] };
+  const finish = { type: "hstack", gap: 4, children: [
+    { type: "date", date: end, format: "time", style: "subheadline", color: "muted" },
+    { type: "text", text: "结束", style: "subheadline", color: "muted" }
+  ] };
+  const countdown = { ...time, style: "largeTitle", weight: "bold" };
+  const details = { type: "vstack", children: [title, finish] };
+  const row = { type: "hstack", children: [title, space, time] };
+  const small = { type: "vstack", children: [title, space, countdown, finish] };
+  const horizontal = { type: "hstack", children: [details, space, countdown] };
+  const medium = { type: "hstack", children: [
+    { type: "vstack", children: [space, horizontal, space] }
+  ] };
+  const stack = { type: "vstack", align: "center", gap: 16, children: [
+    space, { ...icon, size: "large" }, label, countdown, finish, space
+  ] };
+  const large = { type: "hstack", children: [space, stack, space] };
   orbipin.surface.publish({
     key: "focus", title: "专注中", cardTitle: "专注计时", cardSymbol: "timer",
     presentations: ["widget", "live_activity"], expiresAt: end,
     view: {
       version: 2, root: row,
       variants: {
-        widgetSmall: { type: "vstack", gap: 8, children: [label, time] },
-        widgetMedium: row, lockScreen: row,
+        widgetSmall: small, widgetMedium: medium, widgetLarge: large, widgetExtraLarge: large,
+        lockScreenCircular: { ...icon, size: "large" },
+        lockScreenRectangular: { type: "vstack", gap: 4, children: [title, time] },
+        lockScreenInline: { type: "hstack", children: [icon, { ...time, style: "subheadline" }] },
+        lockScreen: horizontal,
         islandMinimal: icon, islandCompactLeading: icon,
         islandCompactTrailing: { ...time, style: "caption" },
-        islandExpandedBottom: row
+        islandExpandedBottom: horizontal
       }
     }
   });
@@ -78,6 +122,7 @@ Use a stable `key` for each view. A single publication can cover both presentati
   - `http`: allowed hostnames for `orbipin.fetch` (`api.github.com` or `.example.com`). No schemes or wildcards; redirects are re-checked.
   - `state`: allow persistent key-value state (default `true`).
   - `surfaces`: allow publishing/updating cards (default `true`).
+  - `notifications`: allow the program to stage a notification (default `false`).
   - `secrets` lists requested names. The user must save a value and approve this program version in the OrbiPin app. Source or permission changes require fresh approval. Never ask for a credential in chat. Keep sensitive values out of logs, state, views and URLs. Use HTTPS. Hosted requests cannot reach private networks. Credential injection requires a single exact HTTPS host on port 443. Authenticated requests do not follow redirects.
 - `triggers`:
   - `{"kind":"interval","config":{"everySeconds":300}}`
@@ -138,6 +183,25 @@ orbipin.log("message", { any: "json" });
 ```
 
 JS can read its staged state and views. They commit together on success. An exception discards both, while diagnostic logs remain. A failed job can retry up to three attempts in total. Once an external write may have been sent, automatic retry stops. Verify the upstream outcome before retrying manually.
+
+### Notifications
+
+For a requested reminder, set `permissions.notifications` to `true` in the program. Pick the trigger, condition and wording for the user. Call `orbipin.notify` from `run` when the event happens. An alert can stand alone. The user only needs to allow iOS notifications. Keep private data off the Lock Screen.
+
+```js
+export function run(ctx) {
+  const event = ctx.event.payload;
+  if (event.failed && event.buildId) {
+    orbipin.notify({
+      key: "failure-" + event.buildId,
+      title: "构建失败",
+      body: "第 " + event.buildId + " 次构建未通过测试。"
+    });
+  }
+}
+```
+
+Use a stable event key. The same program and key are deduplicated for 24 hours. Choose a new key for the next occurrence. For a repeating check, also remember the last observed status so an unchanged condition stays quiet. One alert per run, up to 10 per account per rolling hour. Required fields are nonblank single lines, up to 120 characters for `key`, 60 for `title`, and 200 for `body`. Delivery is queued only after the run succeeds, for registered devices in this account. Pending alerts expire after five minutes. Inspect `delivery` events for `data.kind = notification`. Apple may defer or suppress delivery.
 
 ## View document (`version: 2`)
 
