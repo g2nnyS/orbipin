@@ -1,0 +1,30 @@
+{
+  "ociVersion": "1.0.0",
+  "process": {
+    "user": {"uid": 65534, "gid": 65534},
+    "args": ["/runner"],
+    "env": ["GOMAXPROCS=1", "GOMEMLIMIT=64MiB", "HOME=/", "TZ=UTC"],
+    "cwd": "/",
+    "capabilities": {
+      "ambient": [], "effective": [], "inheritable": [], "permitted": [], "bounding": []
+    },
+    "rlimits": [
+      {"type": "RLIMIT_NOFILE", "hard": 128, "soft": 128},
+      {"type": "RLIMIT_CORE", "hard": 0, "soft": 0}
+    ],
+    "terminal": false,
+    "noNewPrivileges": true
+  },
+  "root": {"path": "rootfs", "readonly": true},
+  "hostname": "runner",
+  "mounts": [
+    {"destination": "/proc", "type": "proc", "source": "proc"},
+    {"destination": "/dev", "type": "tmpfs", "source": "tmpfs"},
+    {"destination": "/sys", "type": "sysfs", "source": "sysfs", "options": ["nosuid", "noexec", "nodev", "ro"]}
+  ],
+  "linux": {
+    "namespaces": [
+      {"type": "pid"}, {"type": "network"}, {"type": "ipc"}, {"type": "uts"}, {"type": "mount"}
+    ]
+  }
+}
