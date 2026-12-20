@@ -13,7 +13,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' \
   -o bin/orbipin-stats ./server/cmd/orbipin-stats
 ```
 
-在主机上执行以下任一命令。
+将仓库中的 `deploy/stats/` 一并复制到服务器。按需手动查询时以 `orbipin` 身份运行 CLI。系统会通过本地 Unix socket 与 PostgreSQL 对等认证，不需要另存数据库密码。
 
 ```sh
 runuser -u orbipin -- /usr/local/bin/orbipin-stats
@@ -21,6 +21,21 @@ runuser -u orbipin -- /usr/local/bin/orbipin-stats -yesterday
 ```
 
 默认的 `window` 是过去 24 小时。`-yesterday` 把它切换到上一个完整的 UTC 自然日，包含开始时刻，不含结束时刻。其余字段始终以查询时刻 `as_of_utc` 为准。所有比率取值范围为 0 到 1。分母为零时显示 `null`。
+
+## 每日汇总
+
+将二进制和安装目录放在主机上，由管理员执行以下命令。脚本会安装 CLI、启用定时器并立即生成一份前一天的报告。再次安装时会更新 CLI 和脚本。常规服务端二进制发布不包含运维工具。
+
+```sh
+sh deploy/stats/install.sh ./bin/orbipin-stats
+systemctl list-timers orbipin-stats.timer
+systemctl show orbipin-stats.service -p Result -p ExecMainStatus
+ls -l /var/lib/orbipin-stats
+```
+
+每天 00:10 UTC，`orbipin-stats.service` 以普通服务账号查询昨日指标，将结果原子写入 `/var/lib/orbipin-stats/YYYY-MM-DD.json`。目录权限为 0700，文件权限为 0600，所有者均为 root。统计过程只走本地 PostgreSQL，禁止外部联网，未配置任何外部上报。不要把报告加入 Git、公共构建产物或公开路由。
+
+用 `systemctl start orbipin-stats.service` 重试失败的汇总，同一 UTC 日的成功重跑会替换对应文件。失败时保留已有的完整报告。主机关机错过周期后，定时器恢复时只生成上一个完整 UTC 日的报告。排查失败时使用 `journalctl -u orbipin-stats.service`，停用使用 `systemctl disable --now orbipin-stats.timer`。
 
 ## 首张卡片
 
@@ -58,4 +73,4 @@ Apple 接受请求后仍可能延迟或丢弃通知。实际推送状态可在 [
 - [查询](../server/internal/store/stats.sql)在只读一致性快照中逐个绑定工作区，并保留行级安全策略。连接角色不能是超级用户或拥有 BYPASSRLS。默认沿用托管版数据库地址，可用 `ORBIPIN_DATABASE_URL` 指向独立测试库。
 - 不增加埋点、数据表或用户级历史。报告不含账号标识、卡片内容、脚本、URL、令牌、请求参数或错误原文。命令本身不落盘。小样本汇总仍应仅供维护者查看。
 - 删除账号后，下一次查询不再包含该账号。删除程序也可能级联清除任务。普通历史记录约保留三天，高频日志可能更早被清理。报告只统计查询时仍保存的记录，不能作为计费账本。
-- 需要观察逐日趋势时，可每天在 UTC 零点过后保存一次 `-yesterday` 的输出。仅限管理员读取，建议保留 30 天后清理。已导出的汇总不会因账号删除而重新计算。跨日对比应使用 `window`，多个自然日的人数相加不能得到周活人数。
+- 每次成功生成日报后，脚本清理距报告日期已满 30 天的旧日报。已导出的汇总不会因账号删除而重新计算。跨日对比应使用 `window`，多个自然日的人数相加不能得到周活人数。

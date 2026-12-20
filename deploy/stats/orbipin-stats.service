@@ -1,0 +1,20 @@
+[Unit]
+Description=Store the previous UTC day's OrbiPin aggregate statistics
+After=postgresql@17-main.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/orbipin/daily.py
+StateDirectory=orbipin-stats
+StateDirectoryMode=0700
+UMask=0077
+TimeoutStartSec=65s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+MemoryMax=96M
+TasksMax=32

@@ -1,0 +1,10 @@
+[Unit]
+Description=Save OrbiPin statistics after midnight UTC
+
+[Timer]
+OnCalendar=*-*-* 00:10:00 UTC
+AccuracySec=1min
+Persistent=yes
+
+[Install]
+WantedBy=timers.target
