@@ -11,6 +11,9 @@ struct PermissionRows: View {
         if permissions.surfaces == true {
             Label(automationText("permissions.cards"), systemImage: "rectangle.stack")
         }
+        if permissions.notifications == true {
+            Label("permission.notifications", systemImage: "bell")
+        }
         if let hosts = permissions.http, !hosts.isEmpty {
             LabeledContent(automationText("permissions.hosts"), value: hosts.joined(separator: ", "))
                 .textSelection(.enabled)
@@ -19,8 +22,7 @@ struct PermissionRows: View {
             LabeledContent(automationText("permissions.secrets"), value: secrets.joined(separator: ", "))
                 .textSelection(.enabled)
         }
-        if permissions.state != true && permissions.surfaces != true &&
-            permissions.http?.isEmpty != false && permissions.secrets?.isEmpty != false {
+        if permissions.isEmpty {
             Text("permissions.none", tableName: "Automations").foregroundStyle(.secondary)
         }
     }

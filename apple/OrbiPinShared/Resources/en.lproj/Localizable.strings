@@ -31,6 +31,7 @@
 "intent.parameter.action" = "Action";
 "intent.parameter.payload" = "Data";
 "device.settings" = "Settings";
+"device.notificationSettings" = "Enable Notifications in Settings";
 "device.name" = "Name";
 "sync.interrupted" = "Sync interrupted";
 "sync.last %@" = "Last synced %@";
@@ -51,6 +52,7 @@
 "card.rule" = "Updates";
 "permission.state" = "Read and write saved data";
 "permission.surfaces" = "Update cards";
+"permission.notifications" = "Send notifications";
 "permission.http" = "Network access";
 "permission.none" = "No permissions requested";
 "card.updated" = "Last updated";

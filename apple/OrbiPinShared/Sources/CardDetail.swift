@@ -184,14 +184,14 @@ private struct CardInfo: View {
                             if let permissions = surface.permissions {
                                 if permissions.state == true { Label("permission.state", systemImage: "internaldrive") }
                                 if permissions.surfaces == true { Label("permission.surfaces", systemImage: "rectangle.stack") }
+                                if permissions.notifications == true { Label("permission.notifications", systemImage: "bell") }
                                 if let http = permissions.http, !http.isEmpty {
                                     LabeledContent("permission.http", value: http.joined(separator: ", "))
                                 }
                                 if let secrets = permissions.secrets, !secrets.isEmpty {
                                     LabeledContent("permission.secrets", value: secrets.joined(separator: ", "))
                                 }
-                                if permissions.state != true, permissions.surfaces != true,
-                                   permissions.http?.isEmpty != false, permissions.secrets?.isEmpty != false {
+                                if permissions.isEmpty {
                                     Text("permission.none")
                                 }
                             }

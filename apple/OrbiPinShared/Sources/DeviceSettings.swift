@@ -1,6 +1,9 @@
 import AuthenticationServices
 import OrbiPinCore
 import SwiftUI
+#if os(iOS)
+import UserNotifications
+#endif
 
 struct DeviceSettings: View {
     @ObservedObject var session: DeviceSession
@@ -11,6 +14,10 @@ struct DeviceSettings: View {
     @State private var offline = false
     @State private var busy = false
     @State private var failure: String?
+    #if os(iOS)
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var notificationsDenied = false
+    #endif
 
     var body: some View {
         Form {
@@ -20,6 +27,15 @@ struct DeviceSettings: View {
             if let client = session.management {
                 managementLinks(client)
             }
+            #if os(iOS)
+            if notificationsDenied, let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                Section {
+                    Link(destination: url) {
+                        Label("device.notificationSettings", systemImage: "bell.slash")
+                    }
+                }
+            }
+            #endif
             Section {
                 Link(destination: OrbiPinClient.serviceURL.appending(path: "support")) {
                     Label("links.support", systemImage: "questionmark.circle")
@@ -41,6 +57,12 @@ struct DeviceSettings: View {
         .navigationTitle("device.settings")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            let settings = await UNUserNotificationCenter.current().notificationSettings()
+            guard !Task.isCancelled else { return }
+            notificationsDenied = settings.authorizationStatus == .denied
+        }
         #endif
         .confirmationDialog("account.signOutTitle", isPresented: $confirmingSignOut, titleVisibility: .visible) {
             Button("account.signOut", role: .destructive) { Task { await signOut() } }

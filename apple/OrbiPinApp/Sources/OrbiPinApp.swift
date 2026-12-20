@@ -1,6 +1,7 @@
 import OrbiPinCore
 import SwiftUI
 import UIKit
+import UserNotifications
 
 @main
 struct OrbiPinApp: App {
@@ -21,7 +22,7 @@ struct OrbiPinApp: App {
 
 /// Receives the APNs device token from UIKit and hands it to `PushRegistrar`.
 @MainActor
-final class AppDelegate: NSObject, UIApplicationDelegate {
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     // A push-to-start wake can launch the process without creating a window.
     let model = AppModel()
 
@@ -29,8 +30,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
         model.observeActivityTokens()
         return true
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        [.banner, .list, .sound]
     }
 
     func applicationProtectedDataDidBecomeAvailable(_ application: UIApplication) {

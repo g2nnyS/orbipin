@@ -31,6 +31,7 @@
 "intent.parameter.action" = "操作";
 "intent.parameter.payload" = "数据";
 "device.settings" = "设置";
+"device.notificationSettings" = "在系统设置中开启通知";
 "device.name" = "名称";
 "sync.interrupted" = "同步中断";
 "sync.last %@" = "上次同步于 %@";
@@ -51,6 +52,7 @@
 "card.rule" = "更新规则";
 "permission.state" = "读写已保存的数据";
 "permission.surfaces" = "更新卡片";
+"permission.notifications" = "发送通知";
 "permission.http" = "访问域名";
 "permission.none" = "未申请权限";
 "card.updated" = "上次更新";

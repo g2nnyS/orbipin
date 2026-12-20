@@ -6,6 +6,7 @@ import WidgetKit
 final class AppModel {
     let session: DeviceSession
     private let liveActivities = LiveActivityManager()
+    private let notifications = NotificationAuthorization()
 
     init() {
         let session = DeviceSession()
@@ -40,6 +41,12 @@ final class AppModel {
         liveActivities.enterForeground()
         session.start()
         PushRegistrar.shared.register()
+        // Alert authorization must never gate widget or Live Activity registration.
+        Task {
+            await notifications.requestIfNeeded {
+                session.isSignedIn && UIApplication.shared.applicationState == .active
+            }
+        }
         await uploadPendingPushTokens()
     }
 
