@@ -47,12 +47,15 @@ type RunSpec struct {
 }
 
 type Engine struct {
+	remote      *isolated
 	mu          sync.RWMutex
 	modules     map[string]*moejs.Module
 	MemoryLimit int64
 	TimeoutMs   int
 }
 
+// New creates the local interpreter for the one-shot worker and tests.
+// The hosted API must construct its engine with NewIsolated.
 func New() *Engine {
 	return &Engine{
 		modules:     map[string]*moejs.Module{},
@@ -99,6 +102,9 @@ func (e *Engine) Invalidate(versionID string) {
 
 // Run executes a program's exported hook synchronously with the provided host.
 func (e *Engine) Run(ctx context.Context, spec RunSpec, host Host) error {
+	if e.remote != nil {
+		return e.remote.run(ctx, spec, host)
+	}
 	if spec.Hook == "" {
 		spec.Hook = "run"
 	}
