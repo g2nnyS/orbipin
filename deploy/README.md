@@ -86,3 +86,17 @@ export ORBIPIN_BACKUP_DIR="$HOME/Library/Application Support/OrbiPin/Backups"
 ```
 
 在隔离环境先用 `age -d -i /secure/backup.agekey backup.dump.age | pg_restore --list` 检查目录，再恢复到新的空数据库，核对表、权限和账号边界。不要覆盖运行中的数据库。脚本只备份业务库，不包含 Apple 私钥、主机配置与凭据加密密钥。
+
+## 每日自动快照
+
+[定时器](backup/orbipin-backup.timer)每天 UTC 01:40 在数据库主机执行 `pg_dump -Fc` 并直接使用 age 接收方公钥加密。出错保留前一次成功快照。每个归档上限 2 GiB，磁盘剩余不足 3 GiB 时任务会失败，需及时处理。成功后保留最近约三天文件。源站本地快照可用于误操作恢复，不能覆盖整机丢失。
+
+在可信的恢复设备上安装 age，使用 `age-keygen -o backup.agekey` 生成私钥，并运行 `age-keygen -y backup.agekey > recipient` 导出接收方。仅将 `recipient` 传到服务器，确保服务器的 age 版本支持该公钥类型。在主机以 root 执行以下命令。
+
+```sh
+bash deploy/backup/install.sh /secure/recipient
+systemctl list-timers orbipin-backup.timer
+journalctl -u orbipin-backup.service --no-pager -n 10
+```
+
+建议定期拉取 `/var/backups/orbipin/*.dump.age` 到另一台设备，并保留凭据主密钥的离线加密副本。恢复前用 `age -d -i backup.agekey file.dump.age | pg_restore --list` 验证归档。恢复演练使用独立集群和空库。不要把已删除的用户数据直接从旧快照带回生产环境。

@@ -1,0 +1,23 @@
+[Unit]
+Description=Encrypted nightly OrbiPin database snapshot
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=postgres
+ExecStart=/usr/local/lib/orbipin/snapshot.sh
+UMask=0077
+TimeoutStartSec=20min
+LimitFSIZE=2G
+Nice=15
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ReadWritePaths=/var/backups/orbipin
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
