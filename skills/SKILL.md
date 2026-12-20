@@ -1,68 +1,72 @@
 ---
 name: orbipin
-description: Deploy persistent cards, widgets, Live Activities, lock screen widgets, notifications and automations to Apple devices with OrbiPin.
+description: Create, edit and manage OrbiPin programs that power Apple widgets, Live Activities, menu bar items and notifications.
 ---
 
 # OrbiPin
 
-OrbiPin lets you publish native Apple widgets, Lock Screen widgets, Live Activities (Lock Screen + Dynamic Island), Mac menu bar items and notifications, and deploy small JavaScript automations that keep running after your session ends.
+One program owns a task, its triggers, permissions and state. It can publish several cards, send notifications, or do both. Each card can appear in several places. Programs run on the server after the chat ends.
 
 Server URL: {{ORBIPIN_URL}}
 API base: {{ORBIPIN_API}}
 Skill revision: {{ORBIPIN_REVISION}}
 
-{{ORBIPIN_AUTH}} Use JSON and `Authorization: Bearer <token>` only with the API base above. Keep this file and its private URL local. Never echo credentials, put them in scripts, send them to an external API, or commit them to source control. A 401 means the link may have been revoked. Identify requests with a descriptive User-Agent such as `OrbiPin-Agent/1.0`. Do not follow redirects with credentials.
+{{ORBIPIN_AUTH}} Append each path to the API base. Send JSON with `Authorization: Bearer <ORBIPIN_TOKEN>` only to that base, without redirects. Keep credentials and private URLs out of program code.
 
-This workspace belongs to one Apple account. You can manage programs, publish views and inspect events. Device management, card visibility and credential approvals belong to the user. Only change items the user requested.
+## Working with programs
 
-## Core workflow
+Start with `GET /programs`. For a card, find its `cardId` in `GET /surfaces` and follow `programId`. Edit that program so changes survive its next run. A program may have no active cards.
 
-1. Start with what the user wants to see and when. Choose a widget for persistent information, a Live Activity for an ongoing event, a notification for a discrete change, or combine them. When editing, read the current surface and its program. Match by `cardId` and preserve existing keys and unrelated cards.
-2. Compose the view and any JavaScript locally. For a new layout or substantial visual change, preview it with representative data, look at the result, and adjust before publishing. For small changes focus on what changed. Adapt to the tools available and the user's instructions.
-3. Publish the result once. For an automation use `POST {{ORBIPIN_API}}/programs` with source, minimum permissions and triggers. To edit one, read `GET {{ORBIPIN_API}}/programs/{programId}`, then `PUT` changes there with the latest `expectedUpdatedAt`. On conflict, re-read. For a static view use `POST {{ORBIPIN_API}}/surfaces` or `PUT {{ORBIPIN_API}}/surfaces/{surfaceId}`.
-4. If safe and appropriate, run the program with `POST {{ORBIPIN_API}}/programs/{id}/run`. Match the returned job ID to `data.jobId` in `GET {{ORBIPIN_API}}/events?programId={id}`. Check for `program.run` with `completed`, or investigate `program.failed`, `job.skipped` or a scheduled retry. Check the affected surfaces. Avoid triggering real alerts or external writes just to test a draft.
+Use one program for work the user wants to manage together. A manual program works for static content. Compose and preview locally before publishing, checking representative data and button taps.
+
+- Create with `POST /programs`. Read `GET /programs/{id}` before editing. `PUT /programs/{id}` with the changed fields and `expectedUpdatedAt` from that read. On conflict, read again and merge. Preserve other outputs and existing keys.
+- Run with `POST /programs/{id}/run` and `{"payload":{}}` when needed. This is a real run, including alerts and external writes. Match `jobId` to `data.jobId` in `GET /events?programId={id}`. Look for `program.run` with `completed`, a retry, `program.failed` or `job.skipped`.
+- Pause or resume with `PATCH /programs/{id}` and `{"enabled":false,"expectedUpdatedAt":"…"}` or `true`. `DELETE /programs/{id}` permanently deletes the program and its cards.
+- To retire one output, end its surface and remove its publication from the program. The app controls display locations. Hiding a card leaves its program and alerts running.
 
 ### Local preview
 
-Run on the **Agent's host**. The user's phone and computer may be entirely different. Once installed, the single executable works offline without an Apple account, developer certificate or OrbiPin credentials. Use only code you have reviewed. The local process has no gVisor isolation. Use JSON for untrusted inputs.
-
-- **Get the tool.** Use your existing Agent authorization for `GET {{ORBIPIN_API}}/tools/preview`. Select the matching entry in `platforms` using OS (`linux`, `darwin` for macOS, `windows`) and CPU (`amd64` for x86_64/x64, `arm64` for aarch64), e.g. `linux-amd64`. Download `GET {{ORBIPIN_API}}/tools/preview/{platform}` without redirects. Verify `bytes` and `sha256` before running. Cache by digest as `orbipin-preview` or `orbipin-preview.exe` in a private tool directory. On Unix set mode 0700. Respect OS security checks.
-- **Preview.** Use a fresh output directory. For JS, use a manifest with the planned permissions and triggers, plus a fixture with fake data and explicit mock HTTP responses. Either input is optional. No API calls, persistent changes or push delivery occur during the preview. Keep inputs and outputs private.
-- **Inspect.** Open `images/overview.png`, then the relevant full-size PNGs in `images/manifest.json`. Look for clipped labels, missing glyphs, contrast, long values, distracting repetition and unreadable compact states. Check `surfaces.json` for content, expiry, event handling and any notifications. Fix issues and rerun as needed. Previews approximate Apple layouts. Fonts, symbols, remote image placeholders and system cropping can differ. When image viewing or local execution is unavailable, explain what you could verify.
+Use the Agent host's OS and CPU. `GET /tools/preview` lists `platforms` for `linux`, `darwin` and `windows` on `amd64` or `arm64`. Download `GET /tools/preview/{platform}` (e.g. `linux-amd64`), verify `bytes` and `sha256`, then cache the executable by digest. Windows uses `orbipin-preview.exe`.
 
 ```sh
-# Substitute the local path. Windows uses orbipin-preview.exe.
-orbipin-preview --out check-01 view.json
-orbipin-preview --fixture fixture.json --manifest manifest.json --out check-02 program.js
+orbipin-preview --manifest manifest.json --fixture fixture.json --out draft program.js
+orbipin-preview --out layout view.json
 ```
 
-Example fixture. Omit `now` to use the host clock. For a button use an action event with `payload.actionId` and `payload.params`.
+Use a new output directory. For JS, the optional manifest holds `name`, `displayName`, `symbol`, `behaviors`, `actions`, `permissions` and `triggers`. The fixture can simulate a button tap.
 
 ```json
-{"event":{"type":"manual","payload":{"minutes":25}},"state":{},"http":[{"url":"https://api.example.com/status","method":"GET","status":200,"body":"{\"ready\":true}"}]}
+{"event":{"type":"action","payload":{"actionId":"finish","params":{}}},"state":{"books":7}}
 ```
 
-### Keeping the Skill current
+The tool runs offline without credentials or gVisor. Use trusted JS or preview JSON directly. Mock HTTP with `"http":[{"url":"https://api.example.com/status","method":"GET","status":200,"body":"{}"}]`.
 
-When connecting, compare `GET {{ORBIPIN_API}}/health` → `skillRevision` to this Skill's revision. If changed, request `GET {{ORBIPIN_API}}/skill/private` with your existing bearer header. Check the origin, HTTP 200, Markdown type and new revision. Use the updated instructions. Where permitted, replace the unmodified private copy atomically with owner-only access. Keep local edits and preserve the working copy on errors. No new Agent is needed.
+Inspect `images/overview.png`, individual PNGs and warnings in `images/manifest.json`, and the resulting `surfaces.json`. Check long values, compact layouts, light and dark contrast, expiry and notifications. Adjust and rerun as needed. Apple fonts, symbols and cropping may differ. If local execution or image viewing is unavailable, report what you could check.
 
-### Deploy a program
+### Skill updates
 
-```sh
-curl -sS -X POST {{ORBIPIN_API}}/programs \
-  -H "Authorization: Bearer $ORBIPIN_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "my-widget",
-    "permissions": {"http": [], "state": true, "surfaces": true, "secrets": []},
-    "triggers": [{"kind": "interval", "config": {"everySeconds": 300}}],
-    "source": "export function run(ctx) { orbipin.surface.publish({ key: \"main\", title: \"Hello\", presentations: [\"widget\"], view: { version: 2, root: { type: \"vstack\", gap: 8, children: [{ type: \"text\", text: \"Hello\" }] } } }); }"
-  }'
+Compare `GET /health` → `skillRevision` with this Skill. On change, fetch `GET /skill/private` using the existing bearer token. Keep local edits and replace an unmodified private copy only after a successful refresh.
+
+### Example program
+
+Run once to publish the counter. Each tap adds a book.
+
+```json
+{
+  "name": "reading",
+  "displayName": "Books read",
+  "symbol": "book.fill",
+  "behaviors": ["Keeps a running total across your devices."],
+  "actions": {"finish": "Count a finished book"},
+  "permissions": {"state": true, "surfaces": true},
+  "triggers": [{"kind": "action", "config": {"actionId": "finish"}}],
+  "source": "export function run(ctx) { let n = orbipin.state.get('books') ?? 0; if (ctx.event.type === 'action' && ctx.event.payload.actionId === 'finish') orbipin.state.set('books', ++n); orbipin.surface.publish({key:'total', title:'Books read', cardSymbol:'book.fill', view:{version:2, root:{type:'vstack',children:[{type:'text',text:String(n),style:'largeTitle'},{type:'button',label:'+1',actionId:'finish'}]}}}); }"
+}
 ```
 
 ## One program, different layouts
 
-Use this module as the `source` of a manual program named `focus-timer`. Run it with `{"payload":{"minutes":25}}`. The device counts down locally. Do not schedule a per-second refresh. The server ends the card at the target time.
+For a manual `focus-timer` program, use `displayName: "专注计时"`, `symbol: "timer"` and `behaviors: ["到时结束实时活动。"]`. Use this module as its `source` and run with `{"payload":{"minutes":25}}`. The device counts down locally. The card expires at the target time.
 
 ```js
 export function run(ctx) {
@@ -112,18 +116,29 @@ export function run(ctx) {
 }
 ```
 
-Use a stable `key` for each view. A single publication can cover both presentations. When a persistent widget and a short-lived activity have independent lifetimes, give them distinct keys and the same stable `cardKey`, `cardTitle` and `cardSymbol`. Only end the temporary activity when it is over. A card key groups views within the same program. Omit it for independent cards. Do not rotate keys to override the user's pause or removal.
+Keep each surface's `key` stable. One publication can serve both a widget and Live Activity. For different lifetimes, publish two surfaces with separate keys and a shared `cardKey`, `cardTitle` and `cardSymbol`. End only the temporary surface. Omit `cardKey` for independent cards.
 
 ## Program model
 
-- `name`: `[a-z0-9][a-z0-9-]{1,63}`, unique.
+Use these optional top-level fields in the user’s language. Keep labels short and omit filler. On source changes, send updated `behaviors` and `actions` together with the code. Omitted descriptions are cleared when the source changes.
+
+| Field | Purpose |
+| --- | --- |
+| `displayName` | User-facing name, up to 60 characters. Keep it recognizable when there is no active card. |
+| `symbol` | SF Symbol name for the program, up to 80 ASCII characters. Each card may have its own `cardSymbol`. |
+| `behaviors` | Up to 10 single lines of 160 characters each. Explain conditions and results, e.g. “Alerts me when a build fails.” |
+| `actions` | Map each `actionId` to its effect. Up to 24 entries, IDs up to 80 bytes, single-line descriptions up to 120 characters. Mention external changes, e.g. “Retry failed jobs on GitHub”. |
+
+These descriptions explain intent. Check actual behavior against code, triggers, permissions and run events. Clear text with `""`, behaviors with `[]` and actions with `{}`.
+
+- `name`: stable unique slug matching `[a-z0-9][a-z0-9-]{1,63}`.
 - `source`: ES module that exports `export function run(ctx) { ... }`. It runs synchronously with a timeout (8s), memory limit (32 MiB), and source limit (64 KB).
 - `permissions`:
   - `http`: allowed hostnames for `orbipin.fetch` (`api.github.com` or `.example.com`). No schemes or wildcards; redirects are re-checked.
   - `state`: allow persistent key-value state (default `true`).
   - `surfaces`: allow publishing/updating cards (default `true`).
   - `notifications`: allow the program to stage a notification (default `false`).
-  - `secrets` lists requested names. The user must save a value and approve this program version in the OrbiPin app. Source or permission changes require fresh approval. Never ask for a credential in chat. Keep sensitive values out of logs, state, views and URLs. Use HTTPS. Hosted requests cannot reach private networks. Credential injection requires a single exact HTTPS host on port 443. Authenticated requests do not follow redirects.
+  - `secrets` lists requested names. The user must save a value and approve this program in the OrbiPin app. Source or permission changes require fresh approval. Hosted requests cannot reach private networks. Credential injection requires a single exact HTTPS host on port 443. Authenticated requests do not follow redirects.
 - `triggers`:
   - `{"kind":"interval","config":{"everySeconds":300}}`
   - `{"kind":"cron","config":{"expr":"*/10 * * * *"}}`
@@ -146,9 +161,9 @@ Trigger payloads:
 - webhook: `ctx.event.payload = {body, contentType}`
 - A manual run passes only the `payload` member of the JSON request to `ctx.event.payload`. Accept new configuration only on explicit manual runs.
 - The interval or cron rule is in `ctx.trigger.config`. Scheduled events have `scheduledAtMs` in their payload.
-- To update a program, read its current definition, send only the changed fields and include `expectedUpdatedAt` equal to its `updatedAt`. On a 409, re-read before merging edits.
+- When updating permissions or triggers, include the full intended set for that field. Rebuild triggers from `kind` and `config` only. Keep webhook URLs private.
 
-Hosted limits per account are 10 programs, up to 8 triggers per program, and 5 scheduled triggers total. Intervals start at 300 seconds. Use a webhook for timely events. Each execution supports up to 4 fetch calls. Keep state under 128 keys and 1 MiB per program. Reuse surface keys or IDs for updates because a workspace retains up to 128 surfaces including history. Do not request raw credentials.
+Hosted limits per account are 10 programs, up to 8 triggers per program, and 5 scheduled triggers total. Intervals start at 300 seconds. Use a webhook for timely events. Each execution supports up to 4 fetch calls. Keep state under 128 keys and 1 MiB per program. Reuse surface keys or IDs for updates because a workspace retains up to 128 surfaces including history.
 
 ### Runtime API (`orbipin`)
 
@@ -174,7 +189,7 @@ orbipin.surface.end(sf.id, { view: finalView }); // optional final view
 orbipin.surface.get(sf.id);
 orbipin.surface.list();
 
-// Use a name declared in permissions.secrets and approved for this version.
+// Use a name declared in permissions.secrets and approved for this program.
 // The host adds Authorization: Bearer … or X-API-Key (type: "apiKey").
 orbipin.fetch("https://api.github.com/user", {
   credential: { name: "GITHUB_TOKEN", type: "bearer" }
@@ -186,7 +201,7 @@ JS can read its staged state and views. They commit together on success. An exce
 
 ### Notifications
 
-For a requested reminder, set `permissions.notifications` to `true` in the program. Pick the trigger, condition and wording for the user. Call `orbipin.notify` from `run` when the event happens. An alert can stand alone. The user only needs to allow iOS notifications. Keep private data off the Lock Screen.
+For reminders, set `permissions.notifications` to `true`, describe the condition in `behaviors` and call `orbipin.notify` when it happens. iOS requires notification permission. A notification-only program needs no card.
 
 ```js
 export function run(ctx) {
@@ -205,20 +220,12 @@ Use a stable event key. The same program and key are deduplicated for 24 hours. 
 
 ## View document (`version: 2`)
 
-The client ships a generic declarative renderer. You define layouts as JSON trees; the client never runs downloaded code. Every property is validated by the server before publishing.
-
 ```json
 {
   "version": 2,
-  "data": { "title": "Hello", "progress": 0.4, "arrived": false, "trend": [0.1, 0.3, 0.2] },
-  "root": { "type": "vstack", "gap": 8, "children": [] },
-  "variants": {
-    "widgetSmall": {}, "widgetMedium": {}, "widgetLarge": {}, "widgetExtraLarge": {},
-    "lockScreen": {}, "lockScreenCircular": {}, "lockScreenRectangular": {}, "lockScreenInline": {},
-    "islandMinimal": {}, "islandCompactLeading": {}, "islandCompactTrailing": {},
-    "islandExpandedLeading": {}, "islandExpandedTrailing": {}, "islandExpandedCenter": {}, "islandExpandedBottom": {},
-    "menuBar": {}
-  }
+  "data": {"count":"8", "progress":0.4},
+  "root": {"type":"text","text":{"$ref":"count"},"style":"title"},
+  "variants": {"lockScreenCircular":{"type":"gauge","value":{"$ref":"progress"}}}
 }
 ```
 
@@ -321,75 +328,6 @@ Any **non-root** node may include `when`; when false the node is removed before 
 | `toggle` | `label` (required), `isOn` (required bool), `actionId` (required), `params`, `symbol`. Boolean state only; system switches optimistically, confirm via a new publish. |
 | `link` | `label` (required), `url` (required ≤1024; schemes `https`, `http`, `orbipin`, `mailto`, `tel`), `symbol`. Opens a URL / app deep link. |
 
-### Example
-
-```json
-{
-  "version": 2,
-  "data": {
-    "title": "人工智能技术基础", "room": "A302", "progress": 0.35,
-    "arrived": false, "trend": [0.1, 0.2, 0.18, 0.32, 0.35]
-  },
-  "root": {
-    "type": "vstack", "gap": 8, "children": [
-      { "type": "hstack", "gap": 8, "align": "center", "children": [
-        { "type": "symbol", "name": "graduationcap.fill", "size": "small", "color": "brand" },
-        { "type": "text", "text": { "$ref": "title" }, "style": "caption", "color": "muted", "maxLines": 1 },
-        { "type": "spacer" },
-        { "type": "badge", "text": { "$ref": "room" }, "tone": "brand" }
-      ]},
-      { "type": "progress", "value": { "$ref": "progress" }, "color": "brand" },
-      { "type": "sparkline", "values": { "$ref": "trend" }, "style": "line", "color": "brand", "frame": { "width": "fill", "height": 28 } },
-      { "type": "button", "label": "我到了", "actionId": "mark-arrived", "style": "primary",
-        "when": { "ref": "arrived", "op": "eq", "value": false } },
-      { "type": "badge", "text": "已到", "tone": "success",
-        "when": { "ref": "arrived", "op": "eq", "value": true } }
-    ]
-  },
-  "variants": {
-    "widgetSmall": {
-      "type": "vstack", "gap": 4, "children": [
-        { "type": "text", "text": { "$ref": "title" }, "style": "caption", "color": "muted", "maxLines": 1 },
-        { "type": "badge", "text": { "$ref": "room" }, "tone": "brand" }
-      ]
-    },
-    "lockScreenCircular": {
-      "type": "gauge", "value": { "$ref": "progress" }, "style": "circular", "color": "brand",
-      "frame": { "width": 56, "height": 56 }
-    },
-    "lockScreenRectangular": {
-      "type": "vstack", "gap": 4, "children": [
-        { "type": "text", "text": { "$ref": "title" }, "style": "caption", "weight": "semibold", "maxLines": 1 },
-        { "type": "text", "text": { "$ref": "room" }, "style": "caption", "color": "muted" }
-      ]
-    },
-    "lockScreenInline": {
-      "type": "hstack", "gap": 4, "children": [
-        { "type": "symbol", "name": "graduationcap.fill", "size": "small", "color": "brand" },
-        { "type": "text", "text": { "$ref": "title" }, "style": "caption", "weight": "semibold" }
-      ]
-    },
-    "islandMinimal": { "type": "symbol", "name": "graduationcap.fill", "size": "small", "color": "brand" },
-    "islandCompactLeading": { "type": "symbol", "name": "graduationcap.fill", "size": "small", "color": "brand" },
-    "islandCompactTrailing": { "type": "timer", "target": "2026-12-17T14:00:00+08:00", "direction": "down", "style": "caption", "weight": "semibold" },
-    "islandExpandedLeading": { "type": "badge", "text": { "$ref": "room" }, "tone": "brand" },
-    "islandExpandedBottom": {
-      "type": "hstack", "gap": 8, "align": "center", "children": [
-        { "type": "progress", "value": { "$ref": "progress" }, "color": "brand" },
-        { "type": "button", "label": "我到了", "actionId": "mark-arrived", "style": "primary",
-          "when": { "ref": "arrived", "op": "eq", "value": false } }
-      ]
-    },
-    "menuBar": {
-      "type": "hstack", "gap": 4, "align": "center", "children": [
-        { "type": "symbol", "name": "graduationcap.fill", "size": "small", "color": "brand" },
-        { "type": "text", "text": { "$ref": "room" }, "style": "caption" }
-      ]
-    }
-  }
-}
-```
-
 ### Variants and fallback
 
 | variant | surface | when omitted |
@@ -403,8 +341,6 @@ Any **non-root** node may include `when`; when false the node is removed before 
 | `menuBar` | macOS app menu bar item (`MenuBarExtra`; WidgetKit has no menuBar family) | `root` |
 
 ### Surface capabilities and graceful degradation
-
-Verified against current Apple documentation (2026-12-17; see `docs/apple-capabilities.md`):
 
 | surface | button / toggle | link | remote image URL | constraints |
 | --- | --- | --- | --- | --- |
@@ -433,40 +369,26 @@ Limits and validation:
 
 ### Interactive actions
 
-1. Add a trigger `{"kind":"action","config":{"actionId":"mark-arrived"}}` to the program.
-2. Add a `button` or `toggle` with the same `actionId` and optional string `params` (values may use `$ref`).
-3. When tapped, OrbiPin records an `action.received` event and runs the program with `ctx.event.payload` (`{surfaceId, actionId, params, deviceId, requestId}`).
-4. Republish the Surface from the program so the new state appears. Toggles update optimistically, so always confirm the server state or revert with an error badge.
-5. Use `when` for state-dependent UI (hide the button after completion, show a success badge).
-
-The action runs the matching deployed JS program. It does not wake a chat agent. A direct publication has no program and will only record the event. A 202 response confirms acceptance. Check the job outcome and resulting view.
-
-Buttons in widgets run without opening the app; on a locked device they require authentication. Links open the app or a URL.
+Use the same `actionId` for a `button` or `toggle`, its action trigger and the `actions` description. Taps record `action.received` and run the owning program with `ctx.event.payload`. Republish to confirm the new state. A standalone card only records the event. A link opens its URL.
 
 ## Surfaces and events
 
-- `POST {{ORBIPIN_API}}/surfaces` with `{key?, cardKey?, cardTitle?, cardSymbol?, title, presentations?, view, expiresAt?}`. Same `key` updates the existing card and increments `version`.
-- `PUT {{ORBIPIN_API}}/surfaces/{id}` with `{title?, presentations?, view?, expiresAt?}`.
-- `POST {{ORBIPIN_API}}/surfaces/{id}/end` with optional `{view}`.
-- `GET {{ORBIPIN_API}}/surfaces?status=active`.
-- `GET {{ORBIPIN_API}}/events?limit=50&type=&programId=&surfaceId=` to verify runs, deliveries and failures.
+Match a program’s outputs by filtering `surfaces` locally on `programId`. Different sizes of one widget belong in `view.variants`. For an existing standalone card with no `programId`, update it directly by surface ID. Keep direct publication for explicit standalone requests.
+
+- `POST /surfaces` with `{key?, cardKey?, cardTitle?, cardSymbol?, title, presentations?, view, expiresAt?}`. The same `key` updates a standalone surface.
+- `PUT /surfaces/{id}` with `{title?, presentations?, view?, expiresAt?}`.
+- `POST /surfaces/{id}/end` with optional `{view}`.
+- `GET /surfaces?status=active`.
+- `GET /events?limit=50&type=&programId=&surfaceId=` to verify runs, deliveries and failures.
 
 Event types: `program.run`, `program.failed`, `job.skipped`, `program.log`, `surface.published`, `surface.updated`, `surface.ended`, `surface.expired`, `action.received`, `delivery`, `device.signed_in`, `device.token_updated`, `live_activity.started`, `live_activity.ended`.
 
-## Design rules for generated cards
+## Card design
 
-- Choose a meaningful SF Symbol name for `cardSymbol`. Inside a layout use `{"type":"symbol","name":"bolt.fill","color":"brand"}`. For custom artwork, use an HTTPS image with explicit dimensions and alt text. A named asset must already ship with the app. Prefer symbols on constrained and offline surfaces. Never put access keys in image URLs.
-- Set the most important text to `title` or `headline`. Avoid repeating the card heading in the content.
-- Show one primary piece of information; remove decoration. No gradients, shadows, emojis or marketing copy.
-- Default to no subtitle. Add a caption only when it changes a decision or clarifies the result, such as a delivery window, a location or a reason for failure. Omit it when the data is absent. Keep implementation details, identifiers, logs and instructions about the renderer out of the card.
-- Use `badge` only for real state; use `success`/`warning`/`danger` only when the state has that meaning.
-- Use `timer` and `date` for time rather than republishing every second; they update in the system.
-- Use `sparkline` only with real numeric series; do not fabricate percentages for progress.
-- Prefer short labels and native controls (`progress`, `gauge`, `button`, `toggle`, `link`).
-- Design each variant intentionally: do not simply scale one layout; small and Lock Screen surfaces need less content.
-- For Live Activities define `lockScreen`, `islandMinimal`, `islandCompactLeading`, `islandCompactTrailing` and expanded regions (`islandExpandedBottom`, optionally leading/trailing/center). Keep compact/minimal to an icon and at most a very short value.
-- For lock screen widgets design `lockScreenCircular` (gauge/short text), `lockScreenRectangular` (two short lines) and `lockScreenInline` (one symbol + short text).
-- Data binding keeps shared values consistent across variants; conditions keep state-driven UI declarative. No expressions or executable code exist in views.
+- Lead with the most useful value. Add a caption only if it changes a decision, such as a location or a failure reason.
+- Choose an SF Symbol for `cardSymbol`. Use HTTPS artwork with explicit dimensions and alt text, or a named asset already shipped in the app.
+- Use `timer` and `date` for local updates. Use real measurements for charts, progress and status badges.
+- Compose each size separately. Keep minimal and compact layouts to a symbol and a short value. Give a Live Activity its own Lock Screen and expanded island layouts.
 
 ## Error responses
 

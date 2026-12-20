@@ -19,6 +19,7 @@ import (
 
 	"github.com/orbipin/orbipin/server/internal/model"
 	"github.com/orbipin/orbipin/server/internal/preview"
+	"github.com/orbipin/orbipin/skills"
 )
 
 func writeFile(t *testing.T, name, value string) string {
@@ -134,6 +135,37 @@ func TestProgramDescriptionsInManifest(t *testing.T) {
 		}
 	}
 }
+
+func TestSkillOfflinePreview(t *testing.T) {
+	example := func(heading string) string {
+		t.Helper()
+		_, tail, _ := strings.Cut(skills.Template, heading)
+		_, body, _ := strings.Cut(tail, "```json\n")
+		data, _, ok := strings.Cut(body, "\n```")
+		if !ok {
+			t.Fatalf("missing example for %s", heading)
+		}
+		return data
+	}
+	var input map[string]any
+	if err := json.Unmarshal([]byte(example("### Example program")), &input); err != nil {
+		t.Fatal(err)
+	}
+	source := input["source"].(string)
+	delete(input, "source")
+	b, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := writeFile(t, "manifest.json", string(b))
+	fixture := writeFile(t, "fixture.json", example("### Local preview"))
+	_, _, rows := runOK(t, source, "--manifest", manifest, "--fixture", fixture, "-")
+	if len(rows) != 1 || !bytes.Contains(rows[0].View, []byte(`"text":"8"`)) {
+		t.Fatalf("expected to count a book, got %+v", rows)
+	}
+	runOK(t, example("## View document"), "-")
+}
+
 func TestDeadlinesAndHelp(t *testing.T) {
 	for _, script := range []string{"while(true){} export function run(ctx){}", "export function run(ctx){while(true){}}"} {
 		ctx, cancel := context.WithTimeout(t.Context(), 60*time.Millisecond)
