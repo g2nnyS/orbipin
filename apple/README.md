@@ -71,3 +71,41 @@ WebSocket 推送更新，重连或收到 `cards.changed` 后用 `GET /api/v1/dev
 系统展示优先使用专用变体。缺少布局或空间不足时，`CompactLayout` 与 `OrbiPinFittingView` 选择图标、计时器或短摘要。iOS 26 起可通过 `WidgetPushHandler` 登记小组件推送。实时活动只携带必要的视图子集，保留原始绑定以控制载荷大小。详见 [Apple 展示能力](../docs/apple-capabilities.md)。
 
 App、小组件和实时活动按钮都以原始 `surfaceId` 和 `actionId` 提交动作。HTTP 202 表示服务器已收到请求。匹配的自动化负责处理动作并更新卡片，Skill 不会自动唤起聊天中的 Agent。字段和授权范围见[协议](../protocol/README.md)。
+
+## 准备 Apple Developer 账号
+
+1. 在 Identifiers 为 `com.orbipin.app` 启用 Sign in with Apple、App Groups 和 Push Notifications。为 `com.orbipin.app.widgets` 启用 App Groups 和 Push Notifications，两个目标都关联 `group.com.orbipin.app`。
+2. 如果也签发 Mac 版，把 `com.orbipin.mac` 的 Sign in with Apple 与 iOS 主 App 分组，确保同一账号对应相同身份。Mac 和 `com.orbipin.mac.widgets` 也加入同一 App Group。仅 iOS 目标参与下述发布。
+3. 在 App Store Connect 创建与主 App 匹配的应用记录。配置服务端允许的 Apple 客户端 ID、Sign in with Apple 撤销凭据与 APNs 生产凭据。TestFlight 走生产推送。登录授权密钥和推送密钥均留在服务端。
+4. 在 Apple Developer 为 iOS 主 App 和小组件分别创建 App Store Connect 分发描述文件，使用同一张 Apple Distribution 证书。用钥匙串访问导出包含私钥、受密码保护的 `.p12` 文件。更改能力或轮换证书后需重新生成描述文件。
+5. 在真机验证首次登录、另一台设备登录、移除设备、注销、重新登录、删除账号，并在实际锁屏与桌面检查活动和推送。模拟器构建和单元测试无法替代这些验证。
+
+## 手动发布 iOS
+
+[发布工作流](../.github/workflows/apple-release.yml)只接受 `main` 上的手动触发。在 GitHub 的 Settings → Environments 创建 `testflight` 和 `appstore`，两者都只允许 `main` 分支，`appstore` 设置必选审核人。独立开发者自己审核时保留自审。合入前特别检查工作流、Xcode 工程和构建脚本的修改。
+
+以下均为 **Environment secrets**。两个环境分别使用独立的 App Store Connect [团队 API 密钥](https://developer.apple.com/help/app-store-connect/get-started/app-store-connect-api/)，上传使用 Developer 权限，正式提审使用 App Manager。团队密钥在对应角色下可访问团队其他 App。限制可审批人员，发现泄露立即吊销。
+
+| 名称 | 环境 | 内容 |
+| --- | --- | --- |
+| `ASC_KEY_ID` | 两者 | 对应环境的 Key ID |
+| `ASC_ISSUER_ID` | 两者 | 团队的 Issuer ID |
+| `ASC_KEY_P8_BASE64` | 两者 | 对应私钥 `.p8` 文件的 Base64 |
+| `IOS_DISTRIBUTION_P12_BASE64` | testflight | Apple Distribution `.p12` 的 Base64 |
+| `IOS_DISTRIBUTION_PASSWORD` | testflight | `.p12` 的导出密码 |
+| `IOS_APP_PROFILE_BASE64` | testflight | iOS 主 App 的 `.mobileprovision` 的 Base64 |
+| `IOS_WIDGETS_PROFILE_BASE64` | testflight | iOS 小组件的 `.mobileprovision` 的 Base64 |
+
+在本机用 `base64 < "$FILE" | gh secret set ASC_KEY_P8_BASE64 --env testflight` 可直接从文件写入对应环境。替换文件、名称和环境即可录入其他 Base64 凭据。不要把私钥、证书、令牌、签名包放进仓库、工作流输入或公开制品。
+
+### TestFlight
+
+在 Actions → iOS release → Run workflow 选择 `main` 和 `testflight`，填写版本号和未使用的构建号，例如 `1.0`、`42`。工作流使用仓库中的 Xcode 工程，在一次性 macOS Runner 的临时钥匙串导入签名身份，归档主 App 及小组件，直接[上传 App Store Connect](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/)。工作流不会把签名包作为 GitHub 制品上传。Apple 处理完成后，在 App Store Connect 配置测试组、出口合规和外部测试审核。
+
+### 正式提审
+
+在 App Store Connect 准备同版本的 iOS 页面、截图、隐私政策、隐私申报和审核信息，将发布方式设为手动。仓库的 `PrivacyInfo.xcprivacy` 声明本地偏好访问原因。实际收集的数据及用途需按上线配置在 App Store Connect 填写。
+
+在同一工作流选择 `appstore`，输入测试通过的版本号和构建号。审批后，脚本按 Bundle ID、iOS 平台、版本号、构建号定位已通过处理且未过期的构建。它仅将这个版本加入新建的[审核提交](https://developer.apple.com/documentation/appstoreconnectapi/review-submissions)，不会重新打包，也不会覆盖已选的其他构建。若提交中断，先检查 App Store Connect 中的草稿，避免重复创建。通过审核后由你手动发布。
+
+发布工具的离线测试可在 `apple/` 下执行 `python3 -B -m unittest discover -s scripts`，无需 Apple 凭据。

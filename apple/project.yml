@@ -63,6 +63,8 @@ targets:
     type: application
     platform: iOS
     sources:
+      - path: OrbiPinShared/PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: OrbiPinApp/Sources
       - path: OrbiPinShared/Sources
       - path: OrbiPinShared/Resources
@@ -78,6 +80,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.orbipin.app
         PRODUCT_NAME: OrbiPin
         CODE_SIGN_ENTITLEMENTS: OrbiPinApp/OrbiPinApp.entitlements
+        PROVISIONING_PROFILE_SPECIFIER: "$(ORBIPIN_APP_PROFILE)"
         GENERATE_INFOPLIST_FILE: YES
         DEVELOPMENT_LANGUAGE: en
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -94,6 +97,8 @@ targets:
     type: app-extension
     platform: iOS
     sources:
+      - path: OrbiPinShared/PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: OrbiPinWidgets/Sources
       - path: OrbiPinWidgets/Resources
       - path: OrbiPinIntents
@@ -107,6 +112,7 @@ targets:
         INFOPLIST_FILE: OrbiPinWidgets/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_ENTITLEMENTS: OrbiPinWidgets/OrbiPinWidgets.entitlements
+        PROVISIONING_PROFILE_SPECIFIER: "$(ORBIPIN_WIDGET_PROFILE)"
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         SKIP_INSTALL: YES
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -115,6 +121,8 @@ targets:
     type: application
     platform: macOS
     sources:
+      - path: OrbiPinShared/PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: OrbiPinMac/Sources
       - path: OrbiPinShared/Sources
       - path: OrbiPinShared/Resources
@@ -142,6 +150,8 @@ targets:
     type: app-extension
     platform: macOS
     sources:
+      - path: OrbiPinShared/PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: OrbiPinMacWidgets/Sources
       - path: OrbiPinWidgets/Sources
         excludes:
