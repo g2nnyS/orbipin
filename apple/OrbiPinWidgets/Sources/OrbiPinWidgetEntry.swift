@@ -9,6 +9,8 @@ struct OrbiPinWidgetEntry: TimelineEntry {
         case unpaired
         case empty
         case ended
+        case paused
+        case hidden
     }
 
     let date: Date
@@ -38,24 +40,18 @@ struct OrbiPinTimelineProvider: AppIntentTimelineProvider {
             await ImageCache.shared.prefetch(urls: surface.view.imageURLs(), timeout: 2.5)
         }
         let next = Date().addingTimeInterval(15 * 60)
+        if let expiry = entry.surface?.expiresAtDate, expiry < next {
+            let expired = OrbiPinWidgetEntry(date: expiry, surface: nil, status: .ended)
+            return Timeline(entries: [entry, expired], policy: .after(expiry))
+        }
         return Timeline(entries: [entry], policy: .after(next))
     }
 
     private func loadEntry(targetId: String?, timeout: TimeInterval) async -> OrbiPinWidgetEntry {
-        let store = SharedStore.shared
-        guard let baseURL = store.serverURL, let token = store.deviceToken else {
+        guard let snapshot = await WidgetSnapshot.load(timeout: timeout) else {
             return OrbiPinWidgetEntry(date: Date(), surface: nil, status: .unpaired)
         }
-        let client = OrbiPinClient(baseURL: baseURL, token: token, timeout: timeout)
-        do {
-            let snapshot = try await client.deviceState()
-            let active = snapshot.surfaces.filter { $0.isActive }
-            store.saveSurfaces(active)
-            return resolve(surfaces: active, targetId: targetId, serverConfirmed: true, isPreview: false)
-        } catch {
-            let cached = store.activeSurfaces()
-            return resolve(surfaces: cached, targetId: targetId, serverConfirmed: false, isPreview: false)
-        }
+        return resolve(surfaces: snapshot.surfaces, targetId: targetId, serverConfirmed: snapshot.confirmed, isPreview: false)
     }
 
     private func resolve(
@@ -64,20 +60,15 @@ struct OrbiPinTimelineProvider: AppIntentTimelineProvider {
         serverConfirmed: Bool,
         isPreview: Bool
     ) -> OrbiPinWidgetEntry {
-        let active = surfaces.filter { $0.isActive }
         let now = Date()
-        if let targetId {
-            if let match = active.first(where: { $0.id == targetId }) {
-                return OrbiPinWidgetEntry(date: now, surface: match, status: .surface)
-            }
-            return OrbiPinWidgetEntry(
-                date: now,
-                surface: nil,
-                status: serverConfirmed ? .ended : (isPreview ? .placeholder : .empty)
-            )
+        if let surface = Card.resolveWidget(targetId, in: surfaces) {
+            return OrbiPinWidgetEntry(date: now, surface: surface, status: .surface)
         }
-        if let first = active.first {
-            return OrbiPinWidgetEntry(date: now, surface: first, status: .surface)
+        if let targetId {
+            if let card = Card.group(surfaces).first(where: { $0.matches(targetId) }) {
+                return OrbiPinWidgetEntry(date: now, surface: nil, status: card.paused ? .paused : .hidden)
+            }
+            if serverConfirmed { return OrbiPinWidgetEntry(date: now, surface: nil, status: .ended) }
         }
         return OrbiPinWidgetEntry(date: now, surface: nil, status: isPreview ? .placeholder : .empty)
     }

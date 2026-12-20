@@ -12,7 +12,7 @@ struct OrbiPinMacApp: App {
             MacRootView(model: model)
                 .onAppear { model.start() }
         }
-        .defaultSize(width: 420, height: 560)
+        .defaultSize(width: 440, height: 740)
 
         MenuBarExtra {
             MacMenuBarMenu(model: model)

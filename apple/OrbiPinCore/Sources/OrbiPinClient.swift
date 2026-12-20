@@ -36,14 +36,15 @@ public final class OrbiPinClient: @unchecked Sendable {
         while string.hasSuffix("/") {
             string.removeLast()
         }
-        guard var components = URLComponents(string: string),
+        guard let components = URLComponents(string: string),
               let scheme = components.scheme?.lowercased(),
               scheme == "http" || scheme == "https",
               let host = components.host,
-              !host.isEmpty
+              !host.isEmpty, components.user == nil, components.password == nil,
+              components.query == nil, components.fragment == nil,
+              !components.path.lowercased().hasSuffix("/skill.md"),
+              !components.path.split(separator: "/").contains(where: { $0.hasPrefix("op_") })
         else { return nil }
-        components.query = nil
-        components.fragment = nil
         return components.url
     }
 
@@ -119,6 +120,10 @@ public final class OrbiPinClient: @unchecked Sendable {
             params: ActionPayload.decode(payload),
             requestId: requestId
         )
+        return try makeActionRequest(baseURL: baseURL, token: token, action: action)
+    }
+
+    private static func makeActionRequest(baseURL: URL, token: String, action: ActionRequest) throws -> URLRequest {
         let body = try JSONEncoder().encode(action)
         return try makeRequest(baseURL: baseURL, token: token, method: "POST", path: "/api/v1/actions", body: body)
     }
@@ -131,9 +136,39 @@ public final class OrbiPinClient: @unchecked Sendable {
         return try await send(urlRequest, as: PairResponse.self, expecting: [200])
     }
 
+    public func unpairCurrentDevice() async throws {
+        try await sendNoContent(authorizedRequest(method: "DELETE", path: "/api/v1/device/self"))
+    }
+
     public func deviceState() async throws -> ActiveSurface {
         let request = try authorizedRequest(method: "GET", path: "/api/v1/device/state")
         return try await send(request, as: ActiveSurface.self, expecting: [200])
+    }
+
+    /// Native clients can authenticate the upgrade without putting the token in a URL.
+    public func socketRequest() throws -> URLRequest {
+        var request = try authorizedRequest(method: "GET", path: "/api/v1/ws")
+        guard let url = request.url, var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            throw OrbiPinError.invalidURL
+        }
+        components.scheme = components.scheme == "http" ? "ws" : "wss"
+        guard let socketURL = components.url else { throw OrbiPinError.invalidURL }
+        request.url = socketURL
+        return request
+    }
+
+    public func changeCard(_ id: String, change: CardChange) async throws {
+        let request = try authorizedRequest(method: "PATCH", path: cardPath(id), body: JSONEncoder().encode(change))
+        try await sendNoContent(request)
+    }
+
+    public func removeCard(_ id: String) async throws {
+        try await sendNoContent(authorizedRequest(method: "DELETE", path: cardPath(id)))
+    }
+
+    private func cardPath(_ id: String) throws -> String {
+        guard !id.isEmpty, !id.contains("/"), id != ".", id != ".." else { throw OrbiPinError.invalidURL }
+        return "/api/v1/cards/" + id
     }
 
     public func registerPushToken(kind: PushTokenKind, token: String) async throws {
@@ -157,8 +192,9 @@ public final class OrbiPinClient: @unchecked Sendable {
     }
 
     public func submitAction(_ action: ActionRequest) async throws -> ActionResponse {
-        let body = try JSONEncoder().encode(action)
-        let request = try authorizedRequest(method: "POST", path: "/api/v1/actions", body: body)
+        guard let token, !token.isEmpty else { throw OrbiPinError.missingCredentials }
+        var request = try Self.makeActionRequest(baseURL: baseURL, token: token, action: action)
+        request.timeoutInterval = timeout
         return try await send(request, as: ActionResponse.self, expecting: [200, 202])
     }
 
@@ -171,7 +207,7 @@ public final class OrbiPinClient: @unchecked Sendable {
 
     private func perform(_ request: URLRequest) async throws -> (Data, URLResponse) {
         do {
-            return try await session.data(for: request)
+            return try await session.data(for: request, delegate: DeviceEndpointPolicy.shared)
         } catch let error as OrbiPinError {
             throw error
         } catch {
@@ -179,7 +215,7 @@ public final class OrbiPinClient: @unchecked Sendable {
         }
     }
 
-    private func send<T: Decodable>(_ request: URLRequest, as type: T.Type, expecting: Set<Int>) async throws -> T {
+    func send<T: Decodable>(_ request: URLRequest, as type: T.Type, expecting: Set<Int>) async throws -> T {
         let (data, response) = try await perform(request)
         guard let http = response as? HTTPURLResponse else { throw OrbiPinError.invalidResponse }
         guard expecting.contains(http.statusCode) else {
@@ -192,7 +228,7 @@ public final class OrbiPinClient: @unchecked Sendable {
         }
     }
 
-    private func sendNoContent(_ request: URLRequest) async throws {
+    func sendNoContent(_ request: URLRequest) async throws {
         let (data, response) = try await perform(request)
         guard let http = response as? HTTPURLResponse else { throw OrbiPinError.invalidResponse }
         guard (200..<300).contains(http.statusCode) else {
@@ -205,5 +241,19 @@ public final class OrbiPinClient: @unchecked Sendable {
             return .server(status: status, code: envelope.error.code, message: envelope.error.message)
         }
         return .server(status: status, code: "http_\(status)", message: "")
+    }
+}
+
+/// The address confirmed at pairing time is the only destination for both
+/// pairing codes and API credentials. Never replay a POST at a redirected URL.
+private final class DeviceEndpointPolicy: NSObject, URLSessionTaskDelegate {
+    static let shared = DeviceEndpointPolicy()
+
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
     }
 }

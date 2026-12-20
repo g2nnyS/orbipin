@@ -10,3 +10,6 @@
 "intent.parameter.surface" = "Card";
 "intent.parameter.action" = "Action";
 "intent.parameter.payload" = "Data";
+"widget.state.paused" = "Paused";
+"widget.state.hidden" = "Widget display is off";
+"action.retry" = "Couldn’t send. Check your connection and try again.";

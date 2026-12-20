@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import OrbiPinCore
+import WidgetKit
 
 @MainActor
 final class MacModel: ObservableObject {
@@ -18,6 +19,16 @@ final class MacModel: ObservableObject {
                 self?.objectWillChange.send()
             }
             .store(in: &cancellables)
+        session.onSurfacesReplaced = { _ in WidgetCenter.shared.reloadTimelines(ofKind: "OrbiPinSurface") }
+        session.onPairingReplaced = {
+            UserDefaults.standard.removeObject(forKey: "menuBarCard")
+            WidgetCenter.shared.reloadTimelines(ofKind: "OrbiPinSurface")
+        }
+        session.onRevoked = { [weak self] in
+            self?.pairingError = String(localized: "pair.error.unauthorized")
+            UserDefaults.standard.removeObject(forKey: "menuBarCard")
+            WidgetCenter.shared.reloadTimelines(ofKind: "OrbiPinSurface")
+        }
     }
 
     func start() {
@@ -26,13 +37,14 @@ final class MacModel: ObservableObject {
     }
 
     func pair(serverURLText: String, code: String) async {
+        guard !isPairing else { return }
         let trimmedURL = serverURLText.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = OrbiPinClient.normalizeBaseURL(trimmedURL) else {
             pairingError = String(localized: "pair.error.invalid_url")
             return
         }
-        guard !trimmedCode.isEmpty else {
+        guard PairingLink.validCode(trimmedCode) else {
             pairingError = String(localized: "pair.error.missing_code")
             return
         }
@@ -61,42 +73,14 @@ final class MacModel: ObservableObject {
                 capabilities: capabilities
             )
         } catch {
-            pairingError = Self.message(for: error)
+            pairingError = AppMessage.forError(error)
         }
     }
 
     func disconnect() async {
-        session.disconnect()
+        if session.isPaired { session.disconnect() }
+        UserDefaults.standard.removeObject(forKey: "menuBarCard")
+        WidgetCenter.shared.reloadTimelines(ofKind: "OrbiPinSurface")
         pairingError = nil
-    }
-
-    static func message(for error: Error) -> String {
-        guard let error = error as? OrbiPinError else {
-            return String(localized: "pair.error.transport")
-        }
-        switch error {
-        case .invalidURL:
-            return String(localized: "pair.error.invalid_url")
-        case .missingCredentials:
-            return String(localized: "pair.error.not_paired")
-        case .transport:
-            return String(localized: "pair.error.transport")
-        case .invalidResponse, .decoding:
-            return String(localized: "pair.error.response")
-        case .server(let status, let code, _):
-            switch code {
-            case "invalid_code":
-                return String(localized: "pair.error.invalid_code")
-            case "invalid_name", "invalid_platform", "invalid_action":
-                return String(localized: "pair.error.device_info")
-            case "unauthorized":
-                return String(localized: "pair.error.unauthorized")
-            default:
-                if status >= 500 {
-                    return String(localized: "pair.error.server_unavailable")
-                }
-                return String(localized: "pair.error.request_failed")
-            }
-        }
     }
 }

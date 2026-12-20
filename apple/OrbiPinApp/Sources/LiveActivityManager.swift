@@ -12,6 +12,7 @@ final class LiveActivityManager {
     private var tokenTasks: [String: Task<Void, Never>] = [:]
     private var stateTasks: [String: Task<Void, Never>] = [:]
     private var endedReported: Set<String> = []
+    private var registrations = ActivityRegistrations()
     private var started = false
 
     init(store: SharedStore = .shared) {
@@ -54,12 +55,15 @@ final class LiveActivityManager {
         let id = activity.id
         let surfaceId = activity.attributes.surfaceId
 
+        if let token = activity.pushToken {
+            registerLiveActivity(surfaceId: surfaceId, activityId: id, pushToken: token.hexString)
+        }
         if tokenTasks[id] == nil {
             tokenTasks[id] = Task { [weak self] in
                 for await tokenData in activity.pushTokenUpdates {
                     guard !Task.isCancelled else { break }
                     let hex = tokenData.hexString
-                    await self?.registerLiveActivity(surfaceId: surfaceId, activityId: id, pushToken: hex)
+                    self?.registerLiveActivity(surfaceId: surfaceId, activityId: id, pushToken: hex)
                 }
             }
         }
@@ -67,18 +71,12 @@ final class LiveActivityManager {
         if stateTasks[id] == nil {
             stateTasks[id] = Task { [weak self] in
                 for await state in activity.activityStateUpdates {
+                    guard !Task.isCancelled else { break }
                     if state == .ended || state == .dismissed {
                         await self?.finish(activityId: id)
                         break
                     }
                 }
-            }
-        }
-
-        if let token = activity.pushToken {
-            let hex = token.hexString
-            Task { [weak self] in
-                await self?.registerLiveActivity(surfaceId: surfaceId, activityId: id, pushToken: hex)
             }
         }
     }
@@ -92,13 +90,6 @@ final class LiveActivityManager {
         }
         for activity in Activity<OrbiPinActivityAttributes>.activities {
             observe(activity: activity)
-            if let token = activity.pushToken {
-                await registerLiveActivity(
-                    surfaceId: activity.attributes.surfaceId,
-                    activityId: activity.id,
-                    pushToken: token.hexString
-                )
-            }
         }
     }
 
@@ -113,7 +104,7 @@ final class LiveActivityManager {
         let existing = Activity<OrbiPinActivityAttributes>.activities
 
         for activity in existing where !activeIds.contains(activity.attributes.surfaceId) {
-            end(activity, finalState: nil, dismissal: .immediate)
+            end(activity)
         }
 
         for surface in active {
@@ -121,10 +112,10 @@ final class LiveActivityManager {
             let state = makeState(from: surface)
             if let current = matches.first {
                 for duplicate in matches.dropFirst() {
-                    end(duplicate, finalState: nil, dismissal: .immediate)
+                    end(duplicate)
                 }
                 observe(activity: current)
-                if current.content.state != state {
+                if current.content.state.version <= state.version, current.content.state != state {
                     Task {
                         await current.update(ActivityContent(state: state, staleDate: nil))
                     }
@@ -135,58 +126,26 @@ final class LiveActivityManager {
         }
     }
 
-    func handleUpdated(_ surface: Surface) {
-        if surface.status == .ended {
-            handleEnded(surface)
-            return
-        }
-        guard surface.isActive, surface.supportsLiveActivity else { return }
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        start()
-
-        let state = makeState(from: surface)
-        let matches = Activity<OrbiPinActivityAttributes>.activities.filter {
-            $0.attributes.surfaceId == surface.id
-        }
-        if let current = matches.first {
-            for duplicate in matches.dropFirst() {
-                end(duplicate, finalState: nil, dismissal: .immediate)
-            }
-            observe(activity: current)
-            if current.content.state != state {
-                Task {
-                    await current.update(ActivityContent(state: state, staleDate: nil))
-                }
-            }
-        } else {
-            requestActivity(surfaceId: surface.id, state: state)
-        }
-    }
-
-    func handleEnded(_ surface: Surface) {
-        let finalState = makeState(from: surface)
-        for activity in Activity<OrbiPinActivityAttributes>.activities
-        where activity.attributes.surfaceId == surface.id {
-            end(activity, finalState: finalState, dismissal: .default)
-        }
-    }
-
     func stopAndEndAll() async {
+        let previous = Activity<OrbiPinActivityAttributes>.activities
         pushToStartTask?.cancel()
         pushToStartTask = nil
         newActivitiesTask?.cancel()
         newActivitiesTask = nil
 
-        for activity in Activity<OrbiPinActivityAttributes>.activities {
-            await activity.end(nil, dismissalPolicy: .immediate)
-            await finish(activityId: activity.id)
-        }
         for task in tokenTasks.values { task.cancel() }
         for task in stateTasks.values { task.cancel() }
         tokenTasks.removeAll()
         stateTasks.removeAll()
         endedReported.removeAll()
+        registrations = ActivityRegistrations()
         started = false
+
+        // Tear down observers before suspending. A new pairing can then start
+        // safely while the previous activities are being dismissed.
+        for activity in previous {
+            await activity.end(nil, dismissalPolicy: .immediate)
+        }
     }
 
     // MARK: - Private
@@ -202,26 +161,16 @@ final class LiveActivityManager {
         }
     }
 
-    private func end(
-        _ activity: Activity<OrbiPinActivityAttributes>,
-        finalState: OrbiPinActivityAttributes.ContentState?,
-        dismissal: ActivityUIDismissalPolicy
-    ) {
-        let id = activity.id
+    private func end(_ activity: Activity<OrbiPinActivityAttributes>) {
         Task { [weak self] in
-            if let finalState {
-                await activity.end(
-                    ActivityContent(state: finalState, staleDate: nil),
-                    dismissalPolicy: dismissal
-                )
-            } else {
-                await activity.end(nil, dismissalPolicy: dismissal)
-            }
-            await self?.finish(activityId: id)
+            await activity.end(nil, dismissalPolicy: .immediate)
+            await self?.finish(activityId: activity.id)
         }
     }
 
     private func finish(activityId: String) async {
+        guard tokenTasks[activityId] != nil || stateTasks[activityId] != nil else { return }
+        registrations.release(activityId)
         tokenTasks[activityId]?.cancel()
         tokenTasks[activityId] = nil
         stateTasks[activityId]?.cancel()
@@ -252,12 +201,22 @@ final class LiveActivityManager {
     }
 
     private func registerPushToken(kind: PushTokenKind, token: String) async {
-        guard let client = makeClient() else { return }
-        try? await client.registerPushToken(kind: kind, token: token)
+        guard let client = makeClient(), registrations.claim(kind.rawValue, token: token) else { return }
+        do {
+            try await client.registerPushToken(kind: kind, token: token)
+        } catch {
+            registrations.release(kind.rawValue, failedToken: token)
+        }
     }
 
-    private func registerLiveActivity(surfaceId: String, activityId: String, pushToken: String) async {
-        guard let client = makeClient() else { return }
-        try? await client.registerLiveActivity(surfaceId: surfaceId, activityId: activityId, pushToken: pushToken)
+    private func registerLiveActivity(surfaceId: String, activityId: String, pushToken: String) {
+        guard let client = makeClient(), registrations.claim(activityId, token: pushToken) else { return }
+        Task { [weak self] in
+            do {
+                try await client.registerLiveActivity(surfaceId: surfaceId, activityId: activityId, pushToken: pushToken)
+            } catch {
+                self?.registrations.release(activityId, failedToken: pushToken)
+            }
+        }
     }
 }

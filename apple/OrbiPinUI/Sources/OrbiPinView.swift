@@ -126,7 +126,7 @@ public struct OrbiPinInlineView: View {
                 Label {
                     Text(text)
                 } icon: {
-                    Image(systemName: symbol)
+                    Image(systemName: OrbiSymbol.name(symbol))
                 }
             } else {
                 Text(text)
@@ -136,7 +136,7 @@ public struct OrbiPinInlineView: View {
                 Label {
                     Text(fallbackText)
                 } icon: {
-                    Image(systemName: symbol)
+                    Image(systemName: OrbiSymbol.name(symbol))
                 }
             } else {
                 Text(fallbackText)

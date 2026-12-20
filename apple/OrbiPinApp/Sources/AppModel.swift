@@ -24,19 +24,24 @@ final class AppModel: ObservableObject {
             .store(in: &cancellables)
 
         session.onSurfacesReplaced = { [weak self] surfaces in
-            Task { @MainActor [weak self] in
-                self?.handleSurfacesReplaced(surfaces)
-            }
+            WidgetCenter.shared.reloadTimelines(ofKind: "OrbiPinSurface")
+            self?.liveActivities.reconcile(activeSurfaces: surfaces)
         }
-        session.onSurfaceUpdated = { [weak self] surface in
-            Task { @MainActor [weak self] in
-                self?.handleSurfaceUpdated(surface)
-            }
+        session.onPairingReplaced = { [weak self] in
+            guard let self else { return }
+            WidgetCenter.shared.reloadTimelines(ofKind: "OrbiPinSurface")
+            await liveActivities.stopAndEndAll()
+            guard self.session.isPaired else { return }
+            liveActivities.start()
+            PushRegistrar.shared.register()
+            await uploadPendingPushTokens()
+            await liveActivities.registerCurrentTokensIfNeeded()
         }
-        session.onSurfaceEnded = { [weak self] surface in
-            Task { @MainActor [weak self] in
-                self?.handleSurfaceEnded(surface)
-            }
+        session.onRevoked = { [weak self] in
+            self?.pairingError = String(localized: "pair.error.unauthorized")
+            self?.pushRegistered = false
+            WidgetCenter.shared.reloadTimelines(ofKind: "OrbiPinSurface")
+            Task { await self?.liveActivities.stopAndEndAll() }
         }
         PushRegistrar.shared.onToken = { [weak self] hex in
             Task { @MainActor [weak self] in
@@ -59,13 +64,14 @@ final class AppModel: ObservableObject {
     // MARK: - Pairing
 
     func pair(serverURLText: String, code: String) async {
+        guard !isPairing else { return }
         let trimmedURL = serverURLText.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = OrbiPinClient.normalizeBaseURL(trimmedURL) else {
             pairingError = String(localized: "pair.error.invalid_url")
             return
         }
-        guard !trimmedCode.isEmpty else {
+        guard PairingLink.validCode(trimmedCode) else {
             pairingError = String(localized: "pair.error.missing_code")
             return
         }
@@ -83,7 +89,6 @@ final class AppModel: ObservableObject {
             menuBar: false
         )
 
-        liveActivities.start()
         do {
             try await session.pair(
                 serverURL: url,
@@ -94,25 +99,28 @@ final class AppModel: ObservableObject {
                 osVersion: device.systemVersion,
                 capabilities: capabilities
             )
+            guard session.isPaired else { return }
+            liveActivities.start()
             PushRegistrar.shared.register()
             await uploadPendingPushTokens()
             await liveActivities.registerCurrentTokensIfNeeded()
         } catch {
-            pairingError = Self.message(for: error)
+            pairingError = AppMessage.forError(error)
         }
     }
 
     func disconnect() async {
-        await liveActivities.stopAndEndAll()
-        session.disconnect()
+        if session.isPaired { session.disconnect() }
         pushRegistered = false
         pairingError = nil
         WidgetCenter.shared.reloadTimelines(ofKind: "OrbiPinSurface")
+        await liveActivities.stopAndEndAll()
     }
 
     // MARK: - Push tokens
 
     private func handleAppPushToken(_ hex: String) async {
+        guard session.isPaired else { return }
         session.store.appPushToken = hex
         await uploadPendingPushTokens()
     }
@@ -121,9 +129,11 @@ final class AppModel: ObservableObject {
         let store = session.store
         guard let client = session.makeClient(timeout: 10) else { return }
 
+        let device = store.deviceId
         if let token = store.pendingAppPushToken() {
             do {
                 try await client.registerPushToken(kind: .app, token: token)
+                guard store.deviceId == device else { return }
                 store.uploadedAppPushToken = token
                 pushRegistered = true
             } catch {
@@ -133,61 +143,20 @@ final class AppModel: ObservableObject {
             pushRegistered = true
         }
 
+        guard store.deviceId == device else { return }
+        #if compiler(>=6.2)
+        if #available(iOS 26, *), let info = await WidgetCenter.shared.currentPushInfo {
+            guard store.deviceId == device else { return }
+            store.widgetPushToken = info.token.hexString
+        }
+        #endif
         if let token = store.pendingWidgetPushToken() {
             do {
                 try await client.registerPushToken(kind: .widget, token: token)
+                guard store.deviceId == device else { return }
                 store.uploadedWidgetPushToken = token
             } catch {
                 // Retried on next connect / start.
-            }
-        }
-    }
-
-    // MARK: - Surface coordination
-
-    private func handleSurfacesReplaced(_ surfaces: [Surface]) {
-        WidgetCenter.shared.reloadTimelines(ofKind: "OrbiPinSurface")
-        liveActivities.reconcile(activeSurfaces: surfaces)
-    }
-
-    private func handleSurfaceUpdated(_ surface: Surface) {
-        WidgetCenter.shared.reloadTimelines(ofKind: "OrbiPinSurface")
-        liveActivities.handleUpdated(surface)
-    }
-
-    private func handleSurfaceEnded(_ surface: Surface) {
-        WidgetCenter.shared.reloadTimelines(ofKind: "OrbiPinSurface")
-        liveActivities.handleEnded(surface)
-    }
-
-    // MARK: - Error copy
-
-    static func message(for error: Error) -> String {
-        guard let error = error as? OrbiPinError else {
-            return String(localized: "pair.error.transport")
-        }
-        switch error {
-        case .invalidURL:
-            return String(localized: "pair.error.invalid_url")
-        case .missingCredentials:
-            return String(localized: "pair.error.not_paired")
-        case .transport:
-            return String(localized: "pair.error.transport")
-        case .invalidResponse, .decoding:
-            return String(localized: "pair.error.response")
-        case .server(let status, let code, _):
-            switch code {
-            case "invalid_code":
-                return String(localized: "pair.error.invalid_code")
-            case "invalid_name", "invalid_platform", "invalid_action":
-                return String(localized: "pair.error.device_info")
-            case "unauthorized":
-                return String(localized: "pair.error.unauthorized")
-            default:
-                if status >= 500 {
-                    return String(localized: "pair.error.server_unavailable")
-                }
-                return String(localized: "pair.error.request_failed")
             }
         }
     }

@@ -1115,13 +1115,18 @@ enum ViewResolver {
         "minLength", "maxLines", "fit", "cornerRadius", "kind"
     ]
 
-    static func resolveNode(_ raw: JSONValue, data: [String: JSONValue]) throws -> JSONValue? {
+    static func resolveNode(_ raw: JSONValue, data: [String: JSONValue], isRoot: Bool = true) throws -> JSONValue? {
         guard case .object(var object) = raw else {
             throw DecodingError.dataCorrupted(
                 DecodingError.Context(codingPath: [], debugDescription: "View node must be an object")
             )
         }
         if let whenValue = object["when"] {
+            guard !isRoot else {
+                throw DecodingError.dataCorrupted(
+                    DecodingError.Context(codingPath: [], debugDescription: "A root or variant cannot have a when condition")
+                )
+            }
             if !evaluate(whenValue, data: data) {
                 return nil
             }
@@ -1130,7 +1135,7 @@ enum ViewResolver {
         if case .array(let children) = object["children"] {
             var resolvedChildren: [JSONValue] = []
             for child in children {
-                if let resolved = try resolveNode(child, data: data) {
+                if let resolved = try resolveNode(child, data: data, isRoot: false) {
                     resolvedChildren.append(resolved)
                 }
             }

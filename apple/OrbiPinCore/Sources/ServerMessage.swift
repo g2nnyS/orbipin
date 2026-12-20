@@ -7,6 +7,7 @@ public enum ServerMessage: Equatable, Sendable {
     case surfaceEnded(Surface)
     case event(Event)
     case deviceUpdated(Device)
+    case cardsChanged
     case other(type: String)
 }
 
@@ -29,6 +30,8 @@ extension ServerMessage: Decodable {
             self = .surfaceUpdated(try container.decode(Surface.self, forKey: .surface))
         case "surface.ended":
             self = .surfaceEnded(try container.decode(Surface.self, forKey: .surface))
+        case "cards.changed":
+            self = .cardsChanged
         case "event":
             self = .event(try container.decode(Event.self, forKey: .event))
         case "device.updated":

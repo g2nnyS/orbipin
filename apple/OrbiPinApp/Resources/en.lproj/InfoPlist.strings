@@ -1,0 +1,2 @@
+"NSCameraUsageDescription" = "Scan an OrbiPin setup or pairing code.";
+"NSLocalNetworkUsageDescription" = "Connect to your OrbiPin server on the local network.";

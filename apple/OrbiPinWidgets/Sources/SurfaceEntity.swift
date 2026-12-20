@@ -20,35 +20,28 @@ struct SurfaceEntity: AppEntity {
         self.id = id
         self.title = title
     }
-
-    init(surface: Surface) {
-        self.id = surface.id
-        self.title = surface.title
-    }
 }
 
 struct SurfaceEntityQuery: EntityQuery {
     func entities(for identifiers: [String]) async throws -> [SurfaceEntity] {
-        let surfaces = await loadSurfaces()
-        let byId = Dictionary(surfaces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return identifiers.compactMap { byId[$0] }.map(SurfaceEntity.init(surface:))
+        let cards = await loadCards()
+        // Keep the configured ID, including legacy surface IDs. Pausing must never
+        // silently retarget someone's widget to the first unrelated card.
+        return identifiers.map { id in
+            let title = cards.first { $0.matches(id) }?.title ?? String(localized: "widget.state.ended")
+            return SurfaceEntity(id: id, title: title)
+        }
     }
 
     func suggestedEntities() async throws -> [SurfaceEntity] {
-        let surfaces = await loadSurfaces()
-        return surfaces.map(SurfaceEntity.init(surface:))
+        await loadCards().compactMap { card in
+            guard card.widget != nil else { return nil }
+            return SurfaceEntity(id: card.id, title: card.title)
+        }
     }
 
-    private func loadSurfaces() async -> [Surface] {
-        let store = SharedStore.shared
-        let cached = store.activeSurfaces()
-        guard let baseURL = store.serverURL, let token = store.deviceToken else { return cached }
-        let client = OrbiPinClient(baseURL: baseURL, token: token, timeout: 3)
-        if let snapshot = try? await client.deviceState() {
-            let active = snapshot.surfaces.filter { $0.isActive }
-            store.saveSurfaces(active)
-            return active
-        }
-        return cached
+    private func loadCards() async -> [Card] {
+        guard let snapshot = await WidgetSnapshot.load(timeout: 3) else { return [] }
+        return Card.group(snapshot.surfaces)
     }
 }

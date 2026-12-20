@@ -79,13 +79,17 @@ public final class SharedStore: @unchecked Sendable {
     }
 
     public var isPaired: Bool {
-        serverURL != nil && deviceToken != nil
+        serverURL != nil && deviceToken != nil && deviceId?.isEmpty == false
     }
 
     public func savePairing(serverURL: URL, token: String, deviceId: String) {
+        if self.deviceId != deviceId || self.serverURL != serverURL || deviceToken != token {
+            clearAll()
+        }
         self.serverURL = serverURL
-        self.deviceToken = token
         self.deviceId = deviceId
+        // Commit the token last so an extension never sees a new credential with old state.
+        self.deviceToken = token
     }
 
     // MARK: - Push tokens (pending upload state)

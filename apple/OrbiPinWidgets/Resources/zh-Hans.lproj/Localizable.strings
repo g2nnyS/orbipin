@@ -10,3 +10,6 @@
 "intent.parameter.surface" = "卡片";
 "intent.parameter.action" = "操作";
 "intent.parameter.payload" = "数据";
+"widget.state.paused" = "已暂停";
+"widget.state.hidden" = "已关闭小组件展示";
+"action.retry" = "发送失败，请检查连接后重试。";

@@ -25,6 +25,17 @@ public struct Surface: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var createdAt: String
     public var updatedAt: String
     public var endedAt: String?
+    /// Optional so existing servers and cached snapshots can be read without a migration.
+    public var cardId: String?
+    public var cardTitle: String?
+    public var cardSymbol: String?
+    public var removed: Bool?
+    public var paused: Bool?
+    public var programDisabled: Bool?
+    public var locations: [String]?
+    public var rule: String?
+    public var permissions: CardPermissions?
+    public var programName: String?
 
     public init(
         id: String,
@@ -54,8 +65,8 @@ public struct Surface: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.endedAt = endedAt
     }
 
-    public var supportsWidget: Bool { presentations.contains(.widget) }
-    public var supportsLiveActivity: Bool { presentations.contains(.liveActivity) }
+    public var supportsWidget: Bool { isVisible(in: .widget) && presentations.contains(.widget) }
+    public var supportsLiveActivity: Bool { isVisible(in: .liveActivity) && presentations.contains(.liveActivity) }
 
     /// The server serializes absent timestamps as either `null` or an empty string.
     public var expiresAtDate: Date? { Self.nonEmpty(expiresAt).flatMap(ServerDate.parse) }
@@ -67,7 +78,7 @@ public struct Surface: Codable, Equatable, Hashable, Identifiable, Sendable {
         return expiresAtDate <= Date()
     }
 
-    public var isActive: Bool { status == .active && !isExpired }
+    public var isActive: Bool { status == .active && !isExpired && removed != true }
 
     private static func nonEmpty(_ value: String?) -> String? {
         guard let value else { return nil }
@@ -126,6 +137,8 @@ public struct Device: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var createdAt: String?
     public var revokedAt: String?
     public var push: DevicePush?
+    public var isAdmin: Bool?
+    public var canManage: Bool?
 
     public init(
         id: String,
@@ -138,7 +151,9 @@ public struct Device: Codable, Equatable, Hashable, Identifiable, Sendable {
         lastSeenAt: String? = nil,
         createdAt: String? = nil,
         revokedAt: String? = nil,
-        push: DevicePush? = nil
+        push: DevicePush? = nil,
+        isAdmin: Bool? = nil,
+        canManage: Bool? = nil
     ) {
         self.id = id
         self.name = name
@@ -151,6 +166,8 @@ public struct Device: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.createdAt = createdAt
         self.revokedAt = revokedAt
         self.push = push
+        self.isAdmin = isAdmin
+        self.canManage = canManage
     }
 }
 
@@ -236,9 +253,12 @@ public struct PairResponse: Codable, Equatable, Sendable {
     public var device: Device
     public var token: String
 
-    public init(device: Device, token: String) {
+    public var managementToken: String?
+
+    public init(device: Device, token: String, managementToken: String? = nil) {
         self.device = device
         self.token = token
+        self.managementToken = managementToken
     }
 }
 

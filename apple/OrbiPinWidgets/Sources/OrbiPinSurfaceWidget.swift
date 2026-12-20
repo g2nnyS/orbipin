@@ -89,6 +89,10 @@ struct OrbiPinWidgetEntryView: View {
             messageView("widget.state.empty")
         case .ended:
             messageView("widget.state.ended")
+        case .paused:
+            messageView("widget.state.paused")
+        case .hidden:
+            messageView("widget.state.hidden")
         }
     }
 
@@ -107,9 +111,10 @@ struct OrbiPinWidgetEntryView: View {
     }
 
     private func standardSurfaceView(_ surface: Surface, alignment: Alignment) -> some View {
-        OrbiPinView(
+        OrbiPinFittingView(
             document: surface.view,
             variant: family.orbiVariant,
+            title: surface.cardTitle ?? surface.title,
             surfaceId: surface.id,
             interaction: WidgetInteraction.make(),
             context: .widget

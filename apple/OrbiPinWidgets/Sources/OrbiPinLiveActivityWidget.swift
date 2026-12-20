@@ -14,9 +14,10 @@ struct OrbiPinLiveActivityWidget: Widget {
     }
 
     private func lockScreenView(state: OrbiPinActivityAttributes.ContentState) -> some View {
-        OrbiPinView(
+        OrbiPinFittingView(
             document: state.view,
             variant: .lockScreen,
+            title: state.title,
             surfaceId: state.surfaceId,
             interaction: LiveActivityInteraction.make(),
             context: .liveActivity
@@ -31,76 +32,69 @@ struct OrbiPinLiveActivityWidget: Widget {
         let interaction = LiveActivityInteraction.make()
         return DynamicIsland {
             DynamicIslandExpandedRegion(.leading) {
-                expandedRegion(
+                OrbiPinFittingView(
                     document: document,
                     variant: .islandExpandedLeading,
+                    title: state.title,
                     surfaceId: state.surfaceId,
-                    interaction: interaction
+                    interaction: interaction,
+                    context: .liveActivity
                 )
             }
             DynamicIslandExpandedRegion(.trailing) {
-                expandedRegion(
+                OrbiPinFittingView(
                     document: document,
                     variant: .islandExpandedTrailing,
+                    title: state.title,
                     surfaceId: state.surfaceId,
-                    interaction: interaction
+                    interaction: interaction,
+                    context: .liveActivity
                 )
             }
             DynamicIslandExpandedRegion(.center) {
-                expandedRegion(
+                OrbiPinFittingView(
                     document: document,
                     variant: .islandExpandedCenter,
+                    title: state.title,
                     surfaceId: state.surfaceId,
-                    interaction: interaction
+                    interaction: interaction,
+                    context: .liveActivity
                 )
             }
             DynamicIslandExpandedRegion(.bottom) {
-                expandedRegion(
+                OrbiPinFittingView(
                     document: document,
                     variant: .islandExpandedBottom,
+                    title: state.title,
                     surfaceId: state.surfaceId,
-                    interaction: interaction
+                    interaction: interaction,
+                    context: .liveActivity
                 )
             }
         } compactLeading: {
-            OrbiPinView(
+            OrbiPinFittingView(
                 document: document,
                 variant: .islandCompactLeading,
+                title: state.title,
                 surfaceId: state.surfaceId,
                 interaction: interaction,
                 context: .liveActivity
             )
         } compactTrailing: {
-            OrbiPinView(
+            OrbiPinFittingView(
                 document: document,
                 variant: .islandCompactTrailing,
+                title: state.title,
                 surfaceId: state.surfaceId,
                 interaction: interaction,
                 context: .liveActivity
             )
         } minimal: {
-            OrbiPinView(
+            OrbiPinFittingView(
                 document: document,
                 variant: .islandMinimal,
+                title: state.title,
                 surfaceId: state.surfaceId,
-                interaction: interaction,
-                context: .liveActivity
-            )
-        }
-    }
-
-    @ViewBuilder
-    private func expandedRegion(
-        document: ViewDocument,
-        variant: ViewVariant,
-        surfaceId: String,
-        interaction: OrbiPinInteraction
-    ) -> some View {
-        if let node = document.node(for: variant) {
-            OrbiPinView(
-                node: node,
-                variant: variant,
-                surfaceId: surfaceId,
                 interaction: interaction,
                 context: .liveActivity
             )

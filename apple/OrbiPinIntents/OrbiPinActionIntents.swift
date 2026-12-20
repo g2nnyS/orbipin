@@ -28,7 +28,7 @@ struct OrbiPinActionIntent: AppIntent {
         do {
             try await OrbiPinActionRunner.submit(surfaceId: surfaceId, actionId: actionId, payload: payload)
         } catch {
-            // Do not rethrow: WidgetKit still reloads the timeline after perform().
+            throw IntentActionFailure()
         }
         return .result()
     }
@@ -60,9 +60,15 @@ struct OrbiPinLiveActivityIntent: LiveActivityIntent {
         do {
             try await OrbiPinActionRunner.submit(surfaceId: surfaceId, actionId: actionId, payload: payload)
         } catch {
-            // Keep the system interaction successful; server remains authoritative.
+            throw IntentActionFailure()
         }
         return .result()
     }
 }
 #endif
+
+
+/// Let the host fail the intent and roll back any optimistic system toggle.
+private struct IntentActionFailure: LocalizedError {
+    var errorDescription: String? { String(localized: "action.retry") }
+}

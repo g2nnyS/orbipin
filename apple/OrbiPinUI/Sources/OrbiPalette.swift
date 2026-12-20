@@ -17,7 +17,7 @@ public struct OrbiPalette {
     public var warning: Color
     public var danger: Color
 
-    /// Brand accent shared with the Web Dashboard tokens (light `#377659`, dark `#59B185`).
+    /// Brand accent for native presentations (light `#377659`, dark `#59B185`).
     /// Resolved explicitly so the renderer renders identically in the app, widgets and
     /// Live Activities without depending on bundle accent-color resolution.
     public static let brandColor: Color = {

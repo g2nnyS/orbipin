@@ -1,71 +1,89 @@
 # OrbiPin Apple 客户端
 
-iOS 与 macOS 共享同一套核心与渲染层，只由薄壳完成系统集成。渲染器只解释 Server 下发的声明式 View 文档，不执行任何客户端动态代码。
+iPhone、iPad 和 Mac 在同一个 App 里查看卡片、接入 Agent 和管理自动化。JavaScript 在服务器上运行，客户端用 SwiftUI 渲染 [View v2 文档](../protocol/README.md#view-文档)。
 
-## 目录结构
+## 连接第一台设备
 
-| 路径 | 目标 | 说明 |
-| --- | --- | --- |
-| `OrbiPinCore/Sources` | `OrbiPinCore`（iOS + macOS） | 协议模型、View v2 解析/数据绑定/条件求值、展示面能力约束、远程图片缓存、API 客户端、设备会话、WebSocket、共享存储、Live Activity Attributes、动作执行 |
-| `OrbiPinUI/Sources` | `OrbiPinUI`（iOS + macOS） | 通用原生 SwiftUI Renderer（全部布局/内容/数据/交互原语 + 降级）、语义色板与排版、按钮/开关标签、锁屏内联摘要 |
-| `OrbiPinApp/Sources` | `OrbiPin`（iOS App） | 配对、卡片列表、Live Activity 协调、APNs 注册 |
-| `OrbiPinWidgets/Sources` | `OrbiPinWidgets`（iOS Widget Extension） | 系统小组件（四尺寸）、锁屏 accessory 小组件（圆形/矩形/单行）、Live Activity（锁屏 + 灵动岛各区域）、Widget 配置 Intent |
-| `OrbiPinMacWidgets/Sources` | `OrbiPinMacWidgets`（macOS Widget Extension） | macOS 桌面小组件（四尺寸），复用同一套 Widget 实现与配置 Intent |
-| `OrbiPinIntents` | App / Widgets / Mac Widgets 共享 | 预编译 `AppIntent` / `LiveActivityIntent`（`LiveActivityIntent` 仅 iOS），用于 Widget 与实时活动内的交互 |
-| `OrbiPinMac/Sources` | `OrbiPin`（macOS App） | 配对、卡片预览、`MenuBarExtra` 菜单栏入口 |
-| `OrbiPinApp/Resources/Assets.xcassets`、`OrbiPinMac/Resources/Assets.xcassets` | App 资源 | AppIcon（iOS 单尺寸 1024、macOS 全尺寸）与品牌 `AccentColor` |
-| `OrbiPinWidgets/Resources/Assets.xcassets` | Widget 资源 | 与 App 一致的品牌 `AccentColor` |
-| `OrbiPinCore/Tests` | `OrbiPinCoreTests` / `OrbiPinCoreTestsMac` | View 解析与绑定/条件/回退、能力矩阵、编解码、实时活动 ContentState、请求构造、共享存储等单元测试 |
-| `project.yml` | XcodeGen 工程定义 | 修改后执行 `xcodegen generate` 重新生成 `OrbiPin.xcodeproj` |
+1. 按[服务器命令](../docs/cli.md)启动 OrbiPin。新数据库首次在交互式终端启动时会显示二维码和设置链接。后台部署或链接过期时，在服务器上对同一数据目录运行 `orbipin init`。
+2. 在 iPhone 或 iPad 的 OrbiPin 中扫码。也可在目标设备上打开或粘贴完整链接，或手动输入服务器地址与设置码。Mac 支持打开链接、粘贴和手动输入。
+3. 核对地址后确认连接。第一台设备成为管理设备。设置链接只能用一次，10 分钟后过期，请勿转发。
 
-## 构建与测试
+服务器地址要能从设备和 Agent 访问。手机上的 `localhost` 指向手机本身。使用反向代理时，设置 `-public-url` 为最终访问地址，并启用 WebSocket 升级。客户端不会跟随 API 重定向。
 
-```bash
-cd apple
+## 解除配对后在哪里重新连接
+
+**直接打开这台设备上的 OrbiPin。** 解除成功后，App 自动回到「连接 OrbiPin」页。如果 Mac 主窗口已经关闭，点菜单栏的 OrbiPin 图标，选择「打开 OrbiPin」。
+
+1. 在另一台管理设备上打开「设置 → 设备 → 添加设备」，生成新的邀请。原来使用过的码不能再次使用。
+2. 在待连接设备上扫码、打开或粘贴新链接，也可手动输入服务器地址和 6 位配对码。确认地址后即可重新同步卡片。
+3. 重新配对默认是普通设备。如需管理权限，回到邀请方的设备列表，选择这台设备并点「设为管理设备」。
+
+如果找不到可用的管理设备，按[恢复管理权限](../docs/cli.md#丢失管理设备)生成恢复链接，再在「连接 OrbiPin」页打开或粘贴。**使用恢复链接会撤销原管理设备的授权。**
+
+## 从接入 Agent 到第一张卡片
+
+在首页点「接入 Agent」，或打开「设置 → Agent → 接入 Agent」。输入名称，生成并复制接入指令，交给你信任的 Agent。指令里有可直接访问工作区的私有 Skill 链接，App 只在创建时展示一次。需要停止访问时，在 Agent 列表中点「吊销」。已发布的自动化仍会运行。
+
+把想看的内容、更新时机和需要的按钮告诉 Agent。首页「获取创建指令」或右上角的加号可以复制示例需求。发布后，同一个 `cardId` 的多个展示面会合并为一张卡片。点标题进入详情，可复制针对现有卡片的修改指令。
+
+## 哪些操作会影响其他设备
+
+| 操作 | 影响 |
+| --- | --- |
+| 暂停或恢复展示 | 所有设备同步。暂停时隐藏卡片内容并停止交互，来源程序仍会运行 |
+| 更改展示位置 | 所有设备共享偏好。全部关闭时只在 App 内查看。系统位置还取决于卡片提供的布局和设备支持 |
+| 移除卡片 | 所有设备都隐藏该卡片，后续发布同一身份也不会重新出现。管理设备可从「设置 → 已移除卡片」恢复 |
+| 停用自动化 | 程序停止运行，关联卡片暂停。恢复展示无法替代重新启用自动化 |
+| 固定 Mac 菜单栏卡片 | 只改变这台 Mac 的选择。菜单栏也可自动选择 |
+| 添加系统小组件 | 在各设备的主屏幕或桌面手动添加 OrbiPin，再编辑小组件选择卡片 |
+
+普通设备可以操作卡片、调整展示、查看更新规则和声明权限、刷新同步、解除本机配对。管理设备还可以在「设置」中管理以下内容。
+
+- **设备**可生成邀请、改名、授予或取消其他设备的管理权限、移除设备。
+- **凭据**可新增、替换和删除外部服务密钥。已保存的值无法回读。程序还须在「自动化」中按版本获得授权。
+- **自动化**可查看代码、触发条件和权限，启停、立即运行、回滚或删除程序。回滚会取回旧代码和权限，保留当前触发条件和启停状态。代码或权限变更后，需要重新审核凭据授权。
+- **运行记录**可查看失败、按钮事件和诊断日志。**服务器信息**显示地址、版本和 APNs 配置状态。
+
+## 添加设备、退出与恢复
+
+- **添加设备**时，从「设置 → 设备 → 添加设备」发出邀请。邀请码仅限一次使用，10 分钟后过期。配对和提权步骤见[重新连接](#解除配对后在哪里重新连接)。
+- 在「设置」选择**解除本机配对**。在线退出会撤销本机在服务器上的授权并清除本地凭据和卡片缓存。离线时可选择「仅清除此设备」，之后仍需在另一台管理设备上移除它。最后一台管理设备无法直接退出，先授权另一台设备或执行恢复。
+- **恢复管理权限**前，若还有其他管理设备，先用它移除丢失的设备。否则在服务器上运行 [`orbipin recover`](../docs/cli.md#丢失管理设备)。在未配对设备上打开恢复链接，或在原管理设备「设置 → 连接详情 → 粘贴管理恢复链接」中确认同一服务器的链接。**恢复成功时，所有原管理设备、旧管理员令牌和未使用的配对码都会失效。** 普通设备、Agent、自动化和数据保留。
+- **升级旧部署**前先备份服务器数据。旧设备可继续使用普通设备功能。尚未初始化管理设备的部署可运行 `orbipin init`，原管理员令牌仍有效。缺少管理凭据的旧设备要先用新版 App 重新配对，再由管理设备授权。切换服务器前请先解除原配对。
+
+## 开发与验证
+
+最低系统为 iOS 17、macOS 14。在仓库的 `apple/` 目录执行以下命令。工程定义在 `project.yml`，变更目标、源文件或资源后用 XcodeGen 重新生成工程。
+
+```sh
 xcodegen generate
 xcodebuild -project OrbiPin.xcodeproj -scheme OrbiPin \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build CODE_SIGNING_ALLOWED=NO
-
-# 共享核心逻辑测试（macOS 目的地，不依赖模拟器服务）
+  -destination 'generic/platform=iOS Simulator' build CODE_SIGN_IDENTITY=-
 xcodebuild -project OrbiPin.xcodeproj -scheme OrbiPinMac \
   -destination 'platform=macOS' test CODE_SIGNING_ALLOWED=NO
 ```
 
-iOS 单元测试 Target（`OrbiPinCoreTests`）位于 `OrbiPin` scheme；在 CoreSimulator 服务正常的本机可运行 `xcodebuild test -scheme OrbiPin`。本环境模拟器测试宿主存在 `DTServiceHubClient` 连接问题，因此以共享核心的 macOS 逻辑测试 + iOS 全量构建验证。
+iOS 测试使用 `OrbiPin` scheme 和本机已安装的模拟器。共享测试覆盖配对与恢复、角色变化、私有凭据隔离、并发同步、布局降级和动作构造。相机扫码、APNs 送达、系统小组件和灵动岛交互还需要在支持的设备上验证。
 
-macOS 目标（内含桌面小组件扩展 `OrbiPinMacWidgets.appex`）：
+真机签名需为 `OrbiPinApp`、`OrbiPinWidgets`、`OrbiPinMac`、`OrbiPinMacWidgets` 选择开发团队，并配置相应 Bundle ID 和共享 App Group `group.com.orbipin.app`。iOS 推送通过 `APS_ENVIRONMENT` 区分 Debug 的 `development` 与 Release 的 `production`。
 
-```bash
-xcodebuild -project OrbiPin.xcodeproj -scheme OrbiPinMac \
-  -destination 'platform=macOS' build CODE_SIGNING_ALLOWED=NO
-```
+### 代码分工
 
-工程配置说明：
+| 路径 | 职责 |
+| --- | --- |
+| `OrbiPinCore/Sources` | 协议模型、配对与管理客户端、Keychain、设备会话、快照合并、卡片分组、布局选择 |
+| `OrbiPinShared` | 双端共享的首页、详情、设置、管理页面、自动化与中英文资源 |
+| `OrbiPinUI/Sources` | 原生节点渲染、色彩和排版、SF Symbol 回退、交互控件与紧凑布局 |
+| `OrbiPinApp/Sources`、`OrbiPinMac/Sources` | iOS 扫码、实时活动与推送，Mac 窗口和菜单栏 |
+| `OrbiPinWidgets`、`OrbiPinMacWidgets`、`OrbiPinIntents` | 小组件时间线、Live Activity、按钮和开关对应的 App Intent |
+| `OrbiPinCore/Tests` | iOS 和 Mac 共享单元测试 |
 
-- App 的 Info.plist 已启用 `NSSupportsLiveActivities`；`aps-environment` 通过 `APS_ENVIRONMENT` 构建变量按配置注入（Debug = `development`，Release = `production`）。
-- 品牌色在 `OrbiPinUI` 中以显式动态色（浅色 `#377659` / 深色 `#59B185`）实现，App、Widget 与 Live Activity 渲染一致，不依赖各 Bundle 的 accent color 解析。
-- 签名与 App Group / 推送能力需要在 Xcode 中为四个 Target（`OrbiPinApp`、`OrbiPinWidgets`、`OrbiPinMac`、`OrbiPinMacWidgets`）选择自己的 Team，并在 Apple Developer 后台配置对应 Bundle ID（`com.orbipin.app`、`com.orbipin.app.widgets`、`com.orbipin.mac`、`com.orbipin.mac.widgets`）与 App Group `group.com.orbipin.app`（需同时启用 iOS 与 macOS）。
+### 凭据、同步与展示
 
-## 模拟器验证记录
+`DeviceSession` 用普通设备令牌同步卡片。令牌和卡片缓存存放在 App Group，供小组件和 Intent 使用。独立的管理凭据按服务器地址、设备 ID 保存在主应用私有 Keychain 中，不写入共享偏好。若写入失败，当前进程临时保留凭据，设置页会提示。服务器确认本机有管理权限后才启用管理客户端。降级会关闭管理页面，退出或撤销设备会清除本机凭据。
 
-已在 iPhone 17 Pro（iOS 26.3）模拟器配合本机 Server 完成端到端走查：
+WebSocket 推送更新，重连或收到 `cards.changed` 后用 `GET /api/v1/device/state` 重新同步。`SurfaceState` 按 ID 和版本合并快照与增量，防止旧响应覆盖新内容。小组件优先按 `cardId` 选择，兼容旧 `surfaceId`。暂停或移除后，已选小组件不会自动改为另一张卡片。
 
-- 配对流程（服务器地址 + 配对码）成功：配对码输入仅允许数字、最多 6 位并在第 6 位自动提交，成功后触觉反馈；WebSocket 连接态与推送注册态正常显示；Server 发布新 Surface 后 App 列表实时更新并渲染 View v2 原语（symbol/text/badge/timer/date/progress/sparkline/toggle/button）。
-- App 内 `toggle` 切换即时乐观更新（AX 状态 0 → 1），同时回传 `POST /api/v1/actions`（202）；失败时回滚本地开关状态。
-- Live Activity 在锁屏与灵动岛正常呈现：锁屏卡片使用 `lockScreen` 变体并显示品牌色进度条与按钮，`LiveActivityIntent` 按钮点击回传 `POST /api/v1/actions`（Server 记录 `action.received`）；灵动岛 compact leading 显示 SF Symbol、compact trailing 显示系统计时器。
-- macOS App 使用 Computer Use 实际配对并渲染卡片列表（品牌色进度条/徽章/Sparkline），配对页居中、品牌色主按钮。
-- 小组件四尺寸与锁屏三形态通过共享 `OrbiPinUI` 渲染快照核对；系统小组件上屏需首页长按添加（Computer Use 不支持长按手势），留待手动确认。
+系统展示优先使用专用变体。缺少布局或空间不足时，`CompactLayout` 与 `OrbiPinFittingView` 选择图标、计时器或短摘要。iOS 26 起可通过 `WidgetPushHandler` 登记小组件推送。实时活动只携带必要的视图子集，保留原始绑定以控制载荷大小。详见 [Apple 展示能力](../docs/apple-capabilities.md)。
 
-## 工作机制
-
-1. **配对**：输入 Server 地址与一次性配对码，`POST /api/v1/pair` 获取设备 Token，写入 App Group 共享存储。
-2. **同步**：`DeviceSession` 建立 WebSocket 并维护连接状态；收到 `surface.updated` / `surface.ended` 后更新缓存并通知各展示面；重连后通过 `GET /api/v1/device/state` 全量同步，不依赖消息不丢。
-3. **View v2 解析**：`ViewDocument` 解码时按 `data` 解析 `{"$ref": …}` 绑定值并求值 `when` 条件（被隐藏的节点直接从树中移除）；`ViewVariants` 按协议回退规则选择展示面布局（`islandCompactTrailing` 可缺省，展开态无定义时回退 `lockScreen` 到 `bottom`）。
-4. **通用 Renderer**：`NodeView` 用原生 SwiftUI 渲染 `hstack/vstack/zstack/grid/spacer/divider`、`text/symbol/image/shape/badge`、`timer/date/progress/gauge/sparkline`、`button/toggle/link`，统一处理 `frame` / `padding` / 字体设计（`default`/`rounded`/`serif`/`monospaced`）/ 语义色；品牌色由 `OrbiPalette.brandColor` 显式提供动态色，App、Widget 与 Live Activity 表现一致。
-5. **能力约束与降级**：`OrbiViewCapabilities` 按展示面派生能力（交互、Link、远程图片、单行、内联折叠）。不支持的按钮/开关降级为静态控件，Link 降级为普通文本，远程图片降级为 `photo` 占位图；锁屏单行形态折叠为系统 `Label`/`Text` 摘要。
-6. **Widget**：`AppIntentTimelineProvider` 拉取设备状态，通过 `WidgetFamily.orbiVariant` 选择系统四尺寸或锁屏三形态变体（macOS 扩展仅暴露四尺寸系统 Widget）；Timeline 加载阶段用 `ImageCache` 预取并降采样远程图片到共享容器（超时/失败回退占位）。Widget 内按钮与开关使用预编译 `OrbiPinActionIntent` 回传 `POST /api/v1/actions`。
-7. **Live Activity**：`OrbiPinActivityAttributes` 仅含 `surfaceId`；`ContentState` 字段与服务端 APNs `content-state` 严格一致（`surfaceId`、`version`、`title`、`view`、`updatedAt`）。`ContentState.view` 使用 `ViewDocument.liveActivityView` 仅保留 `root`、`data`、`lockScreen` 与 7 个灵动岛变体，并保留原始 `data`/`$ref` 绑定不展开，与服务端 4 KB 校验口径一致（样例编码后约 3.8 KB，满足 Apple 4 KB 上限）。锁屏使用 `lockScreen` 变体；灵动岛分别使用 `islandMinimal`、`islandCompactLeading/Trailing` 与 `islandExpandedLeading/Trailing/Center/Bottom` 四个独立区域；交互使用 `LiveActivityIntent`。
-8. **系统计时与日期**：`timer` 使用 `Text(timerInterval:pauseTime:countsDown:showsHours:)`，`date` 的 `relative`/`offset` 使用 `Text(date, style:)`，均由系统自动刷新，不轮询服务器；`sparkline` 使用 SwiftUI `Shape` 绘制。
-9. **语言**：资源按系统语言自动切换英文与简体中文（`en.lproj`、`zh-Hans.lproj`），应用内不提供手动语言开关。
-
-完整的 View 协议、能力约束与降级规则见 [protocol/README.md](../protocol/README.md) 与 [docs/apple-capabilities.md](../docs/apple-capabilities.md)。
+App、小组件和实时活动按钮都以原始 `surfaceId` 和 `actionId` 提交动作。HTTP 202 表示服务器已收到请求。匹配的自动化负责处理动作并更新卡片，Skill 不会自动唤起聊天中的 Agent。字段和授权范围见[协议](../protocol/README.md)。

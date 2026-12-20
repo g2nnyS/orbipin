@@ -10,7 +10,7 @@ public enum OrbiRenderContext: Equatable, Sendable {
 }
 
 /// Presentation capabilities derived from the target variant (and render context).
-/// Mirrors `capabilitiesFor` in the Web preview and the table in protocol/README.md.
+/// See the presentation table in protocol/README.md.
 public struct OrbiViewCapabilities: Equatable, Sendable {
     public var interactive: Bool
     public var links: Bool

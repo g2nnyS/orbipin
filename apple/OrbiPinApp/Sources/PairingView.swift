@@ -1,119 +1,64 @@
-import OrbiPinCore
 import SwiftUI
-import UIKit
+import VisionKit
 
 struct RootView: View {
-    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject var model: AppModel
 
     var body: some View {
         if model.session.isPaired {
-            SurfacesView()
+            CardLibrary(session: model.session, disconnect: model.disconnect)
         } else {
-            PairingView()
+            PairingForm(busy: model.isPairing, error: $model.pairingError, pair: model.pair)
         }
     }
 }
 
-struct PairingView: View {
-    @EnvironmentObject private var model: AppModel
-    @State private var serverURL = ""
-    @State private var code = ""
-    @FocusState private var focused: Field?
+struct PairScanner: UIViewControllerRepresentable {
+    var onResult: (String?) -> Void
 
-    private enum Field {
-        case server
-        case code
-    }
+    func makeCoordinator() -> Coordinator { Coordinator(onResult) }
 
-    private var canSubmit: Bool {
-        !model.isPairing
-            && !serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("pair.server_url", text: $serverURL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                        .textContentType(.URL)
-                        .focused($focused, equals: .server)
-                        .submitLabel(.next)
-                        .onSubmit { focused = .code }
-                        .onChange(of: serverURL) { _, _ in clearError() }
-                    TextField("pair.code", text: $code)
-                        .keyboardType(.numberPad)
-                        .textContentType(.oneTimeCode)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .focused($focused, equals: .code)
-                        .submitLabel(.go)
-                        .onSubmit { submit() }
-                        .onChange(of: code) { _, newValue in
-                            let digits = String(newValue.filter(\.isNumber).prefix(6))
-                            if digits != newValue {
-                                code = digits
-                                return
-                            }
-                            clearError()
-                            if digits.count == 6, canSubmit {
-                                focused = nil
-                                submit()
-                            }
-                        }
-                }
-
-                if let error = model.pairingError {
-                    Section {
-                        Text(error)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                    }
-                }
-
-                Section {
-                    Button {
-                        submit()
-                    } label: {
-                        HStack {
-                            Spacer()
-                            if model.isPairing {
-                                ProgressView()
-                            } else {
-                                Text("pair.action")
-                            }
-                            Spacer()
-                        }
-                    }
-                    .disabled(!canSubmit)
-                    .accessibilityLabel(model.isPairing ? Text("pair.busy") : Text("pair.action"))
-                }
-            }
-            .navigationTitle("OrbiPin")
+    func makeUIViewController(context: Context) -> DataScannerViewController {
+        let scanner = DataScannerViewController(
+            recognizedDataTypes: [.barcode(symbologies: [.qr])],
+            recognizesMultipleItems: false,
+            isHighlightingEnabled: true
+        )
+        scanner.delegate = context.coordinator
+        Task { @MainActor in
+            do { try scanner.startScanning() }
+            catch { context.coordinator.finish(scanner, result: nil) }
         }
+        return scanner
     }
 
-    private func clearError() {
-        if model.pairingError != nil {
-            model.pairingError = nil
-        }
+    func updateUIViewController(_ scanner: DataScannerViewController, context: Context) {}
+
+    static func dismantleUIViewController(_ scanner: DataScannerViewController, coordinator: Coordinator) {
+        scanner.stopScanning()
+        scanner.delegate = nil
     }
 
-    private func submit() {
-        guard canSubmit else { return }
-        let url = serverURL
-        let pairingCode = code
-        Task {
-            await model.pair(serverURLText: url, code: pairingCode)
-            let feedback = UINotificationFeedbackGenerator()
-            if model.pairingError == nil {
-                feedback.notificationOccurred(.success)
-            } else {
-                feedback.notificationOccurred(.error)
+    @MainActor final class Coordinator: NSObject, DataScannerViewControllerDelegate {
+        private var result: ((String?) -> Void)?
+        init(_ result: @escaping (String?) -> Void) { self.result = result }
+
+        func dataScanner(_ scanner: DataScannerViewController, didAdd items: [RecognizedItem], allItems: [RecognizedItem]) {
+            for case .barcode(let barcode) in items {
+                finish(scanner, result: barcode.payloadStringValue)
+                return
             }
+        }
+
+        func dataScanner(_ scanner: DataScannerViewController, becameUnavailableWithError error: DataScannerViewController.ScanningUnavailable) {
+            finish(scanner, result: nil)
+        }
+
+        func finish(_ scanner: DataScannerViewController, result value: String?) {
+            scanner.stopScanning()
+            let completion = result
+            result = nil
+            completion?(value)
         }
     }
 }

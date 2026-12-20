@@ -17,11 +17,24 @@ struct NodeRenderEnvironment {
 struct NodeView: View {
     let node: ViewNode
     let env: NodeRenderEnvironment
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var reflow: Bool { env.context == .app && typeSize.isAccessibilitySize }
+
+    // The app reuses widget documents. Their fixed text boxes should not cap
+    // the height of a wrapped label or a row that now spans several lines.
+    private var frameSpec: FrameSpec? {
+        guard reflow else { return node.common.frame }
+        switch node.kind {
+        case .hstack, .vstack, .text, .timer, .date, .badge, .button, .toggle, .link: return nil
+        default: return node.common.frame
+        }
+    }
 
     var body: some View {
         content
             .padding(CGFloat(node.common.padding ?? 0))
-            .modifier(FrameModifier(spec: node.common.frame, alignment: frameAlignment))
+            .modifier(FrameModifier(spec: frameSpec, alignment: frameAlignment))
     }
 
     private var frameAlignment: Alignment {
@@ -81,9 +94,9 @@ struct NodeView: View {
         case .badge(let badge):
             badgeView(badge)
         case .button(let button):
-            buttonView(button)
+            buttonView(button).environment(\.orbiWrapControls, reflow)
         case .toggle(let toggle):
-            toggleView(toggle)
+            toggleView(toggle).environment(\.orbiWrapControls, reflow)
         case .link(let link):
             linkView(link)
         }
@@ -91,11 +104,47 @@ struct NodeView: View {
 
     // MARK: - Layout
 
+    @ViewBuilder
     private func hStackView(_ stack: HStackNode) -> some View {
+        if reflow {
+            ViewThatFits(in: .horizontal) {
+                horizontalRow(stack)
+                VStack(alignment: .leading, spacing: CGFloat(stack.resolvedGap)) {
+                    ForEach(Array(stack.children.enumerated()), id: \.offset) { _, child in
+                        if case .spacer = child.kind {
+                            EmptyView()
+                        } else {
+                            NodeView(node: child, env: env)
+                        }
+                    }
+                }
+            }
+        } else {
+            horizontalRow(stack)
+        }
+    }
+
+    private func horizontalRow(_ stack: HStackNode) -> some View {
         HStack(alignment: OrbiTypography.verticalAlignment(stack.resolvedAlign), spacing: CGFloat(stack.resolvedGap)) {
             ForEach(Array(stack.children.enumerated()), id: \.offset) { _, child in
-                NodeView(node: child, env: env)
+                if case .spacer(let spacer) = child.kind, child.common == NodeCommon() {
+                    // A wrapped Spacer competes for an equal share of the row.
+                    // Give intrinsic text and control widths priority.
+                    Spacer(minLength: CGFloat(spacer.resolvedMinLength)).layoutPriority(-1)
+                } else {
+                    NodeView(node: child, env: env)
+                        .layoutPriority(horizontalPriority(child))
+                }
             }
+        }
+    }
+
+    private func horizontalPriority(_ node: ViewNode) -> Double {
+        switch node.kind {
+        case .spacer: return -1
+        case .symbol, .badge, .button: return 2
+        case .text, .date: return 1
+        default: return 0
         }
     }
 
@@ -133,16 +182,27 @@ struct NodeView: View {
     // MARK: - Text & symbols
 
     private func textView(_ text: TextNode) -> some View {
-        let lineLimit = text.resolvedMaxLines ?? (env.capabilities.singleLine ? 1 : nil)
+        let lineLimit = env.capabilities.singleLine ? 1 : text.resolvedMaxLines
         return Text(text.text)
-            .font(OrbiTypography.font(style: text.resolvedStyle, weight: text.weight, design: text.design))
+            .font(OrbiTypography.font(style: displayStyle(text), weight: text.weight, design: text.design))
             .foregroundStyle(paletteColor(text.resolvedColor))
             .multilineTextAlignment(OrbiTypography.textAlignment(text.resolvedAlign))
-            .lineLimit(lineLimit)
+            .lineLimit(reflow ? nil : lineLimit)
+            .minimumScaleFactor(reflow ? 1 : (env.context == .app ? 0.9 : 0.8))
+    }
+
+    private func displayStyle(_ text: TextNode) -> OrbiPinCore.TextStyle {
+        guard env.context == .app else { return text.resolvedStyle }
+        switch text.resolvedStyle {
+        case .title: return .title
+        case .headline: return .title
+        case .caption: return .footnote
+        default: return text.resolvedStyle
+        }
     }
 
     private func symbolView(_ symbol: SymbolNode) -> some View {
-        Image(systemName: symbol.name)
+        Image(systemName: OrbiSymbol.name(symbol.name))
             .font(OrbiTypography.symbolFont(symbol.resolvedSize, weight: symbol.weight))
             .foregroundStyle(paletteColor(symbol.resolvedColor))
             .accessibilityHidden(true)
@@ -294,7 +354,7 @@ struct NodeView: View {
         let tint = env.palette.color(for: tone)
         return Text(node.text)
             .font(.system(.caption, design: .default, weight: .medium))
-            .lineLimit(1)
+            .lineLimit(reflow ? nil : 1)
             .foregroundStyle(tone == .neutral ? env.palette.text : tint)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
@@ -345,11 +405,11 @@ struct NodeView: View {
     private func linkLabel(_ node: LinkNode, active: Bool) -> some View {
         HStack(spacing: 4) {
             if let symbol = node.symbol, !symbol.isEmpty {
-                Image(systemName: symbol)
+                Image(systemName: OrbiSymbol.name(symbol))
                     .accessibilityHidden(true)
             }
             Text(node.label)
-                .lineLimit(1)
+                .lineLimit(reflow ? nil : 1)
         }
         .font(.system(.subheadline, design: .default, weight: .medium))
         .foregroundStyle(active ? env.palette.brand : env.palette.muted)
