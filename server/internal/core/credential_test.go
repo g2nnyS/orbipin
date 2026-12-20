@@ -1,12 +1,13 @@
 package core
 
 import (
-	"github.com/orbipin/orbipin/server/internal/model"
-	"github.com/orbipin/orbipin/server/internal/store"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/orbipin/orbipin/server/internal/model"
+	"github.com/orbipin/orbipin/server/internal/store"
 )
 
 type credentialData struct{ programData }

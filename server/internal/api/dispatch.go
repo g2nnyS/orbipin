@@ -4,9 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"github.com/orbipin/orbipin/server/internal/model"
 	"log"
 	"time"
+
+	"github.com/orbipin/orbipin/server/internal/model"
 )
 
 // Queues live in Postgres. Local notifications are only hints: the next
