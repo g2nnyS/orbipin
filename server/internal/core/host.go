@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/orbipin/orbipin/server/internal/model"
 	"github.com/orbipin/orbipin/server/internal/store"
@@ -21,6 +22,7 @@ type programHost struct {
 	record        func(model.Event) model.Event
 	client        *http.Client
 	externalWrite bool
+	sensitive     map[string]struct{}
 }
 
 type programData interface {
@@ -41,17 +43,40 @@ func (h *programHost) Secret(name string) (string, bool, error) {
 	if !slices.Contains(h.program.Permissions.Secrets, name) {
 		return "", false, fmt.Errorf("secret %q is not allowed by program permissions", name)
 	}
-	return h.data.ProgramSecret(h.job.ProgramID, h.program.VersionID, name)
+	value, ok, err := h.data.ProgramSecret(h.job.ProgramID, h.program.VersionID, name)
+	if err == nil && ok && value != "" {
+		if h.sensitive == nil {
+			h.sensitive = make(map[string]struct{})
+		}
+		h.sensitive[value] = struct{}{}
+		quoted, _ := json.Marshal(value)
+		h.sensitive[string(quoted[1:len(quoted)-1])] = struct{}{}
+	}
+	return value, ok, err
+}
+
+// Keep accidental echoes out of history. A grant still requires trusted code:
+// arbitrary transformations or outbound requests cannot be redacted here.
+func (h *programHost) containsSecret(text string) bool {
+	for value := range h.sensitive {
+		if strings.Contains(text, value) {
+			return true
+		}
+	}
+	return false
 }
 
 func (h *programHost) Log(message string, data any) error {
+	if h.containsSecret(message) {
+		message = "[redacted]"
+	}
 	if len([]rune(message)) > 1000 {
 		message = string([]rune(message)[:1000])
 	}
 	payload := map[string]any{}
 	if data != nil {
 		b, err := json.Marshal(data)
-		if err == nil && len(b) <= 16*1024 {
+		if err == nil && len(b) <= 16*1024 && !h.containsSecret(string(b)) {
 			payload["data"] = json.RawMessage(b)
 		}
 	}

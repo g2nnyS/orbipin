@@ -78,6 +78,9 @@ func (e executor) execute(ctx context.Context, job model.Job) error {
 	}, host)
 	duration := time.Since(start).Milliseconds()
 	if err != nil {
+		if host.containsSecret(err.Error()) {
+			err = errors.New("script error [redacted]")
+		}
 		return e.handleError(job, err, host.externalWrite, duration)
 	}
 

@@ -198,3 +198,58 @@ func TestTriggerReconciliationAndScheduledInput(t *testing.T) {
 		t.Fatalf("input validation failed: %v %v", events, err)
 	}
 }
+
+func TestSecretReadsDoNotLeakIntoDiagnosticHistory(t *testing.T) {
+	s := testExecutionService(t)
+	perms := model.DefaultPermissions()
+	perms.Secrets = []string{"API_KEY"}
+	name := "log-guard"
+	source := `export function run() {
+ const key=orbipin.secret("API_KEY");
+ orbipin.log("status", {ok:true});
+ orbipin.log("debug: "+key,{headers:{"Authorization":"Bearer "+key}});
+ throw new Error("failure "+key);
+ }`
+	p, err := s.CreateProgram(model.ProgramInput{Name: &name, Source: &source, Permissions: &perms})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Store.SetSecret("API_KEY", `sample-sensitive-"&-value`); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Store.GrantSecrets(p.ID, p.LatestVersion, perms.Secrets); err != nil {
+		t.Fatal(err)
+	}
+	id, err := s.ManualRun(p.ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.ExecuteDueJobs(t.Context(), 1); err != nil || n != 1 {
+		t.Fatalf("run: %d %v", n, err)
+	}
+	j, err := s.Store.GetJob(id)
+	if err != nil || j == nil || !strings.Contains(j.LastError, "[redacted]") || strings.Contains(j.LastError, "sample-sensitive") {
+		t.Fatal("unexpected stored failure")
+	}
+	events, err := s.Store.ListEvents(model.EventFilter{ProgramID: p.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	safe, hidden := false, false
+	for _, e := range events {
+		if strings.Contains(e.Message+string(e.Data), "sample-sensitive") {
+			t.Fatal("sensitive value in event")
+		}
+		if e.Type == "program.log" {
+			if e.Message == "status" && strings.Contains(string(e.Data), "true") {
+				safe = true
+			}
+			if e.Message == "[redacted]" && string(e.Data) == "{}" {
+				hidden = true
+			}
+		}
+	}
+	if !safe || !hidden {
+		t.Fatal("expected one useful log and one redacted log")
+	}
+}
