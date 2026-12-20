@@ -548,28 +548,11 @@ final class OrbiPinCoreTests: XCTestCase {
 
     // MARK: - Client request building
 
-    func testNormalizeBaseURL() {
-        XCTAssertEqual(OrbiPinClient.normalizeBaseURL("https://orbipin.example.com/")?.absoluteString, "https://orbipin.example.com")
-        XCTAssertEqual(OrbiPinClient.normalizeBaseURL("  orbipin.example.com//  ")?.absoluteString, "https://orbipin.example.com")
-        XCTAssertEqual(OrbiPinClient.normalizeBaseURL("http://192.168.1.5:8080")?.absoluteString, "http://192.168.1.5:8080")
-        XCTAssertNil(OrbiPinClient.normalizeBaseURL("   "))
-        XCTAssertNil(OrbiPinClient.normalizeBaseURL("ftp://example.com"))
-    }
-
-    func testEndpointAndWebSocketURL() {
-        let base = URL(string: "https://example.com/orbipin/")!
-        XCTAssertEqual(
-            OrbiPinClient.endpoint(baseURL: base, path: "/api/v1/actions")?.absoluteString,
-            "https://example.com/orbipin/api/v1/actions"
-        )
-        XCTAssertEqual(
-            OrbiPinClient.webSocketURL(baseURL: base, token: "op_dev_abc")?.absoluteString,
-            "wss://example.com/orbipin/api/v1/ws?token=op_dev_abc"
-        )
-        XCTAssertEqual(
-            OrbiPinClient.webSocketURL(baseURL: URL(string: "http://192.168.1.5:8080")!, token: "t")?.absoluteString,
-            "ws://192.168.1.5:8080/api/v1/ws?token=t"
-        )
+    func testServiceUsesAnHTTPSOriginWithoutEmbeddedCredentials() {
+        let base = OrbiPinClient.serviceURL
+        XCTAssertEqual(base.absoluteString, "https://orbipin.oines.dev")
+        XCTAssertEqual(OrbiPinClient.endpoint(baseURL: base, path: "/api/v1/actions")?.absoluteString,
+                       "https://orbipin.oines.dev/api/v1/actions")
     }
 
     func testMakeActionRequestBodyAndHeaders() throws {
@@ -619,9 +602,8 @@ final class OrbiPinCoreTests: XCTestCase {
         XCTAssertNil(ActionPayload.decode("not-json"))
     }
 
-    func testPairRequestEncodingUsesCamelCaseKeys() throws {
-        let request = PairRequest(
-            code: "123456",
+    func testDeviceRegistrationEncodingUsesCamelCaseKeys() throws {
+        let request = DeviceRegistration(
             name: "iPhone",
             platform: "ios",
             model: "iPhone",
@@ -630,19 +612,20 @@ final class OrbiPinCoreTests: XCTestCase {
         )
         let data = try JSONEncoder().encode(request)
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        XCTAssertEqual(object["code"] as? String, "123456")
+        XCTAssertNil(object["code"])
         XCTAssertEqual(object["osVersion"] as? String, "26.0")
         let capabilities = try XCTUnwrap(object["capabilities"] as? [String: Any])
         XCTAssertEqual(capabilities["liveActivities"] as? Bool, true)
     }
 
-    func testSharedStoreCacheAndPendingPushTokens() {
+    func testSharedStoreCacheAndPendingPushTokens() throws {
         let suite = "orbipin.tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
-        let store = SharedStore(defaults: defaults)
+        let store = SharedStore(defaults: defaults, credentials: MemoryVault())
 
-        XCTAssertFalse(store.isPaired)
+        XCTAssertFalse(store.isSignedIn)
+        try store.saveSession(token: "device", deviceId: "test")
         let surface = Surface(
             id: "srf_1",
             title: "Test",

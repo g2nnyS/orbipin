@@ -141,7 +141,7 @@ final class LiveActivityManager {
         registrations = ActivityRegistrations()
         started = false
 
-        // Tear down observers before suspending. A new pairing can then start
+        // Tear down observers before suspending. A new sign-in can then start
         // safely while the previous activities are being dismissed.
         for activity in previous {
             await activity.end(nil, dismissalPolicy: .immediate)
@@ -196,8 +196,8 @@ final class LiveActivityManager {
     }
 
     private func makeClient() -> OrbiPinClient? {
-        guard let baseURL = store.serverURL, let token = store.deviceToken else { return nil }
-        return OrbiPinClient(baseURL: baseURL, token: token, timeout: 8)
+        guard let token = store.deviceToken else { return nil }
+        return OrbiPinClient(baseURL: OrbiPinClient.serviceURL, token: token, timeout: 8)
     }
 
     private func registerPushToken(kind: PushTokenKind, token: String) async {

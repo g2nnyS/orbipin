@@ -21,8 +21,6 @@ struct CardDetail: View {
                     if card.canManage {
                         controls(card)
                         locations(card)
-                    } else {
-                        Text("card.oldServer").font(.footnote).foregroundStyle(.secondary)
                     }
                     CardInfo(card: card, management: session.management) { showingPrompt = true }
                     if card.canManage {
@@ -82,8 +80,6 @@ struct CardDetail: View {
                     Label("card.manage.enable", systemImage: "play.fill").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered).controlSize(.large)
-            } else {
-                Text("card.enableProgram").font(.callout).foregroundStyle(.secondary)
             }
         } else {
             Button {

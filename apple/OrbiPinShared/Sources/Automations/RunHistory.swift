@@ -22,7 +22,7 @@ extension Event {
         case "surface.ended": return automationText("card.ended")
         case "action.received": return automationText("action.received")
         case "delivery": return automationText("delivery")
-        case "device.paired": return automationText("paired")
+        case "device.signed_in": return automationText("signedIn")
         case "device.token_updated": return automationText("push.updated")
         case "live_activity.started": return automationText("activity.started")
         case "live_activity.ended": return automationText("activity.ended")

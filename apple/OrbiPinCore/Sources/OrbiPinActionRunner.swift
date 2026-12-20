@@ -12,10 +12,10 @@ public enum OrbiPinActionRunner {
         timeout: TimeInterval = 8,
         requestId: String = UUID().uuidString
     ) async throws -> ActionResponse {
-        guard let baseURL = store.serverURL, let token = store.deviceToken else {
+        guard let token = store.deviceToken else {
             throw OrbiPinError.missingCredentials
         }
-        let client = OrbiPinClient(baseURL: baseURL, token: token, timeout: timeout)
+        let client = OrbiPinClient(baseURL: OrbiPinClient.serviceURL, token: token, timeout: timeout)
         let action = ActionRequest(
             surfaceId: surfaceId,
             actionId: actionId,

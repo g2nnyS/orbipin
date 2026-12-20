@@ -1,19 +1,16 @@
 import Foundation
 
-/// Credentials and cached state shared between the app, widget extension and
-/// Live Activity intents through an App Group `UserDefaults` suite.
-///
-/// Security note: the device token is stored in the App Group container so the
-/// widget extension can fetch state while the app is not running. See README for
-/// the tradeoff compared with Keychain sharing.
+/// Widgets can read the device credential through the App Group Keychain.
+/// Preferences contain cached content and a device ID, never a bearer token.
 public final class SharedStore: @unchecked Sendable {
     public static let appGroupIdentifier = "group.com.orbipin.app"
-    public static let shared = SharedStore()
+    public static let shared = SharedStore(
+        defaults: UserDefaults(suiteName: appGroupIdentifier) ?? .standard,
+        credentials: CredentialKeychain(.device)
+    )
 
     private enum Keys {
-        static let serverURL = "orbipin.serverURL"
-        static let deviceToken = "orbipin.deviceToken"
-        static let deviceId = "orbipin.deviceId"
+        static let deviceId = "orbipin.account.deviceId"
         static let surfaces = "orbipin.cachedSurfaces"
         static let lastSyncAt = "orbipin.lastSyncAt"
         static let appPushToken = "orbipin.appPushToken"
@@ -25,71 +22,37 @@ public final class SharedStore: @unchecked Sendable {
     private let defaults: UserDefaults
     private let lock = NSLock()
 
-    public init(suiteName: String = SharedStore.appGroupIdentifier) {
-        if let defaults = UserDefaults(suiteName: suiteName) {
-            self.defaults = defaults
-        } else {
-            self.defaults = .standard
-        }
-    }
+    private let credentials: CredentialStore
 
-    public init(defaults: UserDefaults) {
+    init(defaults: UserDefaults, credentials: CredentialStore) {
         self.defaults = defaults
+        self.credentials = credentials
     }
 
-    // MARK: - Pairing credentials
-
-    public var serverURL: URL? {
-        get {
-            guard let raw = defaults.string(forKey: Keys.serverURL), !raw.isEmpty else { return nil }
-            return URL(string: raw)
+    // Old self-hosted credentials belong to a different authority. Never send
+    // them to the hosted service, even if that instance used the same domain.
+    func removeLegacySession(privateCredentials: CredentialStore) {
+        guard let server = defaults.string(forKey: "orbipin.serverURL") else { return }
+        if let id = defaults.string(forKey: "orbipin.deviceId") {
+            privateCredentials.clear(account: server + "#" + id)
         }
-        set {
-            if let raw = newValue?.absoluteString, !raw.isEmpty {
-                defaults.set(raw, forKey: Keys.serverURL)
-            } else {
-                defaults.removeObject(forKey: Keys.serverURL)
-            }
-        }
+        defaults.removeObject(forKey: "orbipin.serverURL")
+        defaults.removeObject(forKey: "orbipin.deviceId")
+        defaults.removeObject(forKey: "orbipin.deviceToken")
+        if deviceId == nil { clearAll() }
     }
 
-    public var deviceToken: String? {
-        get {
-            guard let raw = defaults.string(forKey: Keys.deviceToken), !raw.isEmpty else { return nil }
-            return raw
-        }
-        set {
-            if let newValue, !newValue.isEmpty {
-                defaults.set(newValue, forKey: Keys.deviceToken)
-            } else {
-                defaults.removeObject(forKey: Keys.deviceToken)
-            }
-        }
-    }
+    public var deviceId: String? { defaults.string(forKey: Keys.deviceId) }
+    public var deviceToken: String? { deviceId.flatMap { credentials.read(account: $0) } }
+    public var isSignedIn: Bool { deviceToken?.isEmpty == false }
 
-    public var deviceId: String? {
-        get { defaults.string(forKey: Keys.deviceId) }
-        set {
-            if let newValue, !newValue.isEmpty {
-                defaults.set(newValue, forKey: Keys.deviceId)
-            } else {
-                defaults.removeObject(forKey: Keys.deviceId)
-            }
-        }
-    }
-
-    public var isPaired: Bool {
-        serverURL != nil && deviceToken != nil && deviceId?.isEmpty == false
-    }
-
-    public func savePairing(serverURL: URL, token: String, deviceId: String) {
-        if self.deviceId != deviceId || self.serverURL != serverURL || deviceToken != token {
-            clearAll()
-        }
-        self.serverURL = serverURL
-        self.deviceId = deviceId
-        // Commit the token last so an extension never sees a new credential with old state.
-        self.deviceToken = token
+    func saveSession(token: String, deviceId: String) throws {
+        guard !token.isEmpty, !deviceId.isEmpty else { throw OrbiPinError.invalidResponse }
+        if self.deviceId == deviceId, deviceToken == token { return }
+        clearAll()
+        guard credentials.save(token, account: deviceId) else { throw OrbiPinError.credentialStorage }
+        // Publish the ID last so a widget can never use a new credential with old content.
+        defaults.set(deviceId, forKey: Keys.deviceId)
     }
 
     // MARK: - Push tokens (pending upload state)
@@ -153,7 +116,8 @@ public final class SharedStore: @unchecked Sendable {
     }
 
     public func activeSurfaces() -> [Surface] {
-        loadSurfaces().filter { $0.isActive }
+        guard isSignedIn else { return [] }
+        return loadSurfaces().filter { $0.isActive }
     }
 
     public func upsertSurface(_ surface: Surface) {
@@ -178,10 +142,10 @@ public final class SharedStore: @unchecked Sendable {
 
     // MARK: - Lifecycle
 
-    public func clearCredentials() {
-        serverURL = nil
-        deviceToken = nil
-        deviceId = nil
+    private func clearCredentials() {
+        let previous = deviceId
+        defaults.removeObject(forKey: Keys.deviceId)
+        if let previous { credentials.clear(account: previous) }
         appPushToken = nil
         uploadedAppPushToken = nil
         widgetPushToken = nil

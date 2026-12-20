@@ -311,29 +311,19 @@ final class ManagementClientTests: XCTestCase {
         try await api.restoreCard(id: surface.cardIdentity)
     }
 
-    func testDeviceManagementAndLeadingZeroPairingCode() async throws {
+    func testDeviceManagement() async throws {
         let api = try client([
-            Exchange("GET", "settings", response: #"""
-            {"version":"1","publicUrl":"https://example.test/team","apns":{"configured":false,"environment":"sandbox"}}
-            """#),
-            Exchange("POST", "pairing-codes", status: 201, response: #"{"code":"001234","expiresAt":"later"}"#),
             Exchange("GET", "devices", response: #"""
             {"devices":[{"id":"d1","name":"Phone","platform":"ios","isAdmin":false,"canManage":true}]}
             """#),
             Exchange("PATCH", "devices/d1", body: #"{"name":"Work phone"}"#),
-            Exchange("PATCH", "devices/d1", body: #"{"isAdmin":true}"#),
             Exchange("DELETE", "devices/d1", status: 204),
         ])
-        let settings = try await api.settings()
-        XCTAssertEqual(settings.publicUrl, "https://example.test/team")
-        let code = try await api.pairingCode()
-        XCTAssertEqual(code.code, "001234")
         let devices = try await api.devices()
         let device = try XCTUnwrap(devices.first)
         XCTAssertEqual(device.isAdmin, false)
         XCTAssertEqual(device.canManage, true)
         try await api.renameDevice(id: device.id, name: "Work phone")
-        try await api.setAdmin(id: device.id, enabled: true)
         try await api.revokeDevice(id: device.id)
     }
 

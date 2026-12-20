@@ -2,7 +2,7 @@ import XCTest
 @testable import OrbiPinCore
 
 final class CardTests: XCTestCase {
-    private let address = URL(string: "https://pair.example.org/base")!
+    private let address = URL(string: "https://api.example.org/base")!
 
     private func sample(id: String = "widget-1", card: String? = "one", version: Int = 1, widget: Bool = true) -> Surface {
         var item = Surface(
@@ -120,23 +120,10 @@ final class CardTests: XCTestCase {
         XCTAssertEqual(state.surfaces, [sample()])
     }
 
-    func testPairingLinksRejectForeignOrAmbiguousDestinations() throws {
-        let valid = "orbipin://pair?server=https%3A%2F%2Fpair.example.org%2Fbase&code=012345"
-        let link = try XCTUnwrap(PairingLink(valid))
-        XCTAssertEqual(link.server, address)
-        XCTAssertEqual(link.code, "012345")
-        XCTAssertNil(PairingLink(valid + "&code=987654"))
-        XCTAssertNil(PairingLink("orbipin://pair?server=file:///tmp&code=123456"))
-        XCTAssertNil(PairingLink("orbipin://pair?server=https://user:password@site.example&code=123456"))
-        XCTAssertNil(PairingLink("orbipin://pair?server=https://site.example&code=12345"))
-        XCTAssertNil(PairingLink("https://pair?server=https://site.example&code=123456"))
-        XCTAssertFalse(PairingLink.validCode("１２３４５６"))
-    }
-
     func testSocketUsesBearerHeaderAndPreservesBasePath() throws {
         let client = OrbiPinClient(baseURL: address, token: "device")
         let request = try client.socketRequest()
-        XCTAssertEqual(request.url?.absoluteString, "wss://pair.example.org/base/api/v1/ws")
+        XCTAssertEqual(request.url?.absoluteString, "wss://api.example.org/base/api/v1/ws")
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer device")
     }
 
@@ -173,25 +160,25 @@ final class CardTests: XCTestCase {
     }
 
     @MainActor
-    func testOtherDeviceUpdatesCannotReplaceOrRevokeTheCurrentPairing() async {
-        let store = pairedStore()
+    func testOtherDeviceUpdatesCannotReplaceOrRevokeTheCurrentSession() async throws {
+        let store = try signedInStore()
         defer { store.clearAll() }
         let other = Device(id: "other", name: "Another device", platform: "ios", revokedAt: "2026-06-12T12:00:00Z")
         let session = DeviceSession(store: store) { _ in ActiveSurface(device: other, surfaces: []) }
         session.handle(.deviceUpdated(other))
-        XCTAssertTrue(session.isPaired)
+        XCTAssertTrue(session.isSignedIn)
         XCTAssertNil(session.device)
         await session.refresh()
         XCTAssertTrue(session.syncFailed)
-        XCTAssertTrue(session.isPaired)
+        XCTAssertTrue(session.isSignedIn)
         session.handle(.deviceUpdated(Device(id: "local", name: "This device", platform: "ios", revokedAt: "2026-06-12T12:00:00Z")))
-        XCTAssertFalse(session.isPaired)
-        XCTAssertFalse(store.isPaired)
+        XCTAssertFalse(session.isSignedIn)
+        XCTAssertFalse(store.isSignedIn)
     }
 
     @MainActor
-    func testOldSnapshotAfterDisconnectCannotPublishOrRefillTheCache() async {
-        let store = pairedStore()
+    func testOldSnapshotAfterDisconnectCannotPublishOrRefillTheCache() async throws {
+        let store = try signedInStore()
         defer { store.clearAll() }
         var pending: CheckedContinuation<ActiveSurface, Never>?
         let session = DeviceSession(store: store) { _ in
@@ -210,17 +197,17 @@ final class CardTests: XCTestCase {
         XCTAssertNil(session.lastSyncAt)
     }
 
-    func testReplacingPairingDropsPriorCacheAndPushRegistration() {
-        let store = pairedStore()
+    func testReplacingSessionDropsPriorCacheAndPushRegistration() throws {
+        let store = try signedInStore()
         defer { store.clearAll() }
         store.saveSurfaces([sample()])
         store.uploadedAppPushToken = "previous"
-        store.savePairing(serverURL: address, token: "replacement", deviceId: "different")
-        XCTAssertTrue(store.isPaired)
+        try store.saveSession(token: "replacement", deviceId: "different")
+        XCTAssertTrue(store.isSignedIn)
         XCTAssertTrue(store.loadSurfaces().isEmpty)
         XCTAssertNil(store.uploadedAppPushToken)
-        store.deviceId = nil
-        XCTAssertFalse(store.isPaired)
+        store.clearAll()
+        XCTAssertFalse(store.isSignedIn)
     }
 
     func testConfirmedPreferencesAffectEveryVariantDespiteOldInFlightSnapshot() {
@@ -270,8 +257,8 @@ final class CardTests: XCTestCase {
     }
 
     @MainActor
-    func testUnauthorizedStateAfterSocketLossClearsTheDeviceAndCache() async {
-        let store = pairedStore()
+    func testUnauthorizedStateAfterSocketLossClearsTheDeviceAndCache() async throws {
+        let store = try signedInStore()
         store.saveSurfaces([sample()])
         let session = DeviceSession(store: store) { _ in
             throw OrbiPinError.server(status: 401, code: "unauthorized", message: "Revoked")
@@ -280,14 +267,15 @@ final class CardTests: XCTestCase {
         session.onRevoked = { revoked = true }
         await session.refresh()
         XCTAssertTrue(revoked)
-        XCTAssertFalse(store.isPaired)
+        XCTAssertFalse(store.isSignedIn)
         XCTAssertTrue(store.loadSurfaces().isEmpty)
         XCTAssertTrue(session.surfaces.isEmpty)
     }
 
-    private func pairedStore() -> SharedStore {
-        let store = SharedStore(suiteName: "test.orbipin.\(UUID().uuidString)")
-        store.savePairing(serverURL: address, token: "token", deviceId: "local")
+    private func signedInStore() throws -> SharedStore {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "test.orbipin.\(UUID().uuidString)"))
+        let store = SharedStore(defaults: defaults, credentials: MemoryVault())
+        try store.saveSession(token: "token", deviceId: "local")
         return store
     }
 }

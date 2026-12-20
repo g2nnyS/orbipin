@@ -41,8 +41,8 @@
 "permissions.secrets" = "申请的凭据";
 "permissions.none" = "未申请权限";
 "approval.title" = "凭据授权";
-"approval.scope" = "请先检查代码。只有当前版本能读取勾选的凭据，代码或权限变更后需重新授权。";
-"approval.allow" = "允许此版本读取";
+"approval.scope" = "授权前请检查代码和访问域名。所选凭据可用于向这些域名发送请求。代码或权限变更后需重新授权。";
+"approval.allow" = "允许此版本使用";
 "approval.missing" = "请先在设置中添加此凭据。";
 "approval.empty" = "此版本未申请使用凭据。";
 "approval.save" = "保存授权";
@@ -73,7 +73,7 @@
 "card.ended" = "已结束卡片展示";
 "action.received" = "收到卡片操作";
 "delivery" = "推送投递";
-"paired" = "设备已配对";
+"signedIn" = "设备已登录";
 "push.updated" = "推送设置已更新";
 "activity.started" = "实时活动已开始";
 "activity.ended" = "实时活动已结束";
@@ -90,4 +90,4 @@
 "error.changed" = "这项自动化已在别处更新，请查看最新版本后重试。";
 "error.grant" = "请先在设置中添加凭据，并确认此版本申请了该凭据。";
 "error.disabled" = "请先启用自动化再运行。";
-"error.admin" = "需要管理员权限。";
+"error.admin" = "请重新登录后继续。";

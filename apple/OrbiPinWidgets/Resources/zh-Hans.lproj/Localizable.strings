@@ -2,7 +2,7 @@
 "widget.intent.title" = "选择卡片";
 "widget.parameter.card" = "卡片";
 "entity.card.type" = "卡片";
-"widget.state.unpaired" = "未配对";
+"widget.state.signedOut" = "请登录 OrbiPin";
 "widget.state.empty" = "暂无卡片";
 "widget.state.ended" = "卡片已结束";
 

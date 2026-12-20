@@ -9,11 +9,7 @@ struct OrbiPinApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environmentObject(model)
-                .task {
-                    await model.start()
-                }
+            AccountView(session: model.session, start: model.start, disconnect: model.disconnect)
         }
     }
 }

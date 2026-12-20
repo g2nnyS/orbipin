@@ -10,7 +10,6 @@ struct OrbiPinMacApp: App {
     var body: some Scene {
         Window("OrbiPin", id: "main") {
             MacRootView(model: model)
-                .onAppear { model.start() }
         }
         .defaultSize(width: 440, height: 740)
 

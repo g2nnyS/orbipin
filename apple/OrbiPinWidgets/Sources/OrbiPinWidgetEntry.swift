@@ -6,7 +6,7 @@ struct OrbiPinWidgetEntry: TimelineEntry {
     enum Status: Equatable {
         case surface
         case placeholder
-        case unpaired
+        case signedOut
         case empty
         case ended
         case paused
@@ -49,7 +49,7 @@ struct OrbiPinTimelineProvider: AppIntentTimelineProvider {
 
     private func loadEntry(targetId: String?, timeout: TimeInterval) async -> OrbiPinWidgetEntry {
         guard let snapshot = await WidgetSnapshot.load(timeout: timeout) else {
-            return OrbiPinWidgetEntry(date: Date(), surface: nil, status: .unpaired)
+            return OrbiPinWidgetEntry(date: Date(), surface: nil, status: .signedOut)
         }
         return resolve(surfaces: snapshot.surfaces, targetId: targetId, serverConfirmed: snapshot.confirmed, isPreview: false)
     }

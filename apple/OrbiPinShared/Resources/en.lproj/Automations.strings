@@ -41,8 +41,8 @@
 "permissions.secrets" = "Requested credentials";
 "permissions.none" = "No permissions requested";
 "approval.title" = "Credential access";
-"approval.scope" = "Review the code before granting access. Only this version can read selected credentials. Changes to code or permissions need fresh approval.";
-"approval.allow" = "Allow this version to read";
+"approval.scope" = "Review the code and domains first. This version can use the selected credentials to send requests to those domains. Code or permission changes require new approval.";
+"approval.allow" = "Allow this version to use";
 "approval.missing" = "Add this credential in Settings first.";
 "approval.empty" = "This version requests no credentials.";
 "approval.save" = "Save access";
@@ -73,7 +73,7 @@
 "card.ended" = "Card ended";
 "action.received" = "Card action received";
 "delivery" = "Push delivery";
-"paired" = "Device paired";
+"signedIn" = "Device signed in";
 "push.updated" = "Push settings updated";
 "activity.started" = "Live Activity started";
 "activity.ended" = "Live Activity ended";
@@ -90,4 +90,4 @@
 "error.changed" = "This automation changed elsewhere. Review the latest version and try again.";
 "error.grant" = "Add the credential in Settings and check that this version requests it.";
 "error.disabled" = "Enable the automation before running it.";
-"error.admin" = "Administrator access required.";
+"error.admin" = "Sign in again to continue.";

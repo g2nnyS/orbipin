@@ -3,6 +3,7 @@ import Foundation
 public enum OrbiPinError: Error, Equatable, LocalizedError, Sendable {
     case invalidURL
     case missingCredentials
+    case credentialStorage
     case server(status: Int, code: String, message: String)
     case transport(String)
     case invalidResponse
@@ -13,7 +14,9 @@ public enum OrbiPinError: Error, Equatable, LocalizedError, Sendable {
         case .invalidURL:
             return "invalid server URL"
         case .missingCredentials:
-            return "device is not paired"
+            return "not signed in"
+        case .credentialStorage:
+            return "could not securely store credentials"
         case .server(let status, let code, let message):
             return "server error \(status) \(code): \(message)"
         case .transport(let message):

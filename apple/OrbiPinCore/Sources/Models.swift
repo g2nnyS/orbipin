@@ -224,44 +224,6 @@ public struct Event: Codable, Equatable, Hashable, Identifiable, Sendable {
 
 // MARK: - Requests & responses
 
-public struct PairRequest: Codable, Equatable, Sendable {
-    public var code: String
-    public var name: String
-    public var platform: String
-    public var model: String?
-    public var osVersion: String?
-    public var capabilities: DeviceCapabilities?
-
-    public init(
-        code: String,
-        name: String,
-        platform: String,
-        model: String? = nil,
-        osVersion: String? = nil,
-        capabilities: DeviceCapabilities? = nil
-    ) {
-        self.code = code
-        self.name = name
-        self.platform = platform
-        self.model = model
-        self.osVersion = osVersion
-        self.capabilities = capabilities
-    }
-}
-
-public struct PairResponse: Codable, Equatable, Sendable {
-    public var device: Device
-    public var token: String
-
-    public var managementToken: String?
-
-    public init(device: Device, token: String, managementToken: String? = nil) {
-        self.device = device
-        self.token = token
-        self.managementToken = managementToken
-    }
-}
-
 public enum PushTokenKind: String, Codable, Hashable, Sendable {
     case app
     case widget

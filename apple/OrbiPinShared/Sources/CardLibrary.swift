@@ -28,13 +28,8 @@ struct CardLibrary: View {
     @State private var quickActionBusy = false
     @State private var creating = false
     @State private var enrolling = false
-    @State private var alreadyPaired = false
-    @State private var recovery: PairingLink?
-    @State private var recovering = false
-    @State private var recoveryFailure: String?
     @State private var enrollmentRevision = 0
     @State private var error: String?
-    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -103,7 +98,7 @@ struct CardLibrary: View {
             .navigationDestination(for: Route.self) { route in
                 switch route {
                 case .settings:
-                    DeviceSettings(session: session, disconnect: disconnect, requestRecovery: { recovery = $0 })
+                    DeviceSettings(session: session, disconnect: disconnect)
                 case .card(let id):
                     CardDetail(session: session, id: id)
                 }
@@ -127,47 +122,6 @@ struct CardLibrary: View {
                 path.removeAll()
             }
         }
-        .disabled(recovering)
-        .overlay { if recovering { ProgressView().padding().background(.regularMaterial, in: Capsule()) } }
-        .onOpenURL { url in
-            guard !recovering, let link = PairingLink(url.absoluteString) else { return }
-            guard link.isSetup, link.server == session.store.serverURL else {
-                alreadyPaired = true
-                return
-            }
-            if session.device?.isAdmin == false { alreadyPaired = true }
-            else { recovery = link }
-        }
-        .alert("recovery.title", isPresented: Binding(
-            get: { recovery != nil }, set: { if !$0 { recovery = nil } }
-        ), presenting: recovery) { link in
-            Button("recovery.action", role: .destructive) { Task { await recover(link) } }
-            Button("common.cancel", role: .cancel) {}
-        } message: { link in Text("recovery.warning \(link.server.absoluteString)") }
-        .managementError($recoveryFailure)
-        .alert("pair.alreadyConnected", isPresented: $alreadyPaired) {
-            Button("device.settings") { path = [.settings] }
-            Button("common.cancel", role: .cancel) {}
-        } message: { Text("pair.switch") }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await session.refresh() } }
-        }
-    }
-
-    @MainActor
-    private func recover(_ link: PairingLink) async {
-        guard !recovering else { return }
-        recovering = true
-        defer { recovering = false }
-        do {
-            if session.device == nil { await session.refresh() }
-            guard session.device?.isAdmin == true else {
-                recoveryFailure = String(localized: "recovery.invalid")
-                return
-            }
-            try await session.recover(link)
-            path.removeAll()
-        } catch { recoveryFailure = AppMessage.forError(error) }
     }
 
     @MainActor
@@ -268,14 +222,6 @@ private struct CreateCardPrompt: View {
 }
 
 enum Clipboard {
-    static func read() -> String? {
-        #if os(iOS)
-        UIPasteboard.general.string
-        #else
-        NSPasteboard.general.string(forType: .string)
-        #endif
-    }
-
     static func copy(_ text: String, sensitive: Bool = false) {
         #if os(iOS)
         if sensitive {

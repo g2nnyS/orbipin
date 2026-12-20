@@ -38,9 +38,6 @@ public struct ManagementClient: Sendable {
         try await http.sendNoContent(request("DELETE", path))
     }
 
-    public func settings() async throws -> ServerSettings {
-        try await get("settings")
-    }
 }
 
 extension ManagementClient {
@@ -70,16 +67,8 @@ extension ManagementClient {
         try await change("PATCH", resource("devices", id), ["name": name])
     }
 
-    public func setAdmin(id: String, enabled: Bool) async throws {
-        try await change("PATCH", resource("devices", id), ["isAdmin": enabled])
-    }
-
     public func revokeDevice(id: String) async throws {
         try await delete(resource("devices", id))
-    }
-
-    public func pairingCode() async throws -> DeviceInvitation {
-        try await post("pairing-codes")
     }
 
     public func credentials() async throws -> [CredentialInfo] {

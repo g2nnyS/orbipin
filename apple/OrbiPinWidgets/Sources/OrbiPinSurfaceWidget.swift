@@ -83,8 +83,8 @@ struct OrbiPinWidgetEntryView: View {
                 .font(.system(.caption, design: .default, weight: .medium))
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-        case .unpaired:
-            messageView("widget.state.unpaired")
+        case .signedOut:
+            messageView("widget.state.signedOut")
         case .empty:
             messageView("widget.state.empty")
         case .ended:

@@ -17,24 +17,17 @@ public final class DeviceSession: ObservableObject {
     @Published public private(set) var managementStorageFailed = false
     @Published public private(set) var connection: Connection = .disconnected
     @Published public private(set) var lastSyncAt: Date?
-    @Published public private(set) var isPaired: Bool = false
+    @Published public private(set) var isSignedIn: Bool = false
     @Published public private(set) var syncFailed = false
     public var cards: [Card] { Card.group(surfaces) }
 
     public var onSurfacesReplaced: (([Surface]) -> Void)?
     public var onRevoked: (() -> Void)?
-    public var onPairingReplaced: (() async -> Void)?
 
     private let socket = OrbiPinWebSocket()
-    private let credentials: ManagementCredentialStore
-    private var memoryOnlyCredential: (account: String, token: String)?
+    private let credentials: CredentialStore
     private var deviceRevision = 0
-    private var unpairing = false
-    private var recovering = false
-    private var account: String? {
-        guard let server = store.serverURL, let id = store.deviceId else { return nil }
-        return server.absoluteString + "#" + id
-    }
+    private var terminating = false
 
     private var generation = UUID()
     private var refreshInFlight = false
@@ -44,70 +37,64 @@ public final class DeviceSession: ObservableObject {
 
     public init(
         store: SharedStore = .shared,
-        credentials: ManagementCredentialStore = ManagementKeychain(),
+        credentials: CredentialStore = CredentialKeychain(.management),
         snapshotLoader: @escaping (OrbiPinClient) async throws -> ActiveSurface = { try await $0.deviceState() }
     ) {
         self.store = store
         self.credentials = credentials
         self.snapshotLoader = snapshotLoader
-        state = SurfaceState(store.isPaired ? store.loadSurfaces() : [])
+        store.removeLegacySession(privateCredentials: credentials)
+        state = SurfaceState(store.isSignedIn ? store.loadSurfaces() : [])
         surfaces = state.surfaces
         lastSyncAt = store.lastSyncAt
-        isPaired = store.isPaired
+        isSignedIn = store.isSignedIn
         socket.onStateChange = { [weak self] status in self?.handleSocketState(status) }
         socket.onMessage = { [weak self] message in self?.handle(message) }
     }
 
     public func makeClient(timeout: TimeInterval = 12) -> OrbiPinClient? {
-        guard let baseURL = store.serverURL, let token = store.deviceToken else { return nil }
-        return OrbiPinClient(baseURL: baseURL, token: token, timeout: timeout)
+        guard let token = store.deviceToken else { return nil }
+        return OrbiPinClient(baseURL: OrbiPinClient.serviceURL, token: token, timeout: timeout)
     }
 
     public func start() {
-        guard isPaired else { return }
+        guard isSignedIn else { return }
         if connection == .disconnected { connectSocket() }
         Task { await refresh() }
     }
 
-    public func pair(
-        serverURL: URL,
-        code: String,
-        name: String,
-        platform: String,
-        model: String?,
-        osVersion: String?,
-        capabilities: DeviceCapabilities?
-    ) async throws {
-        guard !isPaired, PairingLink.validCode(code),
-              let serverURL = OrbiPinClient.normalizeBaseURL(serverURL.absoluteString) else {
-            throw OrbiPinError.invalidURL
-        }
+    public func signIn(with proof: AppleProof, device: DeviceRegistration) async throws {
+        guard !isSignedIn else { throw OrbiPinError.invalidResponse }
         let session = generation
-        let client = OrbiPinClient(baseURL: serverURL, token: nil, timeout: 15)
-        let response = try await client.pair(
-            PairRequest(code: code, name: name, platform: platform, model: model,
-                        osVersion: osVersion, capabilities: capabilities)
-        )
-        guard generation == session else { throw CancellationError() }
-        try acceptPairing(response, serverURL: serverURL)
-        connectSocket()
-        await refresh()
+        let http = OrbiPinClient(baseURL: OrbiPinClient.serviceURL)
+        let response = try await http.signIn(with: proof, device: device)
+        do {
+            guard generation == session else { throw CancellationError() }
+            try acceptSession(response)
+        } catch {
+            // A server-side registration exists even if the Keychain refused the write.
+            let client = OrbiPinClient(baseURL: OrbiPinClient.serviceURL, token: response.token, timeout: 5)
+            try? await client.signOut()
+            throw error
+        }
     }
 
-    func acceptPairing(_ response: PairResponse, serverURL: URL) throws {
-        guard !response.token.isEmpty, !response.device.id.isEmpty else { throw OrbiPinError.invalidResponse }
-        guard !isPaired else { throw OrbiPinError.invalidResponse }
-        generation = UUID()
-        store.savePairing(serverURL: serverURL, token: response.token, deviceId: response.device.id)
-        if let account, let secret = response.managementToken, !secret.isEmpty {
-            if !credentials.save(secret, account: account) {
-                // A one-time setup code was already consumed. Keep the credential
-                // in this process only and disclose the persistence failure.
-                memoryOnlyCredential = (account, secret)
-                managementStorageFailed = true
-            }
+    func acceptSession(_ response: AccountSession) throws {
+        let id = response.device.id
+        guard !isSignedIn, !response.token.isEmpty, !id.isEmpty,
+              response.device.isAdmin == true, response.device.revokedAt?.isEmpty != false,
+              !response.managementToken.isEmpty, response.managementToken != response.token else {
+            throw OrbiPinError.invalidResponse
         }
-        isPaired = true
+        guard credentials.save(response.managementToken, account: id) else { throw OrbiPinError.credentialStorage }
+        do {
+            try store.saveSession(token: response.token, deviceId: id)
+        } catch {
+            credentials.clear(account: id)
+            throw error
+        }
+        generation = UUID()
+        isSignedIn = true
         applyDevice(response.device)
     }
 
@@ -116,79 +103,46 @@ public final class DeviceSession: ObservableObject {
         if updated.revokedAt?.isEmpty == false { revoke(); return }
         deviceRevision += 1
         device = updated
-        guard updated.isAdmin == true, let account, let server = store.serverURL else {
+        guard updated.isAdmin == true else {
             management = nil
             return
         }
-        if management?.baseURL == server { return }
-        management = nil
-        let temporary = memoryOnlyCredential?.account == account ? memoryOnlyCredential?.token : nil
-        guard let secret = temporary ?? credentials.read(account: account), !secret.isEmpty else {
+        guard management == nil else { return }
+        guard let secret = credentials.read(account: updated.id), !secret.isEmpty else {
             managementStorageFailed = true
             return
         }
-        managementStorageFailed = temporary != nil
-        management = ManagementClient(baseURL: server, token: secret)
+        managementStorageFailed = false
+        management = ManagementClient(baseURL: OrbiPinClient.serviceURL, token: secret)
     }
 
-    /// The caller must obtain explicit confirmation before redeeming a
-    /// recovery link. Only the current server can replace this pairing.
-    public func recover(_ link: PairingLink) async throws {
-        try await replaceAdministrator(link) { client, request in try await client.pair(request) }
-        let session = generation
-        await onPairingReplaced?()
-        guard session == generation else { return }
-        connectSocket()
-        await refresh()
-    }
-
-    func replaceAdministrator(
-        _ link: PairingLink,
-        submit: (OrbiPinClient, PairRequest) async throws -> PairResponse
-    ) async throws {
-        guard isPaired, !recovering, !unpairing, link.isSetup, link.server == store.serverURL,
-              let current = device, current.isAdmin == true, current.id == store.deviceId
-        else { throw OrbiPinError.invalidURL }
-        let session = generation
-        recovering = true
-        defer { recovering = false }
-        let request = PairRequest(code: link.code, name: current.name, platform: current.platform,
-                                  model: current.model, osVersion: current.osVersion,
-                                  capabilities: current.capabilities)
-        // The recovery endpoint needs only the setup code. Do not attach
-        // either existing credential to the request.
-        let result = try await submit(OrbiPinClient(baseURL: link.server, timeout: 15), request)
-        guard generation == session else { throw CancellationError() }
-        guard result.device.isAdmin == true, result.device.id != current.id,
-              result.device.revokedAt?.isEmpty != false,
-              !result.device.id.isEmpty, !result.token.isEmpty,
-              result.managementToken?.isEmpty == false else { throw OrbiPinError.invalidResponse }
-        disconnect()
-        try acceptPairing(result, serverURL: link.server)
-    }
-
-    /// A failed request must leave the user paired until they explicitly
-    /// choose local-only removal. A previously revoked device is already out.
-    public func unpair() async throws {
-        try await unpair { try await $0.unpairCurrentDevice() }
-    }
-
-    func unpair(using operation: (OrbiPinClient) async throws -> Void) async throws {
-        guard !unpairing, !recovering, let client = makeClient(timeout: 8) else { throw OrbiPinError.missingCredentials }
-        let session = generation
-        unpairing = true
-        defer { unpairing = false }
-        do {
-            try await operation(client)
-        } catch OrbiPinError.server(status: 401, code: _, message: _) {
-            // The server no longer accepts this device token.
+    public func signOut() async throws {
+        guard let client = makeClient(timeout: 8) else { throw OrbiPinError.missingCredentials }
+        try await endSession {
+            do { try await client.signOut() }
+            catch OrbiPinError.server(status: 401, code: _, message: _) {
+                // The server no longer accepts this device token.
+            }
         }
+    }
+
+    public func deleteAccount(confirmedBy proof: AppleProof) async throws {
+        guard let management else { throw OrbiPinError.missingCredentials }
+        try await endSession { try await management.deleteAccount(confirmedBy: proof) }
+    }
+
+    func endSession(_ operation: () async throws -> Void) async throws {
+        guard isSignedIn, !terminating else { throw OrbiPinError.missingCredentials }
+        let session = generation
+        terminating = true
+        defer { terminating = false }
+        try await operation()
         guard generation == session else { throw CancellationError() }
         disconnect()
     }
 
     public func refresh() async {
-        guard isPaired, let client = makeClient() else { return }
+        guard isSignedIn, let client = makeClient() else { return }
         if refreshInFlight {
             needsRefresh = true
             return
@@ -268,8 +222,7 @@ public final class DeviceSession: ObservableObject {
         needsRefresh = false
         hasPublished = false
         socket.stop()
-        if let account { credentials.clear(account: account) }
-        memoryOnlyCredential = nil
+        if let id = store.deviceId { credentials.clear(account: id) }
         management = nil
         managementStorageFailed = false
         state = SurfaceState()
@@ -279,7 +232,7 @@ public final class DeviceSession: ObservableObject {
         lastSyncAt = nil
         syncFailed = false
         store.clearAll()
-        isPaired = false
+        isSignedIn = false
     }
 
     private func connectSocket() {
@@ -288,9 +241,9 @@ public final class DeviceSession: ObservableObject {
     }
 
     private func revoke() {
-        // DELETE and recovery can revoke the old token before the HTTP
+        // DELETE can revoke the old token before the HTTP
         // response arrives. Only the initiating operation may tear it down.
-        guard !unpairing, !recovering else { return }
+        guard !terminating else { return }
         disconnect()
         onRevoked?()
     }
@@ -324,7 +277,7 @@ public final class DeviceSession: ObservableObject {
     }
 
     func handle(_ message: ServerMessage) {
-        guard isPaired else { return }
+        guard isSignedIn else { return }
         switch message {
         case .hello, .event, .other:
             break

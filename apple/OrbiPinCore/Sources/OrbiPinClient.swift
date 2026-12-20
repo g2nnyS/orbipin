@@ -25,29 +25,6 @@ public final class OrbiPinClient: @unchecked Sendable {
 
     // MARK: - URL helpers (pure, testable)
 
-    /// Normalizes user input such as `example.com/` or `http://192.168.1.5:8080` into a
-    /// base URL. A missing scheme defaults to `https`.
-    public static func normalizeBaseURL(_ raw: String) -> URL? {
-        var string = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !string.isEmpty else { return nil }
-        if !string.contains("://") {
-            string = "https://" + string
-        }
-        while string.hasSuffix("/") {
-            string.removeLast()
-        }
-        guard let components = URLComponents(string: string),
-              let scheme = components.scheme?.lowercased(),
-              scheme == "http" || scheme == "https",
-              let host = components.host,
-              !host.isEmpty, components.user == nil, components.password == nil,
-              components.query == nil, components.fragment == nil,
-              !components.path.lowercased().hasSuffix("/skill.md"),
-              !components.path.split(separator: "/").contains(where: { $0.hasPrefix("op_") })
-        else { return nil }
-        return components.url
-    }
-
     /// Joins a base URL (which may include a path prefix) with an API path.
     public static func endpoint(baseURL: URL, path: String, queryItems: [URLQueryItem] = []) -> URL? {
         guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { return nil }
@@ -60,20 +37,6 @@ public final class OrbiPinClient: @unchecked Sendable {
         if !queryItems.isEmpty {
             components.queryItems = queryItems
         }
-        return components.url
-    }
-
-    /// Builds the `GET /api/v1/ws?token=<token>` URL, mapping http(s) to ws(s).
-    public static func webSocketURL(baseURL: URL, token: String) -> URL? {
-        guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { return nil }
-        let scheme = components.scheme?.lowercased()
-        components.scheme = (scheme == "http" || scheme == "ws") ? "ws" : "wss"
-        var basePath = components.path
-        while basePath.hasSuffix("/") {
-            basePath.removeLast()
-        }
-        components.path = basePath + "/api/v1/ws"
-        components.queryItems = [URLQueryItem(name: "token", value: token)]
         return components.url
     }
 
@@ -130,13 +93,7 @@ public final class OrbiPinClient: @unchecked Sendable {
 
     // MARK: - Device endpoints
 
-    public func pair(_ request: PairRequest) async throws -> PairResponse {
-        let body = try JSONEncoder().encode(request)
-        let urlRequest = try Self.makeRequest(baseURL: baseURL, method: "POST", path: "/api/v1/pair", body: body)
-        return try await send(urlRequest, as: PairResponse.self, expecting: [200])
-    }
-
-    public func unpairCurrentDevice() async throws {
+    public func signOut() async throws {
         try await sendNoContent(authorizedRequest(method: "DELETE", path: "/api/v1/device/self"))
     }
 
@@ -244,8 +201,7 @@ public final class OrbiPinClient: @unchecked Sendable {
     }
 }
 
-/// The address confirmed at pairing time is the only destination for both
-/// pairing codes and API credentials. Never replay a POST at a redirected URL.
+/// Neither Apple proofs nor API credentials should follow redirects.
 private final class DeviceEndpointPolicy: NSObject, URLSessionTaskDelegate {
     static let shared = DeviceEndpointPolicy()
 

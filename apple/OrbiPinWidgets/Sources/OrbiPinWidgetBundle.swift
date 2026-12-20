@@ -44,11 +44,11 @@ private struct PushWidget: Widget {
 private struct PushHandler: WidgetPushHandler {
     func pushTokenDidChange(_ pushInfo: WidgetPushInfo, widgets: [WidgetInfo]) {
         let store = SharedStore.shared
-        guard let url = store.serverURL, let credential = store.deviceToken else { return }
+        guard let credential = store.deviceToken else { return }
         let token = pushInfo.token.hexString
         store.widgetPushToken = token
         Task {
-            let client = OrbiPinClient(baseURL: url, token: credential, timeout: 5)
+            let client = OrbiPinClient(baseURL: OrbiPinClient.serviceURL, token: credential, timeout: 5)
             do {
                 try await client.registerPushToken(kind: .widget, token: token)
                 if store.deviceToken == credential, store.widgetPushToken == token {

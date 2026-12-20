@@ -2,7 +2,7 @@
 "widget.intent.title" = "Choose Card";
 "widget.parameter.card" = "Card";
 "entity.card.type" = "Card";
-"widget.state.unpaired" = "Not paired";
+"widget.state.signedOut" = "Sign in to OrbiPin";
 "widget.state.empty" = "No cards";
 "widget.state.ended" = "Card ended";
 

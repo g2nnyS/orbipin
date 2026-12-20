@@ -7,14 +7,8 @@ struct MacRootView: View {
     @ObservedObject var model: MacModel
 
     var body: some View {
-        Group {
-            if model.session.isPaired {
-                CardLibrary(session: model.session, disconnect: model.disconnect)
-            } else {
-                PairingForm(busy: model.isPairing, error: $model.pairingError, pair: model.pair)
-            }
-        }
-        .frame(minWidth: 370, minHeight: 420)
+        AccountView(session: model.session, start: model.start, disconnect: model.disconnect)
+            .frame(minWidth: 370, minHeight: 420)
     }
 }
 
