@@ -73,3 +73,16 @@ go test -race -p 1 ./...
 ```
 
 在 Linux 沙箱主机上可以将 `ORBIPIN_TEST_SOCKET` 指向测试沙箱 socket，再运行 `go test ./server/internal/api -run TestHostedAccounts`。测试用 Apple 身份提供器只存在于测试二进制中。真实设备的签名、推送和系统调度需要单独验收。
+
+## 异机备份与恢复演练
+
+[备份脚本](backup.sh)从可信 SSH 主机读取 PostgreSQL 自定义格式导出流，直接交给 [age](https://age-encryption.org/) 加密。每日一个文件，成功后才替换当天文件并清理由该脚本命名、超过七天的归档。建议使用仅允许执行数据库导出命令的独立 SSH 凭据。运行备份的机器只需要接收方公钥，恢复私钥和 `vault.key` 需分别保管。不要在公开的 GitHub Actions 上执行数据库备份。
+
+```sh
+export ORBIPIN_BACKUP_HOST=orbipin-backup
+export ORBIPIN_BACKUP_RECIPIENT="$(age-keygen -y /secure/backup.agekey)"
+export ORBIPIN_BACKUP_DIR="$HOME/Library/Application Support/OrbiPin/Backups"
+./deploy/backup.sh
+```
+
+在隔离环境先用 `age -d -i /secure/backup.agekey backup.dump.age | pg_restore --list` 检查目录，再恢复到新的空数据库，核对表、权限和账号边界。不要覆盖运行中的数据库。脚本只备份业务库，不包含 Apple 私钥、主机配置与凭据加密密钥。
