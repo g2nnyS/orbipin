@@ -24,8 +24,9 @@ type Preview struct {
 		Type    string         `json:"type"`
 		Payload map[string]any `json:"payload"`
 	} `json:"event"`
-	State map[string]any    `json:"state"`
-	HTTP  []PreviewResponse `json:"http"`
+	State         map[string]any       `json:"state"`
+	HTTP          []PreviewResponse    `json:"http"`
+	Notifications []model.Notification `json:"-"`
 }
 type PreviewResponse struct {
 	URL     string            `json:"url"`
@@ -70,6 +71,7 @@ func (emptyPreview) FindSurface(*string, string) (*model.Surface, error)      { 
 func (emptyPreview) ActiveSurfacesForProgram(string) ([]model.Surface, error) { return nil, nil }
 
 func (p *Preview) Run(ctx context.Context, program model.ProgramInput, now int64, logs io.Writer) ([]model.Surface, error) {
+	p.Notifications = nil
 	if program.Source == nil {
 		return nil, errors.New("missing program source")
 	}
@@ -179,6 +181,7 @@ func (p *Preview) Run(ctx context.Context, program model.ProgramInput, now int64
 	for _, change := range host.surfaces.Changes() {
 		out = append(out, change.Surface)
 	}
+	p.Notifications = host.notifications
 	return out, nil
 }
 

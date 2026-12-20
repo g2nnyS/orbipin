@@ -19,6 +19,7 @@ type programHost struct {
 	data          programData
 	changes       store.StateChanges
 	surfaces      *surfaceBatch
+	notifications []model.Notification
 	record        func(model.Event) model.Event
 	client        *http.Client
 	externalWrite bool
@@ -51,6 +52,12 @@ func (h *programHost) Secret(name string) (string, bool, error) {
 		h.sensitive[value] = struct{}{}
 		quoted, _ := json.Marshal(value)
 		h.sensitive[string(quoted[1:len(quoted)-1])] = struct{}{}
+		// A notification might have been staged before the authenticated
+		// request that revealed this credential to the host.
+		if len(h.notifications) != 0 && h.sensitiveNotification(h.notifications[0]) {
+			h.notifications = nil
+			return "", false, fmt.Errorf("notification contains a credential")
+		}
 	}
 	return value, ok, err
 }
@@ -64,6 +71,30 @@ func (h *programHost) containsSecret(text string) bool {
 		}
 	}
 	return false
+}
+
+// Notify stages an alert. Permission, data validation and the per-run limit
+// live here so the worker cannot skip them by constructing a raw RPC.
+func (h *programHost) Notify(input map[string]any) error {
+	if !h.program.Permissions.Notifications {
+		return fmt.Errorf("notification permission denied")
+	}
+	if len(h.notifications) != 0 {
+		return fmt.Errorf("only one notification is allowed per run")
+	}
+	alert, err := model.ParseNotification(input)
+	if err != nil {
+		return err
+	}
+	if h.sensitiveNotification(alert) {
+		return fmt.Errorf("notification contains a credential")
+	}
+	h.notifications = append(h.notifications, alert)
+	return nil
+}
+
+func (h *programHost) sensitiveNotification(alert model.Notification) bool {
+	return h.containsSecret(alert.Key) || h.containsSecret(alert.Title) || h.containsSecret(alert.Body)
 }
 
 func (h *programHost) Log(message string, data any) error {

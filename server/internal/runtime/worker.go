@@ -109,6 +109,11 @@ func (g guest) Log(message string, data any) error {
 	return err
 }
 
+func (g guest) Notify(input map[string]any) error {
+	_, err := invoke[any](g, call{Op: "notify", Fields: input})
+	return err
+}
+
 // Never send a raw secret request over the wire, even for a granted credential.
 func (guest) Secret(string) (string, bool, error) {
 	return "", false, errors.New("direct credential reads are disabled")

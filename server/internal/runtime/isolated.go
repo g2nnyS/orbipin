@@ -94,7 +94,7 @@ func (i *isolated) run(ctx context.Context, spec RunSpec, host Host) error {
 			}
 			return errUnavailable
 		}
-		b := budget{fetch: 4, log: 16, publish: 16, list: 4}
+		b := budget{fetch: 4, log: 16, publish: 16, list: 4, notify: 1}
 		for n := 0; n <= sandbox.MaxCalls; n++ {
 			kind, data, err := w.Read()
 			if err != nil {
@@ -138,7 +138,7 @@ func (i *isolated) run(ctx context.Context, spec RunSpec, host Host) error {
 	})
 }
 
-type budget struct{ fetch, log, publish, list int }
+type budget struct{ fetch, log, publish, list, notify int }
 
 func (b *budget) allow(op string) bool {
 	var remaining *int
@@ -147,6 +147,8 @@ func (b *budget) allow(op string) bool {
 		remaining = &b.fetch
 	case "log":
 		remaining = &b.log
+	case "notify":
+		remaining = &b.notify
 	case "surface.publish", "surface.end", "surface.update":
 		remaining = &b.publish
 	case "surface.list", "state.list":
@@ -184,6 +186,11 @@ func (c call) dispatch(ctx context.Context, h Host) (any, error) {
 		return h.Fetch(ctx, c.Key, c.Fields)
 	case "log":
 		return nil, h.Log(c.Key, c.Value)
+	case "notify":
+		if c.Key != "" || c.Value != nil || c.Fields == nil {
+			return nil, sandbox.ErrProtocol
+		}
+		return nil, h.Notify(c.Fields)
 	default:
 		return nil, sandbox.ErrProtocol
 	}

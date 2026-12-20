@@ -15,15 +15,21 @@ import (
 
 type probeHost struct {
 	Host
-	value any
-	reads int
-	logs  int
+	value         any
+	reads         int
+	logs          int
+	notifications []map[string]any
 }
 
 func (h *probeHost) StateSet(key string, v any) error         { h.value = v; return nil }
 func (h *probeHost) StateGet(key string) (any, error)         { return h.value, nil }
 func (h *probeHost) Log(msg string, v any) error              { h.logs++; return nil }
 func (h *probeHost) Secret(name string) (string, bool, error) { h.reads++; return "", false, nil }
+
+func (h *probeHost) Notify(fields map[string]any) error {
+	h.notifications = append(h.notifications, fields)
+	return nil
+}
 
 // The default fixture uses the real guest and API codecs, without requiring
 // Linux or runsc on development Macs. Set the socket to check a real deployment.
@@ -92,6 +98,23 @@ func TestIsolatedQuotaStopsWrites(t *testing.T) {
 	}`}, h)
 	if !errors.Is(err, sandbox.ErrQuota) || h.logs != 16 || h.value != nil {
 		t.Fatalf("quota: %v, %+v", err, h)
+	}
+}
+
+func TestIsolatedNotificationBudget(t *testing.T) {
+	h := &probeHost{}
+	err := isolatedFixture(t).Run(t.Context(), RunSpec{Source: `export function run(){
+		const alert = {key:"one",title:"New",body:"Ready"};
+		if (orbipin.notify(alert) !== true) throw Error("not staged");
+		orbipin.notify(alert);
+	}`}, h)
+	if !errors.Is(err, sandbox.ErrQuota) || len(h.notifications) != 1 || h.notifications[0]["key"] != "one" {
+		t.Fatalf("notification quota: %v, %+v", err, h)
+	}
+	for _, c := range []call{{Op: "notify"}, {Op: "notify", Key: "unexpected", Fields: map[string]any{}}, {Op: "notify", Value: 1, Fields: map[string]any{}}} {
+		if _, err := c.dispatch(t.Context(), h); !errors.Is(err, sandbox.ErrProtocol) {
+			t.Fatal("malformed notification RPC reached host")
+		}
 	}
 }
 

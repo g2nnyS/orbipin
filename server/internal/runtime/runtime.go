@@ -36,6 +36,7 @@ type Host interface {
 	Fetch(ctx context.Context, url string, opts map[string]any) (map[string]any, error)
 	Secret(name string) (string, bool, error)
 	Log(message string, data any) error
+	Notify(input map[string]any) error
 }
 
 type RunSpec struct {
