@@ -1,4 +1,4 @@
-"""Manual iOS releases on ephemeral macOS runners. No credentials in artifacts or logs."""
+"""Shared iOS archive checks and manual GitHub Actions releases."""
 
 import base64
 import contextlib
@@ -108,34 +108,47 @@ def check_archive(archive, version, build):
                 and info["CFBundleVersion"] == build, f"Unexpected version or bundle ID for {bundle}")
 
 
-def upload(directory, version, build, api_key, issuer, p8):
+def archive_args(archive, directory, team, version, build):
+    return ("xcodebuild", "archive", "-project", "OrbiPin.xcodeproj", "-scheme", "OrbiPin",
+            "-configuration", "Release", "-destination", "generic/platform=iOS", "-archivePath", archive,
+            "-derivedDataPath", directory / "DerivedData", f"MARKETING_VERSION={version}",
+            f"CURRENT_PROJECT_VERSION={build}", f"DEVELOPMENT_TEAM={team}")
+
+
+def export_args(archive, directory, team, *, internal_only=True, profiles=None):
+    options = directory / "ExportOptions.plist"
+    settings = {
+        "method": "app-store-connect", "destination": "upload", "teamID": team,
+        "manageAppVersionAndBuildNumber": False, "uploadSymbols": True,
+        "testFlightInternalTestingOnly": internal_only, "signingStyle": "automatic",
+    }
+    if profiles is not None:
+        settings.update(signingStyle="manual", signingCertificate="Apple Distribution",
+                        provisioningProfiles=profiles)
+    options.write_bytes(plistlib.dumps(settings))
+    return ("xcodebuild", "-exportArchive", "-archivePath", archive, "-exportOptionsPlist", options,
+            "-exportPath", directory / "export")
+
+
+def upload(directory, version, build, api_key, issuer, p8, *, internal_only):
     certificate, password = decode("IOS_DISTRIBUTION_P12_BASE64"), setting("IOS_DISTRIBUTION_PASSWORD")
     app, extension = decode("IOS_APP_PROFILE_BASE64"), decode("IOS_WIDGETS_PROFILE_BASE64")
     archive = directory / "OrbiPin.xcarchive"
-    options = directory / "ExportOptions.plist"
     print("Checking signing assets", flush=True)
     with contextlib.ExitStack() as stack:
         team, app_id = stack.enter_context(profile(directory, app, APP))
         widget_team, widget_id = stack.enter_context(profile(directory, extension, WIDGET))
         require(team == widget_team, "App and widget must belong to the same team")
         stack.enter_context(signing_identity(directory, certificate, password))
-        options.write_bytes(plistlib.dumps({
-            "method": "app-store-connect", "destination": "upload",
-            "teamID": team, "signingStyle": "manual", "signingCertificate": "Apple Distribution",
-            "provisioningProfiles": {APP: app_id, WIDGET: widget_id},
-            "manageAppVersionAndBuildNumber": False, "uploadSymbols": True,
-        }))
         print("Archiving OrbiPin and its WidgetKit extension", flush=True)
-        run("xcodebuild", "archive", "-project", "OrbiPin.xcodeproj", "-scheme", "OrbiPin",
-            "-configuration", "Release", "-destination", "generic/platform=iOS", "-archivePath", archive,
-            "-derivedDataPath", directory / "DerivedData", f"MARKETING_VERSION={version}",
-            f"CURRENT_PROJECT_VERSION={build}", "CODE_SIGN_STYLE=Manual", "CODE_SIGN_IDENTITY=Apple Distribution",
-            f"DEVELOPMENT_TEAM={team}", f"ORBIPIN_APP_PROFILE={app_id}", f"ORBIPIN_WIDGET_PROFILE={widget_id}")
+        run(*archive_args(archive, directory, team, version, build),
+            "CODE_SIGN_STYLE=Manual", "CODE_SIGN_IDENTITY=Apple Distribution",
+            f"ORBIPIN_APP_PROFILE={app_id}", f"ORBIPIN_WIDGET_PROFILE={widget_id}")
         check_archive(archive, version, build)
         print("Uploading archive to App Store Connect", flush=True)
-        run("xcodebuild", "-exportArchive", "-archivePath", archive, "-exportOptionsPlist", options,
-            "-exportPath", directory / "export", "-authenticationKeyPath", p8,
-            "-authenticationKeyIssuerID", issuer, "-authenticationKeyID", api_key)
+        run(*export_args(archive, directory, team, internal_only=internal_only,
+                         profiles={APP: app_id, WIDGET: widget_id}),
+            "-authenticationKeyPath", p8, "-authenticationKeyIssuerID", issuer, "-authenticationKeyID", api_key)
     print("Upload complete. Check processing and tester groups in App Store Connect.")
 
 
@@ -173,6 +186,7 @@ def submit(request, version, build):
     require(release["attributes"]["releaseType"] == "MANUAL",
             "Choose manual release in App Store Connect before submitting for review")
     target = one("builds", app=app_id, version=build, processingState="VALID", expired="false",
+                 buildAudienceType="APP_STORE_ELIGIBLE",
                  **{"preReleaseVersion.version": version, "preReleaseVersion.platform": "IOS"})
     # Never submit an unrelated draft or silently replace a manually selected build.
     selected = request("GET", f"appStoreVersions/{release['id']}/relationships/build")
@@ -197,11 +211,10 @@ def submit(request, version, build):
     })
 
 
-
 def main(destination):
     require(os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("GITHUB_REF") == "refs/heads/main"
             and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch", "Requires a manual dispatch on main")
-    require(destination in ("testflight", "appstore"), "Unexpected release destination")
+    require(destination in ("internal", "testflight", "appstore"), "Unexpected release destination")
     version, build = setting("VERSION"), setting("BUILD")
     validate(version, build)
     key, issuer = setting("ASC_KEY_ID"), setting("ASC_ISSUER_ID")
@@ -212,8 +225,8 @@ def main(destination):
         directory = Path(root)
         p8 = directory / f"AuthKey_{key}.p8"
         p8.write_bytes(decode("ASC_KEY_P8_BASE64"))
-        if destination == "testflight":
-            upload(directory, version, build, key, issuer, p8)
+        if destination in ("internal", "testflight"):
+            upload(directory, version, build, key, issuer, p8, internal_only=destination == "internal")
         else:
             submit(apple_api(key, issuer, p8), version, build)
             print("Submitted for App Review. Release manually in App Store Connect after approval.")

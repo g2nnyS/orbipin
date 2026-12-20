@@ -1,5 +1,8 @@
 """Exercise release safeguards without an Apple account or signing identity."""
 
+import plistlib
+import tempfile
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -41,6 +44,27 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 release.validate(version, build)
 
+    def test_dispatch_forwards_the_explicit_distribution_choice(self):
+        env = {"GITHUB_ACTIONS": "true", "GITHUB_REF": "refs/heads/main",
+               "GITHUB_EVENT_NAME": "workflow_dispatch", "VERSION": "1.0", "BUILD": "2",
+               "ASC_KEY_ID": "A" * 10, "ASC_ISSUER_ID": "B" * 36, "ASC_KEY_P8_BASE64": "YQ=="}
+        for destination, expected in [("internal", True), ("testflight", False)]:
+            with patch.dict("os.environ", env, clear=True), patch.object(release, "upload") as upload:
+                release.main(destination)
+                self.assertIs(upload.call_args.kwargs["internal_only"], expected)
+
+    def test_both_upload_modes_keep_manual_signing_and_explicit_build_number(self):
+        profiles = {release.APP: "main", release.WIDGET: "widget"}
+        with tempfile.TemporaryDirectory() as tmp:
+            for internal in (True, False):
+                args = release.export_args("app.xcarchive", Path(tmp), "team",
+                                           internal_only=internal, profiles=profiles)
+                options = plistlib.loads(args[args.index("-exportOptionsPlist") + 1].read_bytes())
+                self.assertIs(options["testFlightInternalTestingOnly"], internal)
+                self.assertFalse(options["manageAppVersionAndBuildNumber"])
+                self.assertEqual(options["signingStyle"], "manual")
+                self.assertEqual(options["provisioningProfiles"], profiles)
+
     def test_selects_only_the_requested_nonexpired_ios_build(self):
         api = AppStore()
         release.submit(api, "2.1", "42")
@@ -48,6 +72,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(api.queries["apps/app/appStoreVersions"], {"platform": "IOS", "versionString": "2.1"})
         self.assertEqual(api.queries["builds"], {
             "app": "app", "version": "42", "processingState": "VALID", "expired": "false",
+            "buildAudienceType": "APP_STORE_ELIGIBLE",
             "preReleaseVersion.version": "2.1", "preReleaseVersion.platform": "IOS",
         })
         self.assertEqual(api.mutations[0], ("PATCH", "appStoreVersions/ios/relationships/build",

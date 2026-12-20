@@ -5,10 +5,11 @@ on:
   workflow_dispatch:
     inputs:
       destination:
-        description: Upload a new build or submit an existing TestFlight build for review
+        description: Internal only, regular TestFlight, or submit a tested build for App Review
         required: true
         type: choice
-        options: [testflight, appstore]
+        default: internal
+        options: [internal, testflight, appstore]
       version:
         description: App Store version, e.g. 1.0
         required: true
@@ -27,7 +28,7 @@ concurrency:
 
 jobs:
   testflight:
-    if: github.ref == 'refs/heads/main' && inputs.destination == 'testflight'
+    if: github.ref == 'refs/heads/main' && (inputs.destination == 'internal' || inputs.destination == 'testflight')
     runs-on: macos-26
     environment: testflight
     timeout-minutes: 45
@@ -39,6 +40,7 @@ jobs:
         run: python3 -m unittest discover -s apple/scripts
       - name: Archive, sign and upload to TestFlight
         env:
+          DESTINATION: ${{ inputs.destination }}
           VERSION: ${{ inputs.version }}
           BUILD: ${{ inputs.build }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -48,7 +50,7 @@ jobs:
           IOS_DISTRIBUTION_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_PASSWORD }}
           IOS_APP_PROFILE_BASE64: ${{ secrets.IOS_APP_PROFILE_BASE64 }}
           IOS_WIDGETS_PROFILE_BASE64: ${{ secrets.IOS_WIDGETS_PROFILE_BASE64 }}
-        run: python3 apple/scripts/release.py testflight
+        run: python3 apple/scripts/release.py "$DESTINATION"
 
   appstore:
     if: github.ref == 'refs/heads/main' && inputs.destination == 'appstore'
