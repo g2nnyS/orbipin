@@ -53,7 +53,10 @@ func TestHostedAccounts(t *testing.T) {
 	push, _ := apns.New(apns.Config{})
 	app := api.NewHosted(pg, fakeApple{}, nil, push, rt, "https://orbipin.oines.dev")
 	toolDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(toolDir, "darwin-arm64.tar.gz"), []byte("fixture tool"), 0600); err != nil {
+	if err := os.Mkdir(filepath.Join(toolDir, "darwin-arm64"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(toolDir, "darwin-arm64", "orbipin-preview"), []byte("fixture tool"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := app.ConfigurePreviewTools(toolDir); err != nil {
@@ -91,15 +94,17 @@ func TestHostedAccounts(t *testing.T) {
 	const download = "/api/v1/tools/preview"
 	catalog := e.mustStatus(200, "GET", download, agent, nil)["platforms"].(map[string]any)
 	tool := catalog["darwin-arm64"].(map[string]any)
-	if tool["nativePNG"] != true || tool["sha256"] != fmt.Sprintf("%x", sha256.Sum256([]byte("fixture tool"))) || tool["path"] != nil {
+	if tool["filename"] != "orbipin-preview" || tool["png"] != true || tool["sha256"] != fmt.Sprintf("%x", sha256.Sum256([]byte("fixture tool"))) || tool["path"] != nil {
 		t.Fatal("bad tool catalog")
 	}
 	if code, raw := e.raw("GET", download+"/darwin-arm64", agent, nil); code != 200 || string(raw) != "fixture tool" {
-		t.Fatal("wrong preview package")
+		t.Fatal("wrong preview executable")
 	}
+	e.mustStatus(401, "GET", download, "", nil)
 	e.mustStatus(403, "GET", download, widget, nil)
+	e.mustStatus(403, "GET", download+"/darwin-arm64", manager, nil)
 	if code, _ := e.raw("GET", download+"/not-a-platform", agent, nil); code != 404 {
-		t.Fatal("unknown archive accepted")
+		t.Fatal("unknown platform accepted")
 	}
 	if status, _ := e.raw("GET", "/s/"+agent+"/SKILL.md", "", nil); status != 200 {
 		t.Fatalf("skill %d", status)
