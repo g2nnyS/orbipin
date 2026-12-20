@@ -88,8 +88,11 @@ func (s *Store) RevokeDevice(id string) error {
 		return err
 	}
 	defer tx.Rollback()
-	if err = checkRoleChange(tx, id); err != nil {
-		return err
+	// Apple sign-in can always restore management after the last device signs out.
+	if !s.hosted {
+		if err = checkRoleChange(tx, id); err != nil {
+			return err
+		}
 	}
 	res, err := tx.Exec(`UPDATE devices SET revoked_at = ?, app_push_token='', widget_push_token='',live_activity_start_token='' WHERE id = ? AND revoked_at IS NULL`, now, id)
 	if err != nil {
@@ -166,12 +169,16 @@ func (s *Store) UpsertLiveActivity(deviceID string, sf *model.Surface, activityI
 	if !created && (oldToken == pushToken || pushToken == "") {
 		return false, nil
 	}
+	arrayItems := "json_each"
+	if s.hosted {
+		arrayItems = "json_array_elements_text"
+	}
 	var allowed bool
 	err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM surfaces s JOIN devices d ON d.id=? AND d.revoked_at IS NULL
  LEFT JOIN card_preferences c ON c.card_id=s.card_id LEFT JOIN programs p ON p.id=s.program_id
- WHERE s.id=? AND s.status='active' AND s.cycle=? AND coalesce(p.enabled,1) AND NOT coalesce(c.removed,0) AND NOT coalesce(c.paused,0)
- AND EXISTS(SELECT 1 FROM json_each(s.presentations) WHERE value='live_activity')
- AND (c.locations IS NULL OR EXISTS(SELECT 1 FROM json_each(c.locations) WHERE value='live_activity')))`, deviceID, sf.ID, sf.Cycle).Scan(&allowed)
+ WHERE s.id=? AND s.status='active' AND s.cycle=? AND coalesce(p.enabled,1)=1 AND coalesce(c.removed,0)=0 AND coalesce(c.paused,0)=0
+ AND EXISTS(SELECT 1 FROM `+arrayItems+`(s.presentations) WHERE value='live_activity')
+ AND (c.locations IS NULL OR EXISTS(SELECT 1 FROM `+arrayItems+`(c.locations) WHERE value='live_activity')))`, deviceID, sf.ID, sf.Cycle).Scan(&allowed)
 	if err != nil {
 		return false, err
 	}
@@ -187,7 +194,7 @@ func (s *Store) UpsertLiveActivity(deviceID string, sf *model.Surface, activityI
 		return false, err
 	}
 	if pushToken != "" {
-		_, err = tx.Exec(`INSERT OR REPLACE INTO delivery_queue(surface_id,device_id,channel) VALUES(?,?,'live')`, sf.ID, deviceID)
+		_, err = tx.Exec(tx.deliveryInsert(` VALUES(?,?,'live')`), sf.ID, deviceID)
 		if err != nil {
 			return false, err
 		}

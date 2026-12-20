@@ -50,7 +50,7 @@ func (s *Store) AdvanceSchedule(d EnqueueJobData, slot, next int64) error {
 
 type jobWriter interface {
 	Exec(query string, args ...any) (sql.Result, error)
-	QueryRow(query string, args ...any) *sql.Row
+	QueryRow(query string, args ...any) rowScanner
 }
 
 func enqueueJob(db jobWriter, d EnqueueJobData) (string, bool, error) {
@@ -67,7 +67,7 @@ func enqueueJob(db jobWriter, d EnqueueJobData) (string, bool, error) {
 		expires = *d.ExpiresAtMs
 	}
 	res, err := db.Exec(`INSERT INTO jobs(id, program_id, trigger_id, kind, payload, idempotency_key, run_at, expires_at, status, attempts, max_attempts, created_at, updated_at)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?) ON CONFLICT(idempotency_key) DO NOTHING`,
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?) ON CONFLICT DO NOTHING`,
 		id, d.ProgramID, d.TriggerID, d.Kind, string(d.Payload), d.IdempotencyKey, d.RunAtMs, expires, d.MaxAttempts, now, now)
 	if err != nil {
 		return "", false, err

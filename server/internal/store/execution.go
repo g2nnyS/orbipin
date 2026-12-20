@@ -49,7 +49,7 @@ func (s *Store) LoadExecution(job model.Job) (ExecutionProgram, error) {
 
 // attempts is the fencing token for a lease. A paused or replaced program must
 // not commit stale state or start a new external write.
-func checkAttempt(tx *sql.Tx, job model.Job, versionID string) error {
+func checkAttempt(tx *transaction, job model.Job, versionID string) error {
 	var current string
 	var enabled bool
 	err := tx.QueryRow(`SELECT p.enabled, v.id FROM jobs j JOIN programs p ON j.program_id = p.id
@@ -80,7 +80,7 @@ func (s *Store) BeginExternalWrite(job model.Job, versionID string) error {
 	if err := checkAttempt(tx, job, versionID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec("INSERT OR IGNORE INTO job_external_writes(job_id) VALUES(?)", job.ID); err != nil {
+	if _, err := tx.Exec("INSERT INTO job_external_writes(job_id) VALUES(?) ON CONFLICT DO NOTHING", job.ID); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -140,7 +140,7 @@ func (s *Store) closeAttempt(job model.Job, status string, nextRun int64, reason
 	return tx.Commit()
 }
 
-func finishAttempt(tx *sql.Tx, job model.Job, status string, nextRun int64, reason string) error {
+func finishAttempt(tx *transaction, job model.Job, status string, nextRun int64, reason string) error {
 	if nextRun == 0 {
 		nextRun = job.RunAtMs
 	}

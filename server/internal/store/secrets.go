@@ -1,11 +1,32 @@
 package store
 
 import (
+	"errors"
+
 	"github.com/orbipin/orbipin/server/internal/model"
 )
 
+// UseVault must be called once before serving or creating scoped stores.
+func (p *Postgres) UseVault(v *Vault) { p.vault = v }
+
+func (s *Store) openSecret(name, value string) (string, error) {
+	if !s.hosted {
+		return value, nil
+	}
+	if s.vault == nil {
+		return "", errors.New("credential vault is unavailable")
+	}
+	return s.vault.open(s.workspaceID, name, value)
+}
+
 func (s *Store) SetSecret(name, value string) error {
-	_, err := s.db.Exec(`INSERT INTO secrets(name, value, updated_at) VALUES(?, ?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+	if s.hosted {
+		if s.vault == nil {
+			return errors.New("credential vault is unavailable")
+		}
+		value = s.vault.seal(s.workspaceID, name, value)
+	}
+	_, err := s.db.Exec(`INSERT INTO secrets(name, value, updated_at) VALUES(?, ?, ?) ON CONFLICT(`+s.db.key("name")+`) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
 		name, value, model.NowMs())
 	return err
 }

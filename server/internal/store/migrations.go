@@ -1,9 +1,6 @@
 package store
 
-import (
-	"database/sql"
-	"fmt"
-)
+import "fmt"
 
 // Version zero is the original schema, including databases created before cards.
 // Keep schema changes and the migration marker atomic even on an interrupted boot.
@@ -44,7 +41,7 @@ func (s *Store) upgrade() error {
 	return tx.Commit()
 }
 
-func migrateCards(tx *sql.Tx) error {
+func migrateCards(tx *transaction) error {
 	_, err := tx.Exec(`
  ALTER TABLE tokens ADD COLUMN last_used_at INTEGER;
  ALTER TABLE surfaces ADD COLUMN card_id TEXT NOT NULL DEFAULT '';

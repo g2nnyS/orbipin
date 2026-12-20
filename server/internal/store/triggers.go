@@ -29,7 +29,7 @@ func triggerConfigJSON(cfg map[string]any) string {
 	return string(b)
 }
 
-func insertTrigger(tx *sql.Tx, programID string, spec TriggerSpec, now int64) error {
+func insertTrigger(tx *transaction, programID string, spec TriggerSpec, now int64) error {
 	var key any
 	if spec.Kind == "webhook" {
 		var value [18]byte
@@ -39,14 +39,14 @@ func insertTrigger(tx *sql.Tx, programID string, spec TriggerSpec, now int64) er
 		key = base64.RawURLEncoding.EncodeToString(value[:])
 	}
 	_, err := tx.Exec(`INSERT INTO triggers(id, program_id, kind, config, enabled, webhook_key, next_run_at, created_at)
-        VALUES(?, ?, ?, ?, ?, ?, ?, ?)`, NewID("trg"), programID, spec.Kind, triggerConfigJSON(spec.Config), spec.Enabled, key, spec.NextRunAtMs, now)
+        VALUES(?, ?, ?, ?, ?, ?, ?, ?)`, NewID("trg"), programID, spec.Kind, triggerConfigJSON(spec.Config), boolInt(spec.Enabled), key, spec.NextRunAtMs, now)
 	return err
 }
 
 // A trigger's stable identity is its kind and normalized configuration. Preserve
 // the stored schedule, generated URL and id even when a client resends the list
 // in another order. Repeated identical hooks are matched one-for-one.
-func reconcileTriggers(tx *sql.Tx, programID string, desired []TriggerSpec, now int64) error {
+func reconcileTriggers(tx *transaction, programID string, desired []TriggerSpec, now int64) error {
 	current, err := listTriggers(tx, programID)
 	if err != nil {
 		return err
@@ -101,7 +101,14 @@ func scanTrigger(row rowScanner) (model.Trigger, error) {
 	return t, nil
 }
 
-func readTriggers(rows *sql.Rows, err error) ([]model.Trigger, error) {
+type triggerRows interface {
+	rowScanner
+	Next() bool
+	Err() error
+	Close() error
+}
+
+func readTriggers(rows triggerRows, err error) ([]model.Trigger, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +124,7 @@ func readTriggers(rows *sql.Rows, err error) ([]model.Trigger, error) {
 	return out, rows.Err()
 }
 
-func listTriggers(tx *sql.Tx, programID string) ([]model.Trigger, error) {
+func listTriggers(tx *transaction, programID string) ([]model.Trigger, error) {
 	return readTriggers(tx.Query(`SELECT `+triggerColumns+` FROM triggers t WHERE t.program_id=? ORDER BY t.created_at,t.id`, programID))
 }
 
@@ -142,7 +149,7 @@ func (s *Store) FindWebhookTrigger(key string) (*model.Trigger, error) {
 }
 
 func (s *Store) ActionTriggers(programID *string, actionID string) ([]model.Trigger, error) {
-	q := enabledTriggers + ` AND t.kind='action' AND json_extract(t.config,'$.actionId')=?`
+	q := enabledTriggers + ` AND t.kind='action' AND (t.config ->> 'actionId')=?`
 	args := []any{actionID}
 	if programID != nil {
 		q += ` AND t.program_id=?`

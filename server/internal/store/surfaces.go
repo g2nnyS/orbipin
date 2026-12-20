@@ -169,7 +169,7 @@ type SurfaceChange struct {
 var ErrSurfaceConflict = errors.New("surface changed before commit")
 
 func (s *Store) FindSurface(programID *string, key string) (*model.Surface, error) {
-	sf, err := scanSurface(s.db.QueryRow(`SELECT `+surfaceCols+` FROM surfaces WHERE program_id IS ? AND key=? ORDER BY created_at DESC LIMIT 1`, programID, key))
+	sf, err := scanSurface(s.db.QueryRow(`SELECT `+surfaceCols+` FROM surfaces WHERE program_id IS NOT DISTINCT FROM ? AND key=? ORDER BY created_at DESC LIMIT 1`, programID, key))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -196,7 +196,7 @@ func optionalTime(iso string) any {
 	return n
 }
 
-func ApplySurfaces(tx *sql.Tx, changes []SurfaceChange) error {
+func ApplySurfaces(tx *transaction, changes []SurfaceChange) error {
 	for _, change := range changes {
 		sf := change.Surface
 		pres, err := json.Marshal(sf.Presentations)
@@ -206,7 +206,7 @@ func ApplySurfaces(tx *sql.Tx, changes []SurfaceChange) error {
 		if change.PreviousVersion == 0 {
 			if sf.Key != nil {
 				var exists bool
-				if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM surfaces WHERE program_id IS ? AND key=?)", sf.ProgramID, sf.Key).Scan(&exists); err != nil {
+				if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM surfaces WHERE program_id IS NOT DISTINCT FROM ? AND key=?)", sf.ProgramID, sf.Key).Scan(&exists); err != nil {
 					return err
 				}
 				if exists {
@@ -217,7 +217,7 @@ func ApplySurfaces(tx *sql.Tx, changes []SurfaceChange) error {
 				sf.ID, sf.ProgramID, sf.Key, sf.Title, string(pres), string(sf.View), sf.Status, sf.Version, optionalTime(sf.CreatedAt), optionalTime(sf.UpdatedAt), optionalTime(sf.EndedAt), optionalTime(sf.ExpiresAt), sf.CardID, sf.CardKey, sf.CardTitle, sf.CardSymbol, sf.Cycle)
 		} else {
 			res, updateErr := tx.Exec(`UPDATE surfaces SET title=?, presentations=?,view=?,status=?,version=?,updated_at=?,ended_at=?,expires_at=?,card_id=?,card_key=?,card_title=?,card_symbol=?,cycle=?
-    WHERE id=? AND version=? AND program_id IS ?`, sf.Title, string(pres), string(sf.View), sf.Status, sf.Version, optionalTime(sf.UpdatedAt), optionalTime(sf.EndedAt), optionalTime(sf.ExpiresAt), sf.CardID, sf.CardKey, sf.CardTitle, sf.CardSymbol, sf.Cycle, sf.ID, change.PreviousVersion, sf.ProgramID)
+    WHERE id=? AND version=? AND program_id IS NOT DISTINCT FROM ?`, sf.Title, string(pres), string(sf.View), sf.Status, sf.Version, optionalTime(sf.UpdatedAt), optionalTime(sf.EndedAt), optionalTime(sf.ExpiresAt), sf.CardID, sf.CardKey, sf.CardTitle, sf.CardSymbol, sf.Cycle, sf.ID, change.PreviousVersion, sf.ProgramID)
 			if updateErr != nil {
 				return updateErr
 			}

@@ -71,7 +71,7 @@ func (s *Store) IssueSetupCode(recovery bool) (string, int64, error) {
 
 // The caller commits consumption together with the new administrator device.
 // A failed pairing rolls back the deletion, keeping the link usable.
-func consumeSetup(tx *sql.Tx, code string, now int64) (bool, error) {
+func consumeSetup(tx *transaction, code string, now int64) (bool, error) {
 	var recovery bool
 	err := tx.QueryRow(`DELETE FROM setup_codes WHERE code_hash=? AND expires_at>?
         AND (recovery=1 OR NOT `+managementInitialized+`)

@@ -11,10 +11,12 @@ import (
 
 type Store struct {
 	workspaceID string
-	db          *sql.DB
+	db          workspaceDB
+	hosted      bool
+	vault       *Vault
 }
 
-// Each database is the persistence boundary for a single workspace.
+// A Store never changes its workspace, including when it shares a connection pool.
 func (s *Store) WorkspaceID() string { return s.workspaceID }
 
 func Open(path string) (*Store, error) {
@@ -32,7 +34,7 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	s := &Store{db: db}
+	s := &Store{db: workspaceDB{pool: db}}
 	if err := s.migrate(); err != nil {
 		db.Close()
 		return nil, err
@@ -44,7 +46,12 @@ func Open(path string) (*Store, error) {
 	return s, nil
 }
 
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error {
+	if s.hosted {
+		return nil // The directory owns the shared pool.
+	}
+	return s.db.pool.Close()
+}
 
 func (s *Store) migrate() error {
 	stmts := []string{

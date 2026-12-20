@@ -24,11 +24,15 @@ func (s *Store) Enrich(surfaces []model.Surface) error {
 		positions[sf.ID] = i
 	}
 	args, _ := json.Marshal(ids)
+	aggregate, idsQuery := "group_concat", "SELECT value FROM json_each(?)"
+	if s.hosted {
+		aggregate, idsQuery = "string_agg", "SELECT json_array_elements_text(?::json)"
+	}
 	rows, err := s.db.Query(`SELECT s.id,COALESCE(c.paused,0),COALESCE(c.removed,0),COALESCE(c.locations,'["widget","live_activity","menu_bar"]'),
   COALESCE(p.name,''),COALESCE(p.enabled,1),COALESCE(p.permissions,''),
-  (SELECT group_concat(CASE t.kind WHEN 'interval' THEN 'Every '||json_extract(t.config,'$.everySeconds')||'s' WHEN 'cron' THEN json_extract(t.config,'$.expr') WHEN 'webhook' THEN 'Webhook' ELSE t.kind END,' · ') FROM triggers t WHERE t.program_id=s.program_id AND t.enabled=1 AND t.kind!='action')
+  (SELECT `+aggregate+`(CASE t.kind WHEN 'interval' THEN 'Every '||(t.config ->> 'everySeconds')||'s' WHEN 'cron' THEN (t.config ->> 'expr') WHEN 'webhook' THEN 'Webhook' ELSE t.kind END,' · ') FROM triggers t WHERE t.program_id=s.program_id AND t.enabled=1 AND t.kind!='action')
   FROM surfaces s LEFT JOIN programs p ON p.id=s.program_id LEFT JOIN card_preferences c ON c.card_id=s.card_id
-  WHERE s.id IN (SELECT value FROM json_each(?))`, string(args))
+  WHERE s.id IN (`+idsQuery+`)`, string(args))
 	if err != nil {
 		return err
 	}
@@ -85,7 +89,7 @@ func (s *Store) SetCardPreferences(id string, in model.CardPatch) error {
 	if !exists {
 		return ErrCardNotFound
 	}
-	if _, err = tx.Exec("INSERT OR IGNORE INTO card_preferences(card_id) VALUES(?)", id); err != nil {
+	if _, err = tx.Exec("INSERT INTO card_preferences(card_id) VALUES(?) ON CONFLICT DO NOTHING", id); err != nil {
 		return err
 	}
 	var paused, removed bool
@@ -107,7 +111,7 @@ func (s *Store) SetCardPreferences(id string, in model.CardPatch) error {
 		}
 		locations = string(raw)
 	}
-	if _, err = tx.Exec("UPDATE card_preferences SET paused=?,removed=?,locations=? WHERE card_id=?", paused, removed, locations, id); err != nil {
+	if _, err = tx.Exec("UPDATE card_preferences SET paused=?,removed=?,locations=? WHERE card_id=?", boolInt(paused), boolInt(removed), locations, id); err != nil {
 		return err
 	}
 	resume := before && !paused && !removed && strings.Contains(locations, `"live_activity"`)
@@ -117,12 +121,12 @@ func (s *Store) SetCardPreferences(id string, in model.CardPatch) error {
 	return tx.Commit()
 }
 
-func queueProgramChange(tx *sql.Tx, id string, enabled bool) error {
+func queueProgramChange(tx *transaction, id string, enabled bool) error {
 	return queueChanged(tx, "program_id", id, enabled)
 }
 
 // A resumed Live Activity must not inherit the previous remote start receipt.
-func queueChanged(tx *sql.Tx, field, id string, resume bool) error {
+func queueChanged(tx *transaction, field, id string, resume bool) error {
 	if field != "card_id" && field != "program_id" {
 		return fmt.Errorf("invalid change scope")
 	}

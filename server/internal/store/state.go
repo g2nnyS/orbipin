@@ -24,7 +24,11 @@ func (s *Store) StateList(programID, prefix string) (map[string]json.RawMessage,
 	q := `SELECT key, value FROM program_state WHERE program_id = ?`
 	args := []any{programID}
 	if prefix != "" {
-		q += ` AND instr(key, ?) = 1`
+		if s.hosted {
+			q += ` AND starts_with(key, ?)`
+		} else {
+			q += ` AND instr(key, ?) = 1`
+		}
 		args = append(args, prefix)
 	}
 	rows, err := s.db.Query(q, args...)
@@ -46,7 +50,7 @@ func (s *Store) StateList(programID, prefix string) (map[string]json.RawMessage,
 // StateChanges uses a nil value for deletion. A JS null is encoded as "null".
 type StateChanges map[string]json.RawMessage
 
-func applyState(tx *sql.Tx, programID string, state StateChanges) error {
+func applyState(tx *transaction, programID string, state StateChanges) error {
 	var err error
 	now := model.NowMs()
 	for key, value := range state {
@@ -54,7 +58,7 @@ func applyState(tx *sql.Tx, programID string, state StateChanges) error {
 			_, err = tx.Exec("DELETE FROM program_state WHERE program_id = ? AND key = ?", programID, key)
 		} else {
 			_, err = tx.Exec(`INSERT INTO program_state(program_id, key, value, updated_at) VALUES(?, ?, ?, ?)
-				ON CONFLICT(program_id,key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+				ON CONFLICT(`+tx.db.key("program_id,key")+`) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
 				programID, key, string(value), now)
 		}
 		if err != nil {

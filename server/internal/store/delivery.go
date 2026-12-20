@@ -16,18 +16,29 @@ type Delivery struct {
 	Attempts                     int
 }
 
-func QueueDelivery(tx *sql.Tx, sf model.Surface) error {
+// PostgreSQL cannot replace rows implicitly. Assign a new sequence number
+// on every replacement so delayed acknowledgements cannot erase newer work.
+func (tx *transaction) deliveryInsert(values string) string {
+	const insert = "INTO delivery_queue(surface_id,device_id,channel)"
+	if tx.db.scope == "" {
+		return "INSERT OR REPLACE " + insert + values
+	}
+	return "INSERT " + insert + values +
+		" ON CONFLICT(workspace_id,surface_id,device_id,channel) DO UPDATE SET seq=DEFAULT, attempts=0, due=0"
+}
+
+func QueueDelivery(tx *transaction, sf model.Surface) error {
 	widget := slices.Contains(sf.Presentations, "widget")
 	live := slices.Contains(sf.Presentations, "live_activity")
 	// A removed presentation still needs one last invalidation.
-	if _, err := tx.Exec(`INSERT OR REPLACE INTO delivery_queue(surface_id,device_id,channel)
+	if _, err := tx.Exec(tx.deliveryInsert(`
   SELECT ?,d.id,'widget' FROM devices d WHERE d.revoked_at IS NULL AND d.widget_push_token!=''
-   AND (? OR EXISTS(SELECT 1 FROM delivery_logs WHERE device_id=d.id AND surface_id=? AND kind='widget_push' AND status='sent'))`, sf.ID, widget, sf.ID); err != nil {
+   AND (? OR EXISTS(SELECT 1 FROM delivery_logs WHERE device_id=d.id AND surface_id=? AND kind='widget_push' AND status='sent'))`), sf.ID, widget, sf.ID); err != nil {
 		return err
 	}
-	_, err := tx.Exec(`INSERT OR REPLACE INTO delivery_queue(surface_id,device_id,channel)
+	_, err := tx.Exec(tx.deliveryInsert(`
   SELECT ?,d.id,'live' FROM devices d WHERE d.revoked_at IS NULL AND ((? AND d.live_activity_start_token!='') OR
-  EXISTS(SELECT 1 FROM live_activities WHERE device_id=d.id AND surface_id=? AND ended_at IS NULL))`, sf.ID, live, sf.ID)
+  EXISTS(SELECT 1 FROM live_activities WHERE device_id=d.id AND surface_id=? AND ended_at IS NULL))`), sf.ID, live, sf.ID)
 	return err
 }
 

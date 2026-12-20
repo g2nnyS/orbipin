@@ -2,8 +2,12 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+
+	"github.com/orbipin/orbipin/server/internal/model"
 )
 
 var ErrGrantConflict = errors.New("the program changed, review its current version before granting access")
@@ -38,9 +42,9 @@ func (s *Store) GrantSecrets(id string, version int, names []string) error {
 		return err
 	}
 	defer tx.Rollback()
-	var vid string
+	var vid, raw string
 	var latest int
-	if err = tx.QueryRow("SELECT id,version FROM program_versions WHERE program_id=? ORDER BY version DESC LIMIT 1", id).Scan(&vid, &latest); err != nil {
+	if err = tx.QueryRow("SELECT id,version,permissions FROM program_versions WHERE program_id=? ORDER BY version DESC LIMIT 1", id).Scan(&vid, &latest, &raw); err != nil {
 		return err
 	}
 	if latest != version {
@@ -49,10 +53,16 @@ func (s *Store) GrantSecrets(id string, version int, names []string) error {
 	if _, err = tx.Exec("DELETE FROM secret_grants WHERE program_id=?", id); err != nil {
 		return err
 	}
+	var perms model.Permissions
+	if err := json.Unmarshal([]byte(raw), &perms); err != nil {
+		return err
+	}
 	for _, name := range names {
+		if !slices.Contains(perms.Secrets, name) {
+			return ErrSecretDenied
+		}
 		res, err := tx.Exec(`INSERT INTO secret_grants(program_id,version_id,name)
-   SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM secrets WHERE name=?)
-     AND EXISTS(SELECT 1 FROM program_versions v,json_each(v.permissions,'$.secrets') p WHERE v.id=? AND p.value=?)`, id, vid, name, name, vid, name)
+   SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM secrets WHERE name=?)`, id, vid, name, name)
 		if err != nil {
 			return err
 		}
@@ -77,5 +87,9 @@ func (s *Store) ProgramSecret(id, versionID, name string) (string, bool, error) 
 		}
 		return "", false, ErrSecretDenied
 	}
-	return value, err == nil, err
+	if err != nil {
+		return "", false, err
+	}
+	v, err := s.openSecret(name, value)
+	return v, err == nil, err
 }
