@@ -194,7 +194,7 @@ func TestNotificationLimitsRetriesAndProgramChanges(t *testing.T) {
 	}
 }
 
-func TestChangingOnlyNotificationPermissionVersionsProgram(t *testing.T) {
+func TestChangingOnlyNotificationPermissionRotatesApproval(t *testing.T) {
 	db := executionDB(t, filepath.Join(t.TempDir(), "test.db"))
 	id := notificationProgram(t, db)
 	for _, tc := range []struct {
@@ -205,8 +205,7 @@ func TestChangingOnlyNotificationPermissionVersionsProgram(t *testing.T) {
 		permissions := model.Permissions{Notifications: want}
 		prg, err := db.UpdateProgram(id, UpdateProgramData{Permissions: &permissions})
 		mustPG(t, err)
-		if prg.LatestVersion != version || prg.Permissions.Notifications != want ||
-			prg.Versions[0].Permissions.Notifications != want {
+		if prg.LatestVersion != version || prg.Permissions.Notifications != want {
 			t.Fatalf("version %d, notifications %v; want version %d, notifications %v", prg.LatestVersion, prg.Permissions.Notifications, version, want)
 		}
 	}

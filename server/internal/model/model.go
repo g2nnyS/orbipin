@@ -140,17 +140,9 @@ type ProgramSummary struct {
 	UpdatedAt     string      `json:"updatedAt"`
 }
 
-type ProgramVersion struct {
-	Version     int         `json:"version"`
-	Source      string      `json:"source"`
-	Permissions Permissions `json:"permissions"`
-	CreatedAt   string      `json:"createdAt"`
-}
-
 type ProgramDetail struct {
 	ProgramSummary
-	Source   string           `json:"source"`
-	Versions []ProgramVersion `json:"versions"`
+	Source string `json:"source"`
 }
 
 type ProgramInput struct {

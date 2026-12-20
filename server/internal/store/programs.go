@@ -143,8 +143,14 @@ func (s *Store) UpdateProgram(id string, d UpdateProgramData) (*model.ProgramDet
 		return nil, err
 	}
 	if changed {
-		if _, err := tx.Exec(`INSERT INTO program_versions(id,program_id,version,source,permissions,created_at)
-            VALUES(?,?,?,?,?,?)`, NewID("prv"), id, version+1, source, permsJSON, now); err != nil {
+		// Preserve the latest row from installations that still contain old
+		// revisions. Rotate its identity so workers and pending alerts cannot
+		// act on the previous source. A grant must never follow that change.
+		if _, err := tx.Exec("DELETE FROM secret_grants WHERE program_id=?", id); err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec(`UPDATE program_versions SET id=?,version=version+1,source=?,permissions=?,created_at=?
+            WHERE program_id=? AND version=?`, NewID("prv"), source, permsJSON, now, id, version); err != nil {
 			return nil, err
 		}
 	}
@@ -262,26 +268,8 @@ func (s *Store) GetProgramDetail(id string) (*model.ProgramDetail, error) {
 		return nil, err
 	}
 	p := model.ProgramDetail{ProgramSummary: summary}
-	rows, err := tx.Query(`SELECT version,source,permissions,created_at FROM program_versions WHERE program_id=? ORDER BY version DESC`, id)
-	if err != nil {
+	if err := tx.QueryRow("SELECT source FROM program_versions WHERE program_id=? AND version=?", id, summary.LatestVersion).Scan(&p.Source); err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var v model.ProgramVersion
-		var perms string
-		var ts int64
-		if err := rows.Scan(&v.Version, &v.Source, &perms, &ts); err != nil {
-			return nil, err
-		}
-		if err := json.Unmarshal([]byte(perms), &v.Permissions); err != nil {
-			return nil, err
-		}
-		v.CreatedAt = model.FormatMs(ts)
-		if v.Version == p.LatestVersion {
-			p.Source = v.Source
-		}
-		p.Versions = append(p.Versions, v)
-	}
-	return &p, rows.Err()
+	return &p, nil
 }

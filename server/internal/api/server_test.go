@@ -479,13 +479,13 @@ func TestProgramLifecycleActionAndDelivery(t *testing.T) {
 		}
 	}
 
-	// Update creates a new version; disabling blocks manual runs; deleting ends surfaces.
+	// Source changes advance the grant guard without exposing old scripts.
+	nextSource := strings.Replace(counterSource, "let label = \"Run \" + count;", "let label = \"v2 \" + count;", 1)
 	updated := e.mustStatus(200, "PUT", "/api/v1/programs/"+programID, agentTok, map[string]any{
-		"source": strings.Replace(counterSource, "let label = \"Run \" + count;", "let label = \"v2 \" + count;", 1),
+		"source": nextSource,
 	})
-	versions, _ := updated["versions"].([]any)
-	if len(versions) != 2 || updated["latestVersion"].(float64) != 2 {
-		t.Fatalf("expected 2 versions: %v", updated)
+	if _, exposed := updated["versions"]; exposed || updated["source"] != nextSource || updated["latestVersion"].(float64) != 2 {
+		t.Fatal("expected only the current script and its approval revision")
 	}
 	e.mustStatus(200, "PATCH", "/api/v1/programs/"+programID, agentTok, map[string]any{"enabled": false})
 	out := e.mustStatus(409, "POST", "/api/v1/programs/"+programID+"/run", agentTok, nil)
