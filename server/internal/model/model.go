@@ -129,6 +129,7 @@ type Trigger struct {
 }
 
 type ProgramSummary struct {
+	ProgramMetadata
 	ID            string      `json:"id"`
 	Name          string      `json:"name"`
 	Enabled       bool        `json:"enabled"`
@@ -153,12 +154,16 @@ type ProgramDetail struct {
 }
 
 type ProgramInput struct {
-	ExpectedUpdatedAt *string         `json:"expectedUpdatedAt"`
-	Name              *string         `json:"name"`
-	Source            *string         `json:"source"`
-	Permissions       *Permissions    `json:"permissions"`
-	Triggers          *[]TriggerInput `json:"triggers"`
-	Enabled           *bool           `json:"enabled"`
+	DisplayName       *string            `json:"displayName,omitempty"`
+	Symbol            *string            `json:"symbol,omitempty"`
+	Behaviors         *[]string          `json:"behaviors,omitempty"`
+	Actions           *map[string]string `json:"actions,omitempty"`
+	ExpectedUpdatedAt *string            `json:"expectedUpdatedAt"`
+	Name              *string            `json:"name"`
+	Source            *string            `json:"source"`
+	Permissions       *Permissions       `json:"permissions"`
+	Triggers          *[]TriggerInput    `json:"triggers"`
+	Enabled           *bool              `json:"enabled"`
 }
 
 type TriggerInput struct {
