@@ -4,7 +4,8 @@ After=network-online.target
 
 [Service]
 Type=oneshot
-DynamicUser=yes
+User=orbipin-monitor
+Group=orbipin-monitor
 ExecStart=/usr/bin/python3 -I -B /usr/local/lib/orbipin/monitor.py
 StateDirectory=orbipin-monitor
 StateDirectoryMode=0700
