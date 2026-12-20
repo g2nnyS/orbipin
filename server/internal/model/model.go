@@ -191,7 +191,6 @@ type CardMetadata struct {
 type CardPatch struct {
 	Paused    *bool     `json:"paused"`
 	Locations *[]string `json:"locations"`
-	Removed   *bool     `json:"removed"`
 }
 
 type Surface struct {
