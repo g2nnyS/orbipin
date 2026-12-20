@@ -2,6 +2,10 @@ import OrbiPinCore
 import OrbiPinUI
 import SwiftUI
 
+func previewText(_ key: String.LocalizationValue) -> String {
+    String(localized: key, table: "Previews")
+}
+
 /// Preview the published document even when display is paused or a location
 /// is switched off. No session, intents or action handlers are injected.
 struct CardPreview: View {
@@ -37,10 +41,6 @@ struct CardPreview: View {
                             .frame(minHeight: 190)
                             .padding(.vertical, 10)
                     }
-                    Text("readOnly", tableName: "Previews")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 16)
@@ -56,9 +56,7 @@ struct CardPreview: View {
 
     private var controls: some View {
         VStack(spacing: 12) {
-            HStack {
-                Text("location", tableName: "Previews").foregroundStyle(.secondary)
-                Spacer()
+            if families.count > 1 {
                 Picker(selection: Binding(get: { family }, set: { next in
                     selected = next
                     selectedSize = next.preferred.variant

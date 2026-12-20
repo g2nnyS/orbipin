@@ -38,8 +38,8 @@ struct AutomationDetail: View {
                         }
                     }
                     access(snapshot)
-                    CopyProgramAction(title: automationText("edit"), symbol: "doc.on.doc",
-                                      value: automationText("edit.prompt \(program.id)"))
+                    CopyActionRow(title: automationText("edit"), symbol: "doc.on.doc",
+                                  value: automationText("edit.prompt \(program.id)"))
                 }
                 Section {
                     Button(automationText("delete"), role: .destructive) { confirmingDelete = true }
@@ -89,7 +89,7 @@ struct AutomationDetail: View {
             }
             ForEach(program.triggers.filter { $0.enabled && $0.kind == "webhook" }) { trigger in
                 if let url = trigger.webhookUrl, !url.isEmpty {
-                    CopyProgramAction(title: automationText("copy.webhook"), symbol: "link", value: url)
+                    CopyActionRow(title: automationText("copy.webhook"), symbol: "link", value: url)
                 }
             }
             Button {
@@ -204,7 +204,7 @@ struct AutomationDetail: View {
     }
 }
 
-private struct CopyProgramAction: View {
+struct CopyActionRow: View {
     let title: String
     let symbol: String
     let value: String

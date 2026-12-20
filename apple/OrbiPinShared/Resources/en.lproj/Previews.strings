@@ -1,7 +1,15 @@
-"title" = "Card Preview";
+"title" = "Preview";
+"locations" = "Display across devices";
+"locations.widget" = "Widgets";
+"locations.activity" = "Live Activities and Dynamic Island";
+"resume" = "Resume display";
+"program.disabled" = "Program disabled";
+"edit.prompt %@" = "Find my standalone OrbiPin card %@ and ask me what to change. Update the existing card directly and keep its display locations.";
+"delete" = "Delete card";
+"delete.title" = "Delete this card?";
+"delete.note" = "This permanently deletes the card from all devices.";
 "location" = "Display";
 "size" = "Size";
-"readOnly" = "Preview only. Buttons, switches and links are inactive.";
 "widget" = "Home Screen widget";
 "accessory" = "Lock Screen widget";
 "activity" = "Live Activity";

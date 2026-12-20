@@ -1,7 +1,15 @@
-"title" = "卡片预览";
+"title" = "预览";
+"locations" = "所有设备的展示位置";
+"locations.widget" = "小组件";
+"locations.activity" = "实时活动和灵动岛";
+"resume" = "恢复展示";
+"program.disabled" = "程序已停用";
+"edit.prompt %@" = "请找到我的 OrbiPin 独立卡片 %@，先问我想改什么。直接更新原卡片，保留展示位置。";
+"delete" = "删除卡片";
+"delete.title" = "删除这张卡片？";
+"delete.note" = "这张卡片将从所有设备上永久删除。";
 "location" = "展示位置";
 "size" = "尺寸";
-"readOnly" = "仅供预览，按钮、开关和链接不可操作。";
 "widget" = "桌面小组件";
 "accessory" = "锁屏小组件";
 "activity" = "实时活动";
