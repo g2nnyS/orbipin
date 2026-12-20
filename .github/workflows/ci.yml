@@ -42,8 +42,25 @@ jobs:
               echo false
             fi
           }
-          echo "go=$(changed go.mod go.sum Makefile server skills protocol examples deploy/sandbox)" >> "$GITHUB_OUTPUT"
+          echo "go=$(changed go.mod go.sum Makefile server skills protocol examples deploy)" >> "$GITHUB_OUTPUT"
           echo "apple=$(changed apple protocol)" >> "$GITHUB_OUTPUT"
+
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Scan commits without exposing findings
+        run: |
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl --fail --silent --show-error --location --retry 2 -o "$archive" \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --redact --ignore-gitleaks-allow --log-opts="HEAD --full-history -m"
 
   server:
     needs: changes
@@ -96,6 +113,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Test release checks
+        run: python3 -B -m unittest discover -s scripts
       - name: Generate the Xcode project
         run: |
           command -v xcodegen >/dev/null || brew install xcodegen
