@@ -12,7 +12,7 @@ API base: {{ORBIPIN_API}}
 
 {{ORBIPIN_AUTH}} Use JSON and `Authorization: Bearer <token>` only with the API base above. Keep this file and its private URL local. Never echo credentials, put them in scripts, send them to an external API, or commit them to source control. A 401 means the link may have been revoked.
 
-This is a shared workspace. You can manage programs, publish views and inspect events. Device management, card visibility and credential approvals belong to the user. Only change items the user requested.
+This workspace belongs to one Apple account. You can manage programs, publish views and inspect events. Device management, card visibility and credential approvals belong to the user. Only change items the user requested.
 
 ## Core workflow
 
@@ -78,9 +78,9 @@ Use a stable `key` for each view. A single publication can cover both presentati
   - `http`: allowed hostnames for `orbipin.fetch` (`api.github.com` or `.example.com`). No schemes or wildcards; redirects are re-checked.
   - `state`: allow persistent key-value state (default `true`).
   - `surfaces`: allow publishing/updating cards (default `true`).
-  - `secrets` lists requested names. The user must save a value and approve this program version in the OrbiPin app on an administrator device. Source or permission changes require fresh approval. Never ask for a credential in chat. Keep sensitive values out of logs, state, views and URLs. Use HTTPS. A private network destination also requires an exact server-side LAN exception.
+  - `secrets` lists requested names. The user must save a value and approve this program version in the OrbiPin app. Source or permission changes require fresh approval. Never ask for a credential in chat. Keep sensitive values out of logs, state, views and URLs. Use HTTPS. Hosted requests cannot reach private networks. Credential injection requires a single exact HTTPS host on port 443. Authenticated requests do not follow redirects.
 - `triggers`:
-  - `{"kind":"interval","config":{"everySeconds":60}}`
+  - `{"kind":"interval","config":{"everySeconds":300}}`
   - `{"kind":"cron","config":{"expr":"*/10 * * * *"}}`
   - `{"kind":"webhook","config":{}}` → response includes `webhookUrl`
   - `{"kind":"action","config":{"actionId":"mark-arrived"}}`
@@ -89,7 +89,7 @@ Use a stable `key` for each view. A single publication can cover both presentati
 
 ```json
 {
-  "trigger": {"kind": "interval", "id": "trg_...", "config": {"everySeconds": 60}},
+  "trigger": {"kind": "interval", "id": "trg_...", "config": {"everySeconds": 300}},
   "event": {"id": "job_...", "type": "trigger", "payload": {"scheduledAtMs": 1797487800000}},
   "jobId": "job_...",
   "now": "2026-12-17T06:10:00Z"
@@ -102,6 +102,8 @@ Trigger payloads:
 - A manual run passes only the `payload` member of the JSON request to `ctx.event.payload`. Accept new configuration only on explicit manual runs.
 - The interval or cron rule is in `ctx.trigger.config`. Scheduled events have `scheduledAtMs` in their payload.
 - To update a program, read its current definition, send only the changed fields and include `expectedUpdatedAt` equal to its `updatedAt`. On a 409, re-read before merging edits.
+
+Hosted limits per account are 10 programs, up to 8 triggers per program, and 5 scheduled triggers total. Intervals start at 300 seconds. Use a webhook for timely events. Each execution supports up to 4 fetch calls. Do not request raw credentials.
 
 ### Runtime API (`orbipin`)
 
@@ -127,7 +129,11 @@ orbipin.surface.end(sf.id, { view: finalView }); // optional final view
 orbipin.surface.get(sf.id);
 orbipin.surface.list();
 
-orbipin.secret("GITHUB_TOKEN"); // null if absent, throws if access is denied
+// Use a name declared in permissions.secrets and approved for this version.
+// The host adds Authorization: Bearer … or X-API-Key (type: "apiKey").
+orbipin.fetch("https://api.github.com/user", {
+  credential: { name: "GITHUB_TOKEN", type: "bearer" }
+});
 orbipin.log("message", { any: "json" });
 ```
 
@@ -381,7 +387,7 @@ Buttons in widgets run without opening the app; on a locked device they require 
 - `GET {{ORBIPIN_API}}/surfaces?status=active`.
 - `GET {{ORBIPIN_API}}/events?limit=50&type=&programId=&surfaceId=` to verify runs, deliveries and failures.
 
-Event types: `program.run`, `program.failed`, `job.skipped`, `program.log`, `surface.published`, `surface.updated`, `surface.ended`, `surface.expired`, `action.received`, `delivery`, `device.paired`, `device.token_updated`, `live_activity.started`, `live_activity.ended`.
+Event types: `program.run`, `program.failed`, `job.skipped`, `program.log`, `surface.published`, `surface.updated`, `surface.ended`, `surface.expired`, `action.received`, `delivery`, `device.signed_in`, `device.token_updated`, `live_activity.started`, `live_activity.ended`.
 
 ## Design rules for generated cards
 

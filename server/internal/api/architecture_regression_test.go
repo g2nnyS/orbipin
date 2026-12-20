@@ -201,7 +201,7 @@ func TestReviewScheduleSurvivesInterval(t *testing.T) {
 	if err != nil || len(before) != 2 {
 		t.Fatalf("bad setup: %d surfaces, err=%v", len(before), err)
 	}
-	e.now += 30000
+	e.now += (5 * time.Minute).Milliseconds()
 	if err := e.svc.EnqueueDue(context.Background()); err != nil {
 		t.Fatal(err)
 	}

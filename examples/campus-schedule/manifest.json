@@ -8,7 +8,7 @@
     "secrets": []
   },
   "triggers": [
-    { "kind": "interval", "config": { "everySeconds": 30 } },
+    { "kind": "interval", "config": { "everySeconds": 300 } },
     { "kind": "action", "config": { "actionId": "mark-arrived" } }
   ]
 }

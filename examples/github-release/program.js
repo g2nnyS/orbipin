@@ -39,16 +39,9 @@ function loadConfig(ctx) {
 }
 
 function makeGitHub(config) {
-  let token = null;
   const api = config.apiBaseUrl.replace(/\/+$/, "");
   // Never forward a stored GitHub credential to a configurable test endpoint.
-  if (config.tokenSecret && api === DEFAULT_CONFIG.apiBaseUrl) {
-    try {
-      token = orbipin.secret(config.tokenSecret);
-    } catch (err) {
-      token = null;
-    }
-  }
+  const useCredential = Boolean(config.tokenSecret && api === DEFAULT_CONFIG.apiBaseUrl);
   function call(path, opts) {
     const options = opts || {};
     const headers = {
@@ -57,9 +50,12 @@ function makeGitHub(config) {
       "User-Agent": "orbipin",
     };
     if (options.headers) Object.assign(headers, options.headers);
-    if (token) headers.Authorization = "Bearer " + token;
+    const credential = useCredential
+      ? { name: config.tokenSecret, optional: !options.method || options.method === "GET" }
+      : null;
     const res = orbipin.fetch(api + path, {
       method: options.method || "GET",
+      credential,
       headers,
       body: options.body,
     });
@@ -75,7 +71,7 @@ function makeGitHub(config) {
     }
     return json || {};
   }
-  return { call, canRetry: Boolean(token) || (!config.tokenSecret && api !== DEFAULT_CONFIG.apiBaseUrl) };
+  return { call, canRetry: useCredential || (!config.tokenSecret && api !== DEFAULT_CONFIG.apiBaseUrl) };
 }
 
 function projectTitle(config) {

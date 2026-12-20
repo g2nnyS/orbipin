@@ -8,7 +8,7 @@
     "secrets": ["GITHUB_TOKEN"]
   },
   "triggers": [
-    { "kind": "interval", "config": { "everySeconds": 20 } },
+    { "kind": "interval", "config": { "everySeconds": 300 } },
     { "kind": "action", "config": { "actionId": "retry-failed" } }
   ]
 }

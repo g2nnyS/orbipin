@@ -46,7 +46,7 @@ Substitute your GitHub repository and release workflow file.
 node examples/deploy.mjs github-release --config '{"repo":"oines/astral","workflow":"release.yml"}'
 ```
 
-The program checks the latest workflow run every 20 seconds. It shows the active step and completed job count on the widget and Live Activity. A failed run shows the failing step and a link to the logs. A successful release ends the card.
+The program checks the latest workflow run every five minutes. It shows the active step and completed job count on the widget and Live Activity. A failed run shows the failing step and a link to the logs. A successful release ends the card.
 
 Public workflows can be read without a credential. For private workflows or to retry failed jobs, save `GITHUB_TOKEN` under **Settings → External credentials**. Review the deployed source, grant this version access under **Credential access**, and save. A source or permission change requires approval again.
 
