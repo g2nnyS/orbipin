@@ -240,15 +240,23 @@ public struct PushTokenRequest: Codable, Equatable, Sendable {
     }
 }
 
+/// How the current process learned about an activity. An observed activity
+/// may have been started remotely or by an earlier app process.
+public enum ActivityOrigin: String, Codable, Sendable {
+    case local, observed
+}
+
 public struct LiveActivityRegistration: Codable, Equatable, Sendable {
     public var surfaceId: String
     public var activityId: String
     public var pushToken: String
+    public var origin: ActivityOrigin?
 
-    public init(surfaceId: String, activityId: String, pushToken: String) {
+    public init(surfaceId: String, activityId: String, pushToken: String, origin: ActivityOrigin? = nil) {
         self.surfaceId = surfaceId
         self.activityId = activityId
         self.pushToken = pushToken
+        self.origin = origin
     }
 }
 

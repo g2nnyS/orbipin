@@ -134,9 +134,11 @@ public final class OrbiPinClient: @unchecked Sendable {
         try await sendNoContent(request)
     }
 
-    public func registerLiveActivity(surfaceId: String, activityId: String, pushToken: String) async throws {
+    public func registerLiveActivity(
+        surfaceId: String, activityId: String, pushToken: String, origin: ActivityOrigin? = nil
+    ) async throws {
         let body = try JSONEncoder().encode(
-            LiveActivityRegistration(surfaceId: surfaceId, activityId: activityId, pushToken: pushToken)
+            LiveActivityRegistration(surfaceId: surfaceId, activityId: activityId, pushToken: pushToken, origin: origin)
         )
         let request = try authorizedRequest(method: "POST", path: "/api/v1/device/live-activities", body: body)
         try await sendNoContent(request)

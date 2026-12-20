@@ -122,6 +122,21 @@ final class ManagementClientTests: XCTestCase {
         return (url, session)
     }
 
+    func testLiveActivityRegistrationOriginAndTokenRotation() async throws {
+        let (url, session) = try transport([
+            Exchange("POST", "device/live-activities",
+                     body: #"{"surfaceId":"s","activityId":"a","pushToken":"first","origin":"observed"}"#, status: 204),
+            Exchange("POST", "device/live-activities",
+                     body: #"{"surfaceId":"s","activityId":"b","pushToken":"second","origin":"local"}"#, status: 204),
+            Exchange("POST", "device/live-activities",
+                     body: #"{"surfaceId":"s","activityId":"a","pushToken":"third"}"#, status: 204),
+        ])
+        let client = OrbiPinClient(baseURL: url, token: "management-proof", session: session)
+        try await client.registerLiveActivity(surfaceId: "s", activityId: "a", pushToken: "first", origin: .observed)
+        try await client.registerLiveActivity(surfaceId: "s", activityId: "b", pushToken: "second", origin: .local)
+        try await client.registerLiveActivity(surfaceId: "s", activityId: "a", pushToken: "third")
+    }
+
     private func client(_ exchanges: [Exchange]) throws -> ManagementClient {
         let (url, session) = try transport(exchanges)
         return ManagementClient(baseURL: url, token: "management-proof", session: session)
