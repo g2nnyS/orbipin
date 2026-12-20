@@ -1,9 +1,9 @@
 # OrbiPin examples
 
-These programs use the same API available to any connected agent. Run the commands from the repository root with Node.js 18 or later. In Settings, create an agent for the examples and set `ORBIPIN_TOKEN` to the bearer token in its generated prompt. You can revoke this agent independently.
+These programs use the same API available to any connected agent. Run the commands from the repository root with Node.js 18 or later. In Settings, create an agent for the examples and set `ORBIPIN_TOKEN` to the bearer token in its private Skill. You can revoke this agent independently.
 
 ```sh
-export ORBIPIN_URL=http://127.0.0.1:8787
+export ORBIPIN_URL=https://orbipin.oines.dev
 ```
 
 The deployment script creates or updates the named program and queues one manual run. Passing `--config` replaces its saved configuration on a successful run. Omitting the flag keeps the previous configuration. Scheduled runs and button taps also keep that configuration.
