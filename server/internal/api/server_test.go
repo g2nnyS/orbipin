@@ -503,14 +503,10 @@ func TestProgramLifecycleActionAndDelivery(t *testing.T) {
 	}
 
 	e.mustStatus(204, "DELETE", "/api/v1/programs/"+programID, agentTok, nil)
-	sfOut = e.mustStatus(200, "GET", "/api/v1/surfaces/"+surfaceID, agentTok, nil)
-	if sfOut["status"] != "ended" {
-		t.Fatalf("surface should be ended after program delete: %v", sfOut)
-	}
+	e.mustStatus(404, "GET", "/api/v1/surfaces/"+surfaceID, agentTok, nil)
 	e.mustStatus(404, "GET", "/api/v1/programs/"+programID, agentTok, nil)
-	ended := e.events("type=surface.ended")
-	if findEvent(ended, "surface.ended", func(ev map[string]any) bool { return ev["surfaceId"] == surfaceID }) == nil {
-		t.Fatalf("missing surface.ended event")
+	if len(e.events("programId="+programID)) != 0 || len(e.events("surfaceId="+surfaceID)) != 0 {
+		t.Fatal("deleted program or card still has visible events")
 	}
 	_ = deviceID
 }
