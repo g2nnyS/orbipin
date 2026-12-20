@@ -1,0 +1,9 @@
+{
+  "name": "OrbiPin",
+  "subtitle": "Build widgets with your agent",
+  "keywords": "automation,live activities,countdown,focus,timer,counter,checklist,lock screen,webhook,progress",
+  "promotionalText": "Try a 25-minute focus timer, keep count with a tap or check off what you need before you leave. Connect your own agent when you want a custom widget.",
+  "description": "“Show my next class on the Home Screen. Start a Live Activity 15 minutes before it begins.”\n\nWith OrbiPin, you can ask a compatible personal agent to build a card around your schedule, a project or another source you choose. Put it on your Home Screen or Lock Screen, or follow an event in the Dynamic Island on supported iPhones.\n\nStart with three built-in cards\n\n• Focus timer runs for 25 minutes. Follow the countdown or end your session early.\n• Counter keeps a running total. Tap +1 to add one or Reset to start over.\n• Before you go helps you check off your keys, wallet and phone.\n\nTap Explore Examples to preview the cards offline. Sign in with Apple to add one and sync it across your devices. All three work without an external agent.\n\nCreate your own\n\nConnect a trusted agent that can open a private link and make web requests. Tell it what to show, when to update and what should happen when you tap a button. Your automations run on OrbiPin’s servers, so you can close the chat.\n\nA connected agent can read and change your cards and automations and see run history. You can revoke its access in Settings. Existing automations keep running until you stop them.\n\nUsing cards requires an internet connection. Notifications are optional. Widget refreshes, Live Activities and notification delivery depend on system settings and scheduling.",
+  "supportURL": "https://orbipin.oines.dev/support",
+  "privacyPolicyURL": "https://orbipin.oines.dev/privacy"
+}
