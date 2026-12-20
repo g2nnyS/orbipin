@@ -164,9 +164,24 @@ func (c *Client) Send(ctx context.Context, deviceToken string, payload []byte, o
 		if reason == "" {
 			reason = http.StatusText(status)
 		}
-		return fmt.Errorf("APNs rejected request: %d %s", status, reason)
+		return &rejection{status: status, reason: reason}
 	}
 	return nil
+}
+
+type rejection struct {
+	status int
+	reason string
+}
+
+func (r *rejection) Error() string {
+	return fmt.Sprintf("APNs rejected request: %d %s", r.status, r.reason)
+}
+
+// PermanentRejection excludes temporary rate limits and provider failures.
+func PermanentRejection(err error) bool {
+	var r *rejection
+	return errors.As(err, &r) && r.status != http.StatusTooManyRequests && r.status < 500
 }
 
 func (c *Client) post(ctx context.Context, deviceToken string, payload []byte, opts SendOptions, bearer string) (int, string, error) {
@@ -178,6 +193,13 @@ func (c *Client) post(ctx context.Context, deviceToken string, payload []byte, o
 	req.Header.Set("authorization", "bearer "+bearer)
 	if opts.NotificationID != "" {
 		req.Header.Set("apns-id", opts.NotificationID)
+	}
+	if opts.PushType == "alert" {
+		// A queued alert must not be stored for a later account on this phone.
+		req.Header.Set("apns-expiration", "0")
+		if opts.NotificationID != "" {
+			req.Header.Set("apns-collapse-id", opts.NotificationID)
+		}
 	}
 	req.Header.Set("apns-topic", opts.Topic)
 	req.Header.Set("apns-push-type", opts.PushType)
@@ -229,7 +251,15 @@ type LiveActivityAttributes struct {
 	SurfaceID string `json:"surfaceId"`
 }
 
-type liveAlert struct {
+// AlertPayload has no caller-controlled routes, sounds or other APNs options.
+func AlertPayload(title, body string) ([]byte, error) {
+	return json.Marshal(map[string]any{"aps": map[string]any{
+		"alert": alertText{Title: title, Body: body},
+		"sound": "default",
+	}})
+}
+
+type alertText struct {
 	Title string `json:"title"`
 	Body  string `json:"body"`
 }
@@ -253,7 +283,7 @@ func LiveActivityPayload(event string, attrs LiveActivityAttributes, state LiveA
 		if body == "" || strings.EqualFold(body, "OrbiPin") {
 			body = "Live Activity"
 		}
-		aps["alert"] = liveAlert{Title: "OrbiPin", Body: body}
+		aps["alert"] = alertText{Title: "OrbiPin", Body: body}
 	}
 	return json.Marshal(map[string]any{"aps": aps})
 }

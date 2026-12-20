@@ -141,3 +141,33 @@ func TestAPNsErrorDoesNotExposePushRoute(t *testing.T) {
 		t.Fatal("push token leaked in transport error")
 	}
 }
+
+type captureAlert struct{ header http.Header }
+
+func (t *captureAlert) RoundTrip(req *http.Request) (*http.Response, error) {
+	t.header = req.Header.Clone()
+	return nil, errors.New("local fixture only")
+}
+
+func TestNotificationPayloadAndHeaders(t *testing.T) {
+	payload, err := AlertPayload("提醒", "Ready")
+	if err != nil || string(payload) != `{"aps":{"alert":{"title":"提醒","body":"Ready"},"sound":"default"}}` {
+		t.Fatalf("unexpected alert: %s, %v", payload, err)
+	}
+	capture := &captureAlert{}
+	client := &Client{http: &http.Client{Transport: capture}}
+	_, _, _ = client.post(t.Context(), "fixture", payload, SendOptions{
+		Topic: "app.test", NotificationID: "stable-id", PushType: "alert", Priority: "10",
+	}, "")
+	for header, expected := range map[string]string{
+		"apns-topic": "app.test", "apns-id": "stable-id", "apns-collapse-id": "stable-id",
+		"apns-push-type": "alert", "apns-priority": "10", "apns-expiration": "0",
+	} {
+		if capture.header.Get(header) != expected {
+			t.Fatalf("missing %s", header)
+		}
+	}
+	if !PermanentRejection(&rejection{status: 410}) || PermanentRejection(&rejection{status: 429}) || PermanentRejection(&rejection{status: 503}) {
+		t.Fatal("wrong alert retry policy")
+	}
+}
