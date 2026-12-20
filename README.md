@@ -15,7 +15,7 @@ Agent 可以为这句话创建一张卡片。第二天想加上教学楼的位�
 
 接入指令包含一条私密链接，只交给你信任的 Agent。在 App 中吊销某个 Agent 后，它的链接和访问权限一起失效，已经创建的卡片可以继续运行。
 
-**当前阶段**　正在准备 TestFlight 测试。此仓库暂未提供公开安装链接。实时活动的启动、推送和小组件实际刷新时间由系统调度，无法保证在某一分钟准时出现。
+**当前阶段**　iOS 正在通过 TestFlight 进行内部测试，仅限受邀账号。实时活动的启动、推送和小组件实际刷新时间由系统调度，无法保证在某一分钟准时出现。
 
 ## 可以做什么
 
@@ -29,6 +29,8 @@ Agent 可以为这句话创建一张卡片。第二天想加上教学楼的位�
 
 外部 API 密钥请在 App 的「凭据」中保存，并核对程序版本和目标域名后再授权。不要将密钥贴进聊天、脚本或公开仓库。
 
+[隐私政策](https://orbipin.oines.dev/privacy) · [使用帮助](https://orbipin.oines.dev/support)
+
 ## 开发
 
 - [Agent Skill 模板](skills/SKILL.md)介绍如何创建、编辑和运行卡片。[在线协议说明](https://orbipin.oines.dev/skill.md)可直接阅读，不含个人授权。
@@ -36,6 +38,8 @@ Agent 可以为这句话创建一张卡片。第二天想加上教学楼的位�
 - [运行示例](examples/README.md)提供手动部署与测试方法。
 - [Apple 客户端](apple/README.md)介绍 Xcode 工程、模拟器测试、签名与分发。
 - [服务架构](docs/architecture.md)和[部署指南](deploy/README.md)说明账号隔离、脚本执行和单机发布流程。
+- [服务健康检查](docs/operations.md)、[产品统计口径](docs/metrics.md)和[本机 Grafana 面板](deploy/analytics/README.md)供维护者排查问题。
+- [小组件用量与账号权益](docs/widget-allowance.md)说明同一张卡片在多个设备或尺寸中如何计数。内测期间不收费。
 
 使用 Go 1.26 运行服务端测试。PostgreSQL 集成测试需要独立的测试数据库，详见部署指南。
 

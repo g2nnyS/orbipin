@@ -49,3 +49,6 @@ coverage.*
 *.sqlite3
 *.env
 __pycache__/
+*.agekey
+/apple/.build/
+/apple/.swiftpm/
