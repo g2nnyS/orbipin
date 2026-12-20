@@ -38,10 +38,16 @@ func TestPublicInformationPages(t *testing.T) {
 				t.Fatal("missing page privacy headers")
 			}
 			body := w.Body.String()
-			for _, want := range []string{"<h1>" + tc.title + "</h1>", tc.link, tc.term, `lang="` + tc.lang + `"`, "TestFlight", "prefers-color-scheme:dark", "width=device-width"} {
+			for _, want := range []string{"<h1>" + tc.title + "</h1>", tc.link, tc.term, "mailto:lky02@icloud.com", `lang="` + tc.lang + `"`, "TestFlight", "prefers-color-scheme:dark", "width=device-width"} {
 				if !strings.Contains(body, want) {
 					t.Errorf("missing %q", want)
 				}
+			}
+			if tc.path == "/privacy" && !strings.Contains(body, "Akamai Cloud") {
+				t.Error("missing hosting disclosure")
+			}
+			if strings.HasPrefix(tc.path, "/support") && !strings.Contains(body, "Explore Examples") && !strings.Contains(body, "体验示例") {
+				t.Error("missing independent onboarding")
 			}
 			for _, forbidden := range []string{"<script", "<form", "<iframe", "private-value", "untrusted.example", "@import", "ZgotmplZ"} {
 				if strings.Contains(body, forbidden) {
