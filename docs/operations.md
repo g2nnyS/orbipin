@@ -39,6 +39,6 @@ journalctl -u orbipin-monitor.service --since '10 minutes ago'
 
 监控脚本每分钟检查一次。状态按异常项独立累计。连续 3 次失败报告故障，持续故障每 6 小时提醒一次，连续 2 次正常后报告恢复。状态文件为空对象表示当前没有异常。检查程序正常结束时服务单元可能显示 inactive，这是一次性任务的正常行为。需要停用时运行 `systemctl disable --now orbipin-monitor.timer`。
 
-默认仅写入 journald。要额外推送通知，可在主机上将支持 JSON POST 的 HTTPS 地址写入 `/etc/orbipin/monitor/webhook`，归 root 所有，权限 0600。下一次检查由 systemd 将文件传给监控进程。删除文件即可停用。不要在命令参数、仓库或日志里留下链接。通知仅包含服务名、告警和恢复项，例如 `{"service":"orbipin","alert":["queue"],"recovered":[]}`。不转发响应正文或用户信息，不跟随重定向。发送失败写入本机日志。
+默认仅写入 journald。要额外推送通知，可在主机上将支持 JSON POST 的 HTTPS 地址写入 `/etc/orbipin-monitor/webhook`，归 root 所有，权限 0600。下一次检查由 systemd 将文件传给监控进程。删除文件即可停用。不要在命令参数、仓库或日志里留下链接。通知仅包含服务名、告警和恢复项，例如 `{"service":"orbipin","alert":["queue"],"recovered":[]}`。不转发响应正文或用户信息，不跟随重定向。发送失败写入本机日志。
 
 同机监控无法在整机断电或主机网络中断时可靠地向外报警。若需覆盖该风险，可以用另一台设备独立访问公开健康接口。私密 Skill、Webhook、授权头和就绪探针都不应交给外部监控服务。

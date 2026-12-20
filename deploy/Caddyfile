@@ -21,5 +21,6 @@ orbipin.oines.dev {
 	request_body {
 		max_size 1MB
 	}
+	respond /readyz 404
 	reverse_proxy 127.0.0.1:8787
 }
