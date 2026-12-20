@@ -62,7 +62,33 @@ func TestPrivateSkillAndRevocation(t *testing.T) {
 	if err != nil || resp.StatusCode != 200 || resp.Header.Get("Cache-Control") != "no-store" || resp.Header.Get("Referrer-Policy") != "no-referrer" || !bytes.Contains(body, []byte(key)) {
 		t.Fatal("expected private skill with bearer credentials")
 	}
+	const refresh = "/api/v1/skill/private"
+	req, err := http.NewRequest("GET", e.httpSrv.URL+refresh, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	resp, err = http.DefaultTransport.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refreshed, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil || resp.StatusCode != 200 || resp.Header.Get("Location") != "" || resp.Header.Get("Cache-Control") != "no-store" || resp.Header.Get("Referrer-Policy") != "no-referrer" || !bytes.Equal(body, refreshed) {
+		t.Fatal("refresh must return the same private Skill directly without caching")
+	}
+	e.mustStatus(401, "GET", refresh, "", nil)
+	e.mustStatus(403, "GET", refresh, testAdminToken, nil)
+	_, device := e.pairDevice()
+	e.mustStatus(403, "GET", refresh, device, nil)
+	other := e.newAgentToken("other")
+	if code, data := e.raw("GET", refresh, other, nil); code != 200 || !bytes.Contains(data, []byte(other)) || bytes.Contains(data, []byte(key)) {
+		t.Fatal("refresh must use the caller's own Agent credential")
+	}
 	_, public := e.raw("GET", "/skill.md", "", nil)
+	if code, data := e.raw("GET", "/api/v1/skill", key, nil); code != 200 || bytes.Contains(data, []byte(key)) {
+		t.Fatal("public Skill JSON must stay uncredentialed")
+	}
 	_, list := e.raw("GET", "/api/v1/tokens", testAdminToken, nil)
 	if bytes.Contains(public, []byte(key)) || bytes.Contains(list, []byte(key)) || !bytes.Contains(list, []byte("lastUsedAt")) {
 		t.Fatal("unexpected public credential or metadata")
@@ -73,6 +99,7 @@ func TestPrivateSkillAndRevocation(t *testing.T) {
 	e.mustStatus(403, "POST", "/api/v1/pairing-codes", key, nil)
 	ws := e.socket(key)
 	e.mustStatus(204, "DELETE", "/api/v1/tokens/"+created["id"].(string), testAdminToken, nil)
+	e.mustStatus(401, "GET", refresh, key, nil)
 	expectClosed(t, ws)
 	for _, path := range []string{path, "/s/" + testAdminToken + "/SKILL.md", "/s/" + key + "/other"} {
 		if status, _ := e.raw("GET", path, "", nil); status != 404 {

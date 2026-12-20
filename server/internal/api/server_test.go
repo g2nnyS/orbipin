@@ -3,6 +3,7 @@ package api_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -23,6 +24,7 @@ import (
 	"github.com/orbipin/orbipin/server/internal/model"
 	"github.com/orbipin/orbipin/server/internal/runtime"
 	"github.com/orbipin/orbipin/server/internal/store"
+	"github.com/orbipin/orbipin/skills"
 )
 
 const testAdminToken = "op_adm_test_admin_token_1234567890"
@@ -270,6 +272,10 @@ func TestAuthSkillAndTokens(t *testing.T) {
 	if health["ok"] != true {
 		t.Fatalf("health: %v", health)
 	}
+	wantRevision := fmt.Sprintf("%x", sha256.Sum256([]byte(skills.Template)))[:16]
+	if health["skillRevision"] != wantRevision {
+		t.Fatal("health must advertise the embedded Skill revision")
+	}
 
 	// Missing token rejected.
 	out := e.mustStatus(401, "GET", "/api/v1/programs", "", nil)
@@ -283,7 +289,7 @@ func TestAuthSkillAndTokens(t *testing.T) {
 		t.Fatalf("skill status=%d", status)
 	}
 	md := string(data)
-	if strings.Contains(md, "{{ORBIPIN_URL}}") || strings.Contains(md, "{{ORBIPIN_API}}") {
+	if strings.Contains(md, "{{ORBIPIN_") {
 		t.Fatalf("skill template was not rendered")
 	}
 	if !strings.Contains(md, e.httpSrv.URL) || !strings.Contains(md, e.httpSrv.URL+"/api/v1") {

@@ -53,6 +53,7 @@ func (srv *Server) routes() {
 	m.HandleFunc("GET /skill.md", srv.handleSkill)
 	m.HandleFunc("GET /SKILL.md", srv.handleSkill)
 	m.HandleFunc("GET /api/v1/skill", srv.handleSkillJSON)
+	m.HandleFunc("GET /api/v1/skill/private", srv.auth([]string{"agent"}, srv.handleSkillRefresh))
 	if srv.svc.Store.Hosted() {
 		for _, path := range []string{"GET /api/v1/tools/preview", "GET /api/v1/tools/preview/{platform}"} {
 			m.HandleFunc(path, srv.auth([]string{"agent"}, srv.previewTool))

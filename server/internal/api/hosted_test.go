@@ -104,6 +104,12 @@ func TestHostedAccounts(t *testing.T) {
 	if status, _ := e.raw("GET", "/s/"+agent+"/SKILL.md", "", nil); status != 200 {
 		t.Fatalf("skill %d", status)
 	}
+	const refresh = "/api/v1/skill/private"
+	if code, data := e.raw("GET", refresh, agent, nil); code != 200 || !strings.Contains(string(data), agent) {
+		t.Fatal("expected Agent's private Skill")
+	}
+	e.mustStatus(403, "GET", refresh, manager, nil)
+	e.mustStatus(403, "GET", refresh, widget, nil)
 	input := map[string]any{"name": "counter", "source": counterSource, "permissions": map[string]bool{"state": true, "surfaces": true}, "triggers": []any{map[string]any{"kind": "webhook"}, map[string]any{"kind": "action", "config": map[string]string{"actionId": "inc"}}}}
 	program := e.mustStatus(201, "POST", "/api/v1/programs", agent, input)
 	path := "/api/v1/programs/" + program["id"].(string)
@@ -145,6 +151,7 @@ func TestHostedAccounts(t *testing.T) {
 	}
 	e.mustStatus(204, "DELETE", "/api/v1/tokens/"+created["id"].(string), second, nil)
 	e.mustStatus(401, "GET", download+"/darwin-arm64", agent, nil)
+	e.mustStatus(401, "GET", refresh, agent, nil)
 	e.mustStatus(401, "GET", path, agent, nil)
 	if status, _ := e.raw("GET", "/s/"+agent+"/SKILL.md", "", nil); status != 404 {
 		t.Fatal("revoked skill")

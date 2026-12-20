@@ -13,15 +13,22 @@ import (
 )
 
 func (srv *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	srv.writeJSON(w, 200, map[string]any{"ok": true, "time": model.FormatMs(model.NowMs())})
+	srv.writeJSON(w, 200, map[string]any{"ok": true, "time": model.FormatMs(model.NowMs()), "skillRevision": skills.Revision})
 }
 
 func (srv *Server) handleSkill(w http.ResponseWriter, r *http.Request) {
-	base := srv.baseURL(r)
-	md := skills.Render(base)
+	writeSkill(w, skills.Render(srv.baseURL(r)))
+}
+
+func writeSkill(w http.ResponseWriter, md string) {
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write([]byte(md))
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	_, _ = io.WriteString(w, md)
+}
+
+func (srv *Server) handleSkillRefresh(w http.ResponseWriter, r *http.Request, _ *authInfo) {
+	writeSkill(w, skills.RenderPrivate(srv.baseURL(r), bearerFromHeader(r)))
 }
 
 func (srv *Server) handlePrivateSkill(w http.ResponseWriter, r *http.Request) {
@@ -37,8 +44,7 @@ func (srv *Server) handlePrivateSkill(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
-	_, _ = io.WriteString(w, skills.RenderPrivate(srv.baseURL(r), raw))
+	writeSkill(w, skills.RenderPrivate(srv.baseURL(r), raw))
 }
 
 func (srv *Server) handleSkillJSON(w http.ResponseWriter, r *http.Request) {
