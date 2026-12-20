@@ -17,64 +17,68 @@
       "$ref": "#/$defs/data"
     },
     "root": {
-      "$ref": "#/$defs/node"
+      "$ref": "#/$defs/rootNode"
     },
     "variants": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "widgetSmall": {
-          "$ref": "#/$defs/node"
+          "$ref": "#/$defs/rootNode"
         },
         "widgetMedium": {
-          "$ref": "#/$defs/node"
+          "$ref": "#/$defs/rootNode"
         },
         "widgetLarge": {
-          "$ref": "#/$defs/node"
+          "$ref": "#/$defs/rootNode"
         },
         "widgetExtraLarge": {
-          "$ref": "#/$defs/node"
+          "$ref": "#/$defs/rootNode"
         },
         "lockScreen": {
-          "$ref": "#/$defs/node"
+          "$ref": "#/$defs/rootNode"
         },
         "lockScreenCircular": {
-          "$ref": "#/$defs/node"
+          "$ref": "#/$defs/rootNode"
         },
         "lockScreenRectangular": {
-          "$ref": "#/$defs/node"
+          "$ref": "#/$defs/rootNode"
         },
         "lockScreenInline": {
-          "$ref": "#/$defs/node"
+          "$ref": "#/$defs/rootNode"
         },
         "islandMinimal": {
-          "$ref": "#/$defs/node"
+          "$ref": "#/$defs/rootNode"
         },
         "islandCompactLeading": {
-          "$ref": "#/$defs/node"
+          "$ref": "#/$defs/rootNode"
         },
         "islandCompactTrailing": {
-          "$ref": "#/$defs/node"
+          "$ref": "#/$defs/rootNode"
         },
         "islandExpandedLeading": {
-          "$ref": "#/$defs/node"
+          "$ref": "#/$defs/rootNode"
         },
         "islandExpandedTrailing": {
-          "$ref": "#/$defs/node"
+          "$ref": "#/$defs/rootNode"
         },
         "islandExpandedCenter": {
-          "$ref": "#/$defs/node"
+          "$ref": "#/$defs/rootNode"
         },
         "islandExpandedBottom": {
-          "$ref": "#/$defs/node"
+          "$ref": "#/$defs/rootNode"
         },
         "menuBar": {
-          "$ref": "#/$defs/node"
+          "$ref": "#/$defs/rootNode"
         }
       }
     }
   },
   "$defs": {
+    "rootNode": {
+      "$ref": "#/$defs/node",
+      "not": { "required": ["when"] }
+    },
     "ref": {
       "type": "object",
       "description": "Declarative data binding: replaced by the value of a key in view.data before rendering. No expressions or code.",

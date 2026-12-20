@@ -1,6 +1,8 @@
 // OrbiPin example: campus schedule widget + Live Activity.
 // Deploy with examples/deploy.mjs; send config via manual run: { config: { courses: [...] } }.
 
+const COURSE_CARD = { cardKey: "schedule", cardTitle: "我的课表", cardSymbol: "graduationcap.fill" };
+
 const DEFAULT_CONFIG = {
   courses: [],
   icsUrl: "",
@@ -118,7 +120,7 @@ function mergeCourses(base, overrides) {
 
 function loadConfig(ctx) {
   const payload = (ctx.event && ctx.event.payload) || {};
-  if (payload.config && typeof payload.config === "object") {
+  if (ctx.event.type === "manual" && payload.config && typeof payload.config === "object" && !Array.isArray(payload.config)) {
     const merged = Object.assign({}, DEFAULT_CONFIG, payload.config);
     merged.courses = normalizeCourses(Array.isArray(merged.courses) ? merged.courses : []);
     orbipin.state.set("config", merged);
@@ -141,7 +143,7 @@ function loadCourses(cfg, now) {
   try {
     const res = orbipin.fetch(cfg.icsUrl, { headers: { Accept: "text/calendar" } });
     if (res.status < 200 || res.status >= 300) {
-      const list = cfg.courses.length ? mergeCourses(cfg.courses, cached.list || []) : cached.list || [];
+      const list = cfg.courses.length ? mergeCourses(cached.list || [], cfg.courses) : cached.list || [];
       return { list, syncedAt: cached.syncedAt || 0, error: "HTTP " + res.status };
     }
     const parsed = parseICS(res.body, cfg.utcOffsetMinutes || 0);
@@ -149,7 +151,7 @@ function loadCourses(cfg, now) {
     orbipin.state.set("coursesCache", { list, syncedAt: now, error: "" });
     return { list, syncedAt: now, error: "" };
   } catch (err) {
-    const list = cfg.courses.length ? mergeCourses(cfg.courses, cached.list || []) : cached.list || [];
+    const list = cfg.courses.length ? mergeCourses(cached.list || [], cfg.courses) : cached.list || [];
     return { list, syncedAt: cached.syncedAt || 0, error: String(err.message || err) };
   }
 }
@@ -182,15 +184,6 @@ function iso(ms) {
 function leadMinutes(cfg, course) {
   const p = localParts(course.startMs, cfg.utcOffsetMinutes || 0);
   return p.hh <= (cfg.firstClassBeforeHour ?? 8) ? cfg.firstClassEarlyMinutes ?? 20 : cfg.earlyMinutes ?? 10;
-}
-
-function locationState(course, now) {
-  const locations = orbipin.state.get("locations") || {};
-  const prev = locations[course.id];
-  const changed = Boolean(prev && prev !== course.location);
-  locations[course.id] = course.location;
-  orbipin.state.set("locations", locations);
-  return { changed, previous: changed ? prev : "" };
 }
 
 function serverNow(ctx) {
@@ -240,301 +233,137 @@ function syncErrorNodes(st) {
   return out;
 }
 
-function buildWidgetView(st) {
-  const cfg = st.cfg;
-  const offset = st.offset;
-  const clockBadges = syncClockBadge(cfg);
-  const errorNodes = syncErrorNodes(st);
+function courseTiming(st, course) {
+  const inClass = st.now >= course.startMs;
+  const target = inClass ? course.endMs : course.startMs;
+  const label = inClass ? "距下课" : "距上课";
+  const progress = inClass ? Math.min(1, (st.now - course.startMs) / (course.endMs - course.startMs)) : 0;
+  const inLead = st.now >= course.startMs - leadMinutes(st.cfg, course) * 60000;
+  const arrived = Boolean(st.arrived[course.id]);
+  const action = arrived
+    ? { type: "badge", text: "已到", tone: "success" }
+    : { type: "button", label: "我到了", symbol: "checkmark", actionId: "mark-arrived", params: { courseId: course.id }, style: "primary" };
+  return { inClass, target, label, progress, action: inLead ? [action] : [] };
+}
 
-  if (st.active) {
-    const c = st.active;
-    const arrived = Boolean(st.arrived[c.id]);
-    const loc = orbipin.state.get("locations") || {};
-    const changed = Boolean(loc[c.id + ":changed"]);
-    const progress = Math.max(0, Math.min(1, (st.now - c.startMs) / (c.endMs - c.startMs)));
-    const header = {
-      type: "hstack", gap: 8,
-      align: "center",
-      children: [
-        { type: "symbol", name: "graduationcap.fill", size: "small", color: "brand" },
-        { type: "text", text: c.title, style: "caption", color: "muted", maxLines: 1 },
-        { type: "spacer" },
-        { type: "badge", text: c.location || "教室", tone: changed ? "warning" : "brand" },
-      ],
-    };
-    const timerRow = {
-      type: "hstack", gap: 8,
-      align: "center",
-      children: [
-        { type: "text", text: "距下课", style: "body" },
-        { type: "timer", target: iso(c.endMs), direction: "down", style: "title", color: "text" },
-      ],
-    };
-    const footer = {
-      type: "hstack", gap: 8,
-      align: "center",
-      children: [
-        ...(arrived ? [{ type: "badge", text: "已到", tone: "success" }] : []),
-        ...clockBadges,
-        ...errorNodes,
-        { type: "spacer" },
-        { type: "text", text: hhmm(c.startMs, offset) + "–" + hhmm(c.endMs, offset), style: "caption", color: "muted" },
-      ],
-    };
-    const actions = arrived
-      ? []
-      : [
-          {
-            type: "hstack", gap: 8,
-            align: "center",
-            children: [
-              { type: "button", label: "我到了", actionId: "mark-arrived", params: { courseId: c.id }, style: "primary", symbol: "checkmark" },
-            ],
-          },
-        ];
-    const root = {
-      type: "vstack", gap: 8,
-      children: [header, timerRow, { type: "progress", value: progress, color: "brand" }, footer, ...actions],
-    };
-    const small = {
-      type: "vstack", gap: 4,
-      children: [
-        { type: "text", text: c.shortTitle, style: "caption", color: "muted", maxLines: 1 },
-        { type: "badge", text: c.location || "教室", tone: changed ? "warning" : "brand" },
-        { type: "hstack", gap: 4, align: "center", children: [
-          { type: "text", text: "下课", style: "caption" },
-          { type: "timer", target: iso(c.endMs), direction: "down", style: "body", weight: "semibold" },
-        ] },
-        ...(arrived ? [] : [{ type: "button", label: "我到了", actionId: "mark-arrived", params: { courseId: c.id }, style: "primary" }]),
-      ],
-    };
-    const medium = { type: "vstack", gap: 8, children: [header, timerRow, { type: "progress", value: progress, color: "brand" }, footer] };
+function courseTimeRange(course, offset) {
+  return hhmm(course.startMs, offset) + "–" + hhmm(course.endMs, offset);
+}
+
+function buildWidgetView(st) {
+  const course = st.active || st.next || st.later;
+  const errors = syncErrorNodes(st);
+  if (!course) {
     return {
       version: 2,
-      root,
-      variants: {
-        widgetSmall: small,
-        widgetMedium: { ...medium, children: [...medium.children, ...actions] },
-        ...lockScreenWidgetVariants(c, c.endMs, progress, "距下课"),
-        widgetLarge: {
-          type: "vstack", gap: 12,
-          children: [
-            header,
-            { type: "text", text: c.title, style: "title" },
-            { type: "hstack", gap: 8, align: "center", children: [
-              { type: "symbol", name: "mappin.and.ellipse", size: "small", color: "text" },
-              { type: "text", text: c.location || "教室", style: "body", weight: "medium" },
-              ...(changed ? [{ type: "text", text: "原 " + (st.locationsPrev || ""), style: "caption", color: "muted" }] : []),
-            ] },
-            timerRow,
-            { type: "progress", value: progress, color: "brand" },
-            footer,
-            ...actions,
-          ],
-        },
-      },
-    };
-  }
-
-  const target = st.next || st.later;
-  if (!target) {
-    const emptyRoot = {
-      type: "vstack", gap: 4,
-      children: [
+      root: { type: "vstack", gap: 8, children: [
         { type: "symbol", name: "graduationcap", size: "medium", color: "muted" },
-        { type: "text", text: st.sorted.length === 0 ? "暂无课程" : "今日无课", style: "body" },
-        ...errorNodes,
-      ],
+        { type: "text", text: st.sorted.length ? "今日无课" : "暂无课程", style: "headline" },
+        ...errors,
+      ] },
     };
-    return { version: 2, root: emptyRoot };
   }
-  const arrived = Boolean(st.arrived[target.id]);
-  const isToday = dateKey(target.startMs, offset) === st.today;
-  const lead = leadMinutes(cfg, target) * 60000;
-  const inLead = st.now >= target.startMs - lead;
+  const { inClass, target, label, progress, action } = courseTiming(st, course);
+  const date = localParts(course.startMs, st.offset);
+  const status = inClass ? "上课中" : st.next ? "下一节" : date.m + "月" + date.d + "日";
+  const previous = st.locationsPrev;
+  const room = { type: "text", text: course.location || "教室待定", style: "headline", weight: "bold", color: previous ? "warning" : "brand", maxLines: 1 };
+  const timer = { type: "timer", target: iso(target), direction: "down", style: "title", weight: "semibold", design: "rounded" };
   const header = {
-    type: "hstack", gap: 8,
-    align: "center",
-    children: [
-      { type: "symbol", name: "graduationcap.fill", size: "small", color: "brand" },
-      { type: "text", text: target.title, style: "caption", color: "muted", maxLines: 1 },
+    type: "hstack", gap: 8, align: "center", children: [
+      { type: "text", text: status, style: "caption", weight: "semibold", color: "brand" },
+      ...syncClockBadge(st.cfg),
+      ...errors.slice(0, 1),
       { type: "spacer" },
-      { type: "badge", text: target.location || "教室", tone: "brand" },
+      { type: "text", text: courseTimeRange(course, st.offset), style: "caption", color: "muted" },
     ],
   };
-  const timeLabel = (isToday ? "" : "下一节 ") + hhmm(target.startMs, offset) + "–" + hhmm(target.endMs, offset);
-  const countdownRow = {
-    type: "hstack", gap: 8,
-    align: "center",
-    children: [
-      { type: "text", text: "距上课", style: "body" },
-      { type: "timer", target: iso(target.startMs), direction: "down", style: "title", color: "text" },
+  const heading = {
+    type: "hstack", gap: 8, align: "center", children: [
+      { type: "text", text: course.title, style: "title", weight: "bold", maxLines: 1 },
+      { type: "spacer" }, room,
     ],
   };
-  const footer = {
-    type: "hstack", gap: 8,
-    align: "center",
-    children: [
-      { type: "text", text: timeLabel, style: "caption", color: "muted" },
-      ...(arrived ? [{ type: "badge", text: "已到", tone: "success" }] : []),
-      ...clockBadges,
-      ...errorNodes,
+  const countdown = {
+    type: "hstack", gap: 8, align: "center", children: [
+      { type: "text", text: label, style: "callout", color: "muted" },
+      timer, { type: "spacer" }, ...action,
     ],
   };
-  const actions =
-    inLead && !arrived
-      ? [
-          {
-            type: "hstack", gap: 8,
-            align: "center",
-            children: [
-              { type: "button", label: "我到了", actionId: "mark-arrived", params: { courseId: target.id }, style: "primary", symbol: "checkmark" },
-            ],
-          },
-        ]
-      : [];
-  const root = {
-    type: "vstack", gap: 8,
-    children: [header, countdownRow, footer, ...actions],
-  };
-  const small = {
-    type: "vstack", gap: 4,
-    children: [
-      { type: "text", text: target.shortTitle, style: "caption", color: "muted", maxLines: 1 },
-      { type: "badge", text: target.location || "教室", tone: "brand" },
-      { type: "timer", target: iso(target.startMs), direction: "down", style: "title" },
+  const details = previous ? [{ type: "text", text: "原教室 " + previous, style: "caption", color: "muted", maxLines: 1 }] : [];
+  const track = inClass ? [{ type: "progress", value: progress, color: "brand" }] : [];
+  const medium = { type: "vstack", gap: 8, children: [
+    header, heading, ...details, ...track, countdown,
+  ] };
+  const small = { type: "vstack", gap: 4, children: [
+    { type: "text", text: course.shortTitle, style: "headline", weight: "semibold", maxLines: 1 },
+    room,
+    { type: "hstack", gap: 4, align: "center", children: [
+      { type: "text", text: label, style: "caption", color: "muted" },
+      { ...timer, style: "body" },
+    ] },
+    ...(errors.length ? [errors[0]] : action),
+  ] };
+  const later = st.sorted.filter((c) => c.startMs >= course.endMs && dateKey(c.startMs, st.offset) === dateKey(course.startMs, st.offset));
+  const agenda = later.slice(0, 3).map((c) => ({
+    type: "hstack", gap: 8, align: "center", children: [
+      { type: "text", text: hhmm(c.startMs, st.offset), style: "caption", color: "muted" },
+      { type: "text", text: c.title, style: "body", maxLines: 1 },
+      { type: "spacer" },
+      { type: "text", text: c.location || "教室待定", style: "callout", weight: "medium" },
     ],
-  };
+  }));
   return {
     version: 2,
-    root,
+    root: medium,
     variants: {
       widgetSmall: small,
-      widgetMedium: root,
-      ...lockScreenWidgetVariants(target, target.startMs, 0, "距上课"),
-      widgetLarge: {
-        type: "vstack", gap: 12,
-        children: [
-          header,
-          { type: "text", text: target.title, style: "title" },
-          { type: "hstack", gap: 8, align: "center", children: [
-            { type: "symbol", name: "mappin.and.ellipse", size: "small", color: "text" },
-            { type: "text", text: target.location || "教室", style: "body", weight: "medium" },
-          ] },
-          countdownRow,
-          footer,
-          ...actions,
-        ],
-      },
+      widgetMedium: medium,
+      widgetLarge: { type: "vstack", gap: 12, children: [
+        ...medium.children, ...errors.slice(1),
+        ...(agenda.length ? [{ type: "text", text: "稍后课程", style: "caption", color: "muted" }] : []),
+        ...agenda,
+      ] },
+      ...lockScreenWidgetVariants(course, target, progress, label),
     },
   };
 }
 
 function buildLiveView(st, course) {
-  const cfg = st.cfg;
-  const offset = st.offset;
-  const arrived = Boolean(st.arrived[course.id]);
-  const inClass = st.now >= course.startMs;
-  const targetMs = inClass ? course.endMs : course.startMs;
-  const label = inClass ? "距下课" : "距上课";
-  const progress = inClass ? Math.max(0, Math.min(1, (st.now - course.startMs) / (course.endMs - course.startMs))) : 0;
-  const locs = orbipin.state.get("locations") || {};
-  const prevLoc = locs[course.id + ":prev"] || "";
-  const clockBadges = syncClockBadge(cfg);
-  const errorNodes = syncErrorNodes(st);
-
+  const { inClass, target, label, progress, action } = courseTiming(st, course);
+  const icon = { type: "symbol", name: "graduationcap.fill", size: "small", color: "brand" };
+  const title = { type: "text", text: course.title, style: "headline", weight: "semibold", maxLines: 1 };
+  const room = { type: "badge", text: course.location || "教室待定", tone: st.locationsPrev ? "warning" : "brand" };
+  const timer = { type: "timer", target: iso(target), direction: "down", style: "title" };
+  const notices = [
+    ...(st.locationsPrev ? [{ type: "text", text: "原教室 " + st.locationsPrev, style: "caption", color: "muted" }] : []),
+    ...syncClockBadge(st.cfg),
+    ...syncErrorNodes(st),
+  ];
+  const details = [
+    { type: "hstack", gap: 8, align: "center", children: [
+      { type: "text", text: label, style: "body" }, timer, { type: "spacer" }, ...action,
+    ] },
+    ...(inClass ? [{ type: "progress", value: progress, color: "brand" }] : []),
+    ...(notices.length ? [{ type: "hstack", gap: 8, align: "center", children: notices }] : []),
+  ];
   const lock = {
-    type: "vstack", gap: 8,
-    children: [
-      { type: "hstack", gap: 8, align: "center", children: [
-        { type: "symbol", name: "graduationcap.fill", size: "small", color: "brand" },
-        { type: "text", text: course.title, style: "caption", color: "muted", maxLines: 1 },
-        { type: "spacer" },
-        { type: "badge", text: course.location || "教室", tone: "brand" },
-      ] },
-      { type: "hstack", gap: 8, align: "center", children: [
-        { type: "text", text: label, style: "body" },
-        { type: "timer", target: iso(targetMs), direction: "down", style: "title" },
-        ...(arrived ? [{ type: "badge", text: "已到", tone: "success" }] : []),
-        ...clockBadges,
-      ] },
-      ...(inClass ? [{ type: "progress", value: progress, color: "brand" }] : []),
-      ...(prevLoc ? [{ type: "text", text: "原教室 " + prevLoc, style: "caption", color: "muted" }] : []),
-      ...errorNodes,
-      ...(arrived ? [] : [{ type: "hstack", gap: 8, align: "center", children: [
-        { type: "button", label: "我到了", actionId: "mark-arrived", params: { courseId: course.id }, style: "primary", symbol: "checkmark" },
-      ] }]),
+    type: "vstack", gap: 8, children: [
+      { type: "hstack", gap: 8, align: "center", children: [icon, title, { type: "spacer" }, room] },
+      ...details,
     ],
   };
-
-  const compactLeading = {
-    type: "hstack", gap: 4,
-    align: "center",
-    children: [
-      { type: "symbol", name: "graduationcap.fill", size: "small", color: "brand" },
-      { type: "text", text: course.location || course.shortTitle, style: "body", weight: "semibold", maxLines: 1 },
-    ],
-  };
-
-  const compactTrailing = {
-    type: "timer",
-    target: iso(targetMs),
-    direction: "down",
-    style: "caption",
-    weight: "semibold",
-    color: "text",
-  };
-
-  const expandedLeading = {
-    type: "hstack", gap: 4,
-    align: "center",
-    children: [
-      { type: "symbol", name: "graduationcap.fill", size: "small", color: "brand" },
-      { type: "text", text: course.title, style: "caption", color: "muted", maxLines: 1 },
-    ],
-  };
-
-  const expandedTrailing = {
-    type: "badge",
-    text: course.location || "教室",
-    tone: "brand",
-  };
-
-  const expandedBottom = {
-    type: "vstack", gap: 8,
-    children: [
-      { type: "hstack", gap: 8, align: "center", children: [
-        { type: "text", text: label, style: "body" },
-        { type: "timer", target: iso(targetMs), direction: "down", style: "title" },
-        { type: "spacer" },
-        ...(arrived ? [{ type: "badge", text: "已到", tone: "success" }] : [
-          { type: "button", label: "我到了", actionId: "mark-arrived", params: { courseId: course.id }, style: "primary" },
-        ]),
-      ] },
-      ...(inClass ? [{ type: "progress", value: progress, color: "brand" }] : []),
-      ...(prevLoc ? [{ type: "text", text: "原教室 " + prevLoc, style: "caption", color: "muted" }] : []),
-      ...(clockBadges.length || errorNodes.length ? [{ type: "hstack", gap: 8, align: "center", children: [...clockBadges, ...errorNodes] }] : []),
-    ],
-  };
-
-  const minimal = {
-    type: "symbol",
-    name: "graduationcap.fill",
-    size: "small",
-    color: "brand",
-  };
-
   return {
     version: 2,
     root: lock,
     variants: {
       lockScreen: lock,
-      islandMinimal: minimal,
-      islandCompactLeading: compactLeading,
-      islandCompactTrailing: compactTrailing,
-      islandExpandedLeading: expandedLeading,
-      islandExpandedTrailing: expandedTrailing,
-      islandExpandedBottom: expandedBottom,
+      islandMinimal: icon,
+      islandCompactLeading: { type: "text", text: course.location || course.shortTitle, style: "body", weight: "semibold", maxLines: 1 },
+      islandCompactTrailing: { ...timer, style: "caption", weight: "semibold" },
+      islandExpandedLeading: { ...title, text: course.shortTitle },
+      islandExpandedTrailing: room,
+      islandExpandedBottom: { type: "vstack", gap: 8, children: details },
     },
   };
 }
@@ -577,19 +406,15 @@ function handleArrived(ctx, st) {
   if (actionId !== "mark-arrived") return;
   const courseId = (payload.params && payload.params.courseId) || (st.active ? st.active.id : st.next ? st.next.id : "");
   if (!courseId) return;
-  const arrived = orbipin.state.get("arrived") || {};
-  arrived[courseId] = st.now;
-  orbipin.state.set("arrived", arrived);
+  st.arrived[courseId] = st.now;
+  orbipin.state.set("arrived", st.arrived);
   orbipin.log("marked arrived", { courseId });
 }
 
 export function run(ctx) {
   const isAction = ctx.trigger && ctx.trigger.kind === "action";
-  let st = buildStatus(ctx);
-  if (isAction) {
-    handleArrived(ctx, st);
-    st = buildStatus(ctx);
-  }
+  const st = buildStatus(ctx);
+  if (isAction) handleArrived(ctx, st);
 
   // Track classroom changes for live views on the current target course.
   const liveCourse = st.active || (st.next && st.now >= st.next.startMs - leadMinutes(st.cfg, st.next) * 60000 ? st.next : null);
@@ -597,10 +422,8 @@ export function run(ctx) {
     const locations = orbipin.state.get("locations") || {};
     const prev = locations[liveCourse.id];
     if (prev && prev !== liveCourse.location) {
-      locations[liveCourse.id + ":changed"] = true;
       locations[liveCourse.id + ":prev"] = prev;
     } else if (!prev) {
-      delete locations[liveCourse.id + ":changed"];
       delete locations[liveCourse.id + ":prev"];
     }
     locations[liveCourse.id] = liveCourse.location;
@@ -610,6 +433,7 @@ export function run(ctx) {
 
   const widgetView = buildWidgetView(st);
   orbipin.surface.publish({
+    ...COURSE_CARD,
     key: "widget",
     title: st.active ? st.active.title : st.next ? "下一节 · " + st.next.title : st.later ? "下一节 · " + st.later.title : "课程表",
     presentations: ["widget"],
@@ -620,6 +444,7 @@ export function run(ctx) {
   if (liveCourse) {
     const liveView = buildLiveView(st, liveCourse);
     const live = orbipin.surface.publish({
+      ...COURSE_CARD,
       key: "live",
       title: liveCourse.title,
       presentations: ["live_activity"],
