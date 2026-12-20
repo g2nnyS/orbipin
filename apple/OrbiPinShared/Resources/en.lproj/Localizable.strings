@@ -1,8 +1,8 @@
-"account.intro" = "Ask your Agent to create custom widgets and Live Activities.";
+"account.intro" = "Custom widgets and Live Activities, made with your Agent.";
 "account.signingIn" = "Signing in…";
 "account.signInFailed" = "Couldn’t sign in";
 "account.offline" = "Check your connection and try again.";
-"account.storage" = "Couldn’t save this sign-in securely. Unlock your device and try again.";
+"account.storage" = "When you sign in, your cards and automations sync through servers in the US.";
 "account.retryLater" = "Too many attempts. Try again later.";
 "account.unavailable" = "OrbiPin is temporarily unavailable. Try again later.";
 "links.privacy" = "Privacy Policy";
@@ -106,13 +106,13 @@
 "agents.add" = "Connect an Agent";
 "agents.none" = "No connected Agents";
 "agents.name" = "Agent name";
-"agents.generate" = "Generate prompt";
-"agents.once" = "Send this prompt only to a trusted Agent. It grants access and is shown once.";
+"agents.generate" = "Allow and Create Prompt";
+"agents.once" = "This private link is shown only once. Share it only with the Agent you chose.";
 "agents.preview" = "View full prompt";
 "agents.copy" = "Copy connection prompt";
 "agents.revoke" = "Revoke";
 "agents.confirm" = "Revoke Agent access?";
-"agents.warning %@" = "“%@” will lose access to OrbiPin.";
+"agents.warning %@" = "“%@” will lose access. Existing programs will keep running until you disable or delete them.";
 "agents.last %@" = "Last used %@";
 "agents.created %@" = "Connected %@";
 "devices.this" = "This device";
@@ -133,3 +133,6 @@
 "card.manage.enable" = "Enable automation";
 "card.manage.automation" = "Manage automation";
 "card.manage.preview" = "Preview layouts";
+"links.supportShort" = "Support";
+"agents.scope" = "Anyone with this link can read your cards, programs and run history, change or delete programs, and send notifications through them.";
+"agents.sharing" = "Share only with an Agent you trust. Its provider may process your data. Revoke access in Settings. Existing programs will keep running.";

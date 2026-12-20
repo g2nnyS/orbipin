@@ -40,6 +40,13 @@ struct DeviceSettings: View {
                 Link(destination: OrbiPinClient.serviceURL.appending(path: "support")) {
                     Label("links.support", systemImage: "questionmark.circle")
                 }
+                if let contact = URL(string: "mailto:lky02@icloud.com") {
+                    Link(destination: contact) {
+                        Label {
+                            Text(verbatim: "lky02@icloud.com").textSelection(.enabled)
+                        } icon: { Image(systemName: "envelope") }
+                    }
+                }
                 Link(destination: OrbiPinClient.serviceURL.appending(path: "privacy")) {
                     Label("links.privacy", systemImage: "hand.raised")
                 }

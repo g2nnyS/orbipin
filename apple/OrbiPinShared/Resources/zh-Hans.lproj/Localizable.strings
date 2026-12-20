@@ -1,8 +1,8 @@
-"account.intro" = "让 Agent 为你创建小组件和实时活动。";
+"account.intro" = "让 Agent 为你定制小组件和实时活动。";
 "account.signingIn" = "正在登录…";
 "account.signInFailed" = "登录失败";
 "account.offline" = "请检查网络连接后重试。";
-"account.storage" = "无法安全保存登录信息。请解锁设备后重试。";
+"account.storage" = "登录后，卡片和自动化将通过美国的服务器同步。";
 "account.retryLater" = "尝试次数过多，请稍后重试。";
 "account.unavailable" = "OrbiPin 暂时无法使用，请稍后重试。";
 "links.privacy" = "隐私政策";
@@ -106,13 +106,13 @@
 "agents.add" = "接入 Agent";
 "agents.none" = "还没有接入 Agent";
 "agents.name" = "Agent 名称";
-"agents.generate" = "生成指令";
-"agents.once" = "私密链接仅显示一次。只发给你信任的 Agent。";
+"agents.generate" = "允许并生成指令";
+"agents.once" = "私密链接只显示一次，请只交给你选择的 Agent。";
 "agents.preview" = "查看完整指令";
 "agents.copy" = "复制接入指令";
 "agents.revoke" = "吊销";
 "agents.confirm" = "吊销 Agent 权限？";
-"agents.warning %@" = "「%@」将无法继续访问 OrbiPin。";
+"agents.warning %@" = "「%@」将无法继续访问。已有程序会继续运行，直到你将其停用或删除。";
 "agents.last %@" = "上次使用 %@";
 "agents.created %@" = "接入于 %@";
 "devices.this" = "本机";
@@ -133,3 +133,6 @@
 "card.manage.enable" = "启用自动化";
 "card.manage.automation" = "管理自动化";
 "card.manage.preview" = "预览布局";
+"links.supportShort" = "使用帮助";
+"agents.scope" = "拿到链接的人可以查看你的全部卡片、程序和运行记录，修改或删除程序，并通过程序发送通知。";
+"agents.sharing" = "只分享给你信任的 Agent。其服务商可能处理这些数据。你可以在设置中吊销授权，已创建的程序会继续运行。";

@@ -28,6 +28,7 @@ struct AccountView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.authorizationController) private var authorizationController
     @Environment(\.colorScheme) private var colorScheme
+    @State private var exploring = false
     @State private var signingIn = false
     @State private var failure: String?
 
@@ -73,7 +74,22 @@ struct AccountView: View {
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 10)
+                    Button { exploring = true } label: {
+                        Text("browse", tableName: "Starters")
+                            .font(.headline)
+                            .frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("welcome.examples")
+                    .buttonStyle(.plain)
+                    .foregroundStyle(AppStyle.brand)
+                    .padding(.top, 14)
                     Spacer(minLength: 44)
+                    Text("account.storage")
+                        .font(.footnote)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.bottom, 12)
                     if signingIn {
                         ProgressView("account.signingIn").frame(height: 52)
                     } else {
@@ -83,10 +99,14 @@ struct AccountView: View {
                         .id(colorScheme)
                         .frame(height: 52)
                     }
-                    Link("links.privacy", destination: OrbiPinClient.serviceURL.appending(path: "privacy"))
-                        .font(.footnote)
-                        .frame(minHeight: 44)
-                        .padding(.top, 6)
+                    HStack(spacing: 22) {
+                        Link("links.privacy", destination: OrbiPinClient.serviceURL.appending(path: "privacy"))
+                            .frame(minHeight: 44)
+                        Link("links.supportShort", destination: OrbiPinClient.serviceURL.appending(path: "support"))
+                            .frame(minHeight: 44)
+                    }
+                    .font(.footnote)
+                    .padding(.top, 6)
                 }
                 .frame(maxWidth: 340)
                 .frame(maxWidth: .infinity, minHeight: max(0, bounds.size.height - 68))
@@ -94,6 +114,7 @@ struct AccountView: View {
                 .padding(.vertical, 34)
             }
         }
+        .sheet(isPresented: $exploring) { StarterGallery(session: nil) }
         .alert("account.signInFailed", isPresented: Binding(
             get: { failure != nil }, set: { if !$0 { failure = nil } }
         )) {

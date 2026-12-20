@@ -96,7 +96,15 @@ struct AgentEnrollment: View {
                 } else {
                     TextField("agents.name", text: $name)
                         .textFieldStyle(.roundedBorder).controlSize(.large).focused($focused)
-                        .onSubmit(create)
+                        .onSubmit { focused = false }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("agents.scope")
+                        Text("agents.sharing")
+                            .foregroundStyle(.secondary)
+                        Link("links.privacy", destination: OrbiPinClient.serviceURL.appending(path: "privacy"))
+                    }
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
                     Button(action: create) {
                         if busy { ProgressView().frame(maxWidth: .infinity) }
                         else { Text("agents.generate").frame(maxWidth: .infinity) }
