@@ -5,10 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"io/fs"
 	"log"
 	"net/http"
-	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -21,18 +19,15 @@ import (
 	"github.com/orbipin/orbipin/server/internal/model"
 	"github.com/orbipin/orbipin/server/internal/store"
 	"github.com/orbipin/orbipin/server/internal/view"
-	"github.com/orbipin/orbipin/server/internal/webui"
 	"github.com/orbipin/orbipin/skills"
 )
 
 const apiVersion = "1.0.0"
 
 type Server struct {
-	svc       *core.Service
-	mux       *http.ServeMux
-	webFS     fs.FS
-	indexHTML []byte
-	upgrader  websocket.Upgrader
+	svc      *core.Service
+	mux      *http.ServeMux
+	upgrader websocket.Upgrader
 }
 
 type authInfo struct {
@@ -42,19 +37,9 @@ type authInfo struct {
 }
 
 func New(svc *core.Service) (*Server, error) {
-	webFS, err := webui.Dist()
-	if err != nil {
-		return nil, err
-	}
-	var index []byte
-	if b, err := fs.ReadFile(webFS, "index.html"); err == nil {
-		index = b
-	}
 	srv := &Server{
-		svc:       svc,
-		mux:       http.NewServeMux(),
-		webFS:     webFS,
-		indexHTML: index,
+		svc: svc,
+		mux: http.NewServeMux(),
 		upgrader: websocket.Upgrader{
 			ReadBufferSize:  4096,
 			WriteBufferSize: 4096,
@@ -118,7 +103,6 @@ func (srv *Server) routes() {
 	m.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		srv.writeErr(w, apperr.NotFound("not_found", "unknown API endpoint"))
 	})
-	m.HandleFunc("/", srv.serveSPA)
 }
 
 // JSON helpers ---------------------------------------------------------------
@@ -832,33 +816,4 @@ func (srv *Server) handleDeleteSecret(w http.ResponseWriter, r *http.Request, a 
 		return
 	}
 	w.WriteHeader(204)
-}
-
-// SPA fallback -----------------------------------------------------------------
-
-func (srv *Server) serveSPA(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		srv.writeErr(w, apperr.NotFound("not_found", "not found"))
-		return
-	}
-	clean := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
-	if clean != "" && clean != "." {
-		if f, err := srv.webFS.Open(clean); err == nil {
-			st, statErr := f.Stat()
-			_ = f.Close()
-			if statErr == nil && !st.IsDir() {
-				r2 := r.Clone(r.Context())
-				r2.URL.Path = "/" + clean
-				http.FileServer(http.FS(srv.webFS)).ServeHTTP(w, r2)
-				return
-			}
-		}
-	}
-	if len(srv.indexHTML) == 0 {
-		http.NotFound(w, r)
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
-	_, _ = w.Write(srv.indexHTML)
 }
