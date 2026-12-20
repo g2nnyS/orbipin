@@ -35,6 +35,10 @@ func (srv *Server) handlePatchDevice(w http.ResponseWriter, r *http.Request, a *
 		return
 	}
 	id := r.PathValue("id")
+	if body.IsAdmin != nil && srv.svc.Store.Hosted() {
+		srv.writeErr(w, apperr.BadRequest("invalid_patch", "account devices have a fixed role"))
+		return
+	}
 	if (body.Name == nil) == (body.IsAdmin == nil) {
 		srv.writeErr(w, apperr.BadRequest("invalid_patch", "specify either name or isAdmin"))
 		return

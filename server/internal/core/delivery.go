@@ -210,3 +210,7 @@ func (d *dispatcher) deliver(ctx context.Context, deviceID string, sf *model.Sur
 	d.record(model.Event{Type: "delivery", Level: level, DeviceID: &deviceID, SurfaceID: &sf.ID, ProgramID: sf.ProgramID, Message: kind + " " + status, Data: mustJSON(data)})
 	return sendErr
 }
+
+// DrainDelivery is called by the shared hosted dispatcher. The local mode
+// uses its own RunDelivery loop.
+func (s *Service) DrainDelivery(ctx context.Context) { s.delivery.drain(ctx) }

@@ -14,7 +14,7 @@ import (
 func (srv *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	raw := bearerFromHeader(r)
 	legacyQuery := raw == ""
-	if legacyQuery {
+	if legacyQuery && !srv.svc.Store.Hosted() {
 		raw = r.URL.Query().Get("token")
 	}
 	a, err := srv.resolveToken(raw)

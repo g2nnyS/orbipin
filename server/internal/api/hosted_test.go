@@ -1,0 +1,137 @@
+package api_test
+
+import (
+	"context"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/orbipin/orbipin/server/internal/api"
+	"github.com/orbipin/orbipin/server/internal/apns"
+	"github.com/orbipin/orbipin/server/internal/appleid"
+	"github.com/orbipin/orbipin/server/internal/runtime"
+	"github.com/orbipin/orbipin/server/internal/store"
+)
+
+type fakeApple struct{}
+
+func (fakeApple) Verify(_ context.Context, p appleid.Proof) (appleid.Identity, error) {
+	if p.AuthorizationCode != "fixture" || p.IdentityToken == "" {
+		return appleid.Identity{}, appleid.ErrProof
+	}
+	return appleid.Identity{Subject: p.IdentityToken, ClientID: "com.orbipin.app"}, nil
+}
+
+// This fake identity provider exists only in the test binary. Run with
+// ORBIPIN_TEST_SOCKET to cover the production gVisor path as well.
+func TestHostedAccounts(t *testing.T) {
+	dsn := os.Getenv("ORBIPIN_TEST_POSTGRES")
+	if dsn == "" {
+		t.Skip("requires temporary Postgres")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	pg, err := store.OpenPostgres(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pg.Close()
+	v, err := store.NewVault(make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pg.UseVault(v)
+	rt := runtime.New()
+	if sock := os.Getenv("ORBIPIN_TEST_SOCKET"); sock != "" {
+		rt = runtime.NewIsolated(sock)
+	}
+	push, _ := apns.New(apns.Config{})
+	app := api.NewHosted(pg, fakeApple{}, nil, push, rt, "https://orbipin.oines.dev")
+	e := &testEnv{t: t, httpSrv: httptest.NewServer(app)}
+	defer e.httpSrv.Close()
+	done := make(chan struct{})
+	go func() { defer close(done); app.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+	const login = "/api/v1/auth/apple"
+	proof := func(user string) map[string]any {
+		nonce := e.mustStatus(200, "POST", login+"/challenge", "", nil)["nonce"]
+		return map[string]any{"nonce": nonce, "identityToken": user, "authorizationCode": "fixture", "device": map[string]any{"name": "Phone", "platform": "ios", "capabilities": map[string]bool{"widgets": true}}}
+	}
+	signIn := func(user string) (string, string) {
+		body := proof(user)
+		resp := e.mustStatus(200, "POST", login, "", body)
+		if resp["device"].(map[string]any)["isAdmin"] != true {
+			t.Fatal("not a management device")
+		}
+		e.mustStatus(401, "POST", login, "", body)
+		return resp["managementToken"].(string), resp["token"].(string)
+	}
+	userA, userB := store.NewID("alice"), store.NewID("bob")
+	manager, widget := signIn(userA)
+	other, otherWidget := signIn(userB)
+	e.mustStatus(403, "GET", "/api/v1/devices", widget, nil)
+	e.mustStatus(404, "POST", "/api/v1/pairing-codes", manager, nil)
+	makeAgent := func(token string) map[string]any {
+		return e.mustStatus(201, "POST", "/api/v1/tokens", token, map[string]string{"name": "Helper"})
+	}
+	created := makeAgent(manager)
+	agent := created["token"].(string)
+	if status, _ := e.raw("GET", "/s/"+agent+"/SKILL.md", "", nil); status != 200 {
+		t.Fatalf("skill %d", status)
+	}
+	input := map[string]any{"name": "counter", "source": counterSource, "permissions": map[string]bool{"state": true, "surfaces": true}, "triggers": []any{map[string]any{"kind": "webhook"}, map[string]any{"kind": "action", "config": map[string]string{"actionId": "inc"}}}}
+	program := e.mustStatus(201, "POST", "/api/v1/programs", agent, input)
+	path := "/api/v1/programs/" + program["id"].(string)
+	e.mustStatus(404, "GET", path, other, nil)
+	e.mustStatus(201, "POST", "/api/v1/programs", other, input)
+	e.mustStatus(202, "POST", path+"/run", agent, nil)
+	const state = "/api/v1/device/state"
+	waitFor := func(minVersion float64) string {
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			rows := e.mustStatus(200, "GET", state, widget, nil)["surfaces"].([]any)
+			if len(rows) > 0 {
+				s := rows[0].(map[string]any)
+				if s["version"].(float64) >= minVersion {
+					return s["id"].(string)
+				}
+			}
+			time.Sleep(45 * time.Millisecond)
+		}
+		events := e.mustStatus(200, "GET", "/api/v1/events", agent, nil)
+		t.Fatalf("no version %v: %v", minVersion, events["events"])
+		return ""
+	}
+	sf := waitFor(1)
+	e.mustStatus(202, "POST", "/api/v1/actions", widget, map[string]string{"surfaceId": sf, "actionId": "inc", "requestId": "once"})
+	waitFor(2)
+	for _, trig := range program["triggers"].([]any) {
+		if u, ok := trig.(map[string]any)["webhookUrl"].(string); ok && u != "" {
+			e.mustStatus(202, "POST", strings.TrimPrefix(u, "https://orbipin.oines.dev"), "", nil)
+		}
+	}
+	waitFor(3)
+	if len(e.mustStatus(200, "GET", state, otherWidget, nil)["surfaces"].([]any)) != 0 {
+		t.Fatal("cross-account data")
+	}
+	second, secondWidget := signIn(userA)
+	if len(e.mustStatus(200, "GET", state, secondWidget, nil)["surfaces"].([]any)) != 1 {
+		t.Fatal("missing sync")
+	}
+	e.mustStatus(204, "DELETE", "/api/v1/tokens/"+created["id"].(string), second, nil)
+	e.mustStatus(401, "GET", path, agent, nil)
+	if status, _ := e.raw("GET", "/s/"+agent+"/SKILL.md", "", nil); status != 404 {
+		t.Fatal("revoked skill")
+	}
+	e.mustStatus(204, "DELETE", "/api/v1/device/self", widget, nil)
+	e.mustStatus(401, "GET", path, manager, nil)
+	e.mustStatus(403, "DELETE", "/api/v1/account", second, proof(userB))
+	e.mustStatus(204, "DELETE", "/api/v1/account", second, proof(userA))
+	e.mustStatus(401, "GET", state, secondWidget, nil)
+	e.mustStatus(200, "GET", state, otherWidget, nil)
+	e.mustStatus(204, "DELETE", "/api/v1/device/self", otherWidget, nil)
+	other, _ = signIn(userB)
+	e.mustStatus(204, "DELETE", "/api/v1/account", other, proof(userB))
+}

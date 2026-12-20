@@ -11,6 +11,7 @@ import (
 const apiVersion = "1.1.0"
 
 type Server struct {
+	writes                        window
 	workspaceID                   string
 	identities                    identityResolver
 	invitationBudget, setupBudget pairBudget
@@ -48,7 +49,9 @@ func (srv *Server) routes() {
 	m.HandleFunc("GET /skill.md", srv.handleSkill)
 	m.HandleFunc("GET /SKILL.md", srv.handleSkill)
 	m.HandleFunc("GET /api/v1/skill", srv.handleSkillJSON)
-	m.HandleFunc("POST /api/v1/pair", srv.handlePair)
+	if !srv.svc.Store.Hosted() {
+		m.HandleFunc("POST /api/v1/pair", srv.handlePair)
+	}
 	m.HandleFunc("POST /api/v1/hooks/{key}", srv.handleWebhook)
 	m.HandleFunc("GET /api/v1/ws", srv.handleWS)
 
@@ -76,7 +79,9 @@ func (srv *Server) routes() {
 
 	m.HandleFunc("GET /api/v1/events", srv.auth(agentOrAdmin, srv.handleListEvents))
 
-	m.HandleFunc("POST /api/v1/pairing-codes", srv.auth(adminOnly, srv.handleCreatePairingCode))
+	if !srv.svc.Store.Hosted() {
+		m.HandleFunc("POST /api/v1/pairing-codes", srv.auth(adminOnly, srv.handleCreatePairingCode))
+	}
 	m.HandleFunc("GET /api/v1/devices", srv.auth(adminOnly, srv.handleListDevices))
 	m.HandleFunc("PATCH /api/v1/devices/{id}", srv.auth(adminOnly, srv.handlePatchDevice))
 	m.HandleFunc("DELETE /api/v1/devices/{id}", srv.auth(adminOnly, srv.handleDeleteDevice))
