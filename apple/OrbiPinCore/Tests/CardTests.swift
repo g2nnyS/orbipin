@@ -127,6 +127,61 @@ final class CardTests: XCTestCase {
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer device")
     }
 
+    func testDenseWidgetPrefersWhitespaceAndProtectsControlFrames() throws {
+        let text = TextNode(text: "Sample", style: .caption, maxLines: 2)
+        let cell = ViewNode(kind: .text(text), frame: FrameSpec(width: .points(64), height: .points(60)), padding: 4)
+        let row = ViewNode(kind: .hstack(HStackNode(gap: 8, children: Array(repeating: cell, count: 4))))
+        let actions = [
+            ViewNode(kind: .button(ButtonNode(label: "Next", actionId: "go", params: ["step": "1"])),
+                     frame: FrameSpec(width: .points(72), height: .points(48))),
+            ViewNode(kind: .toggle(ToggleNode(label: "Pinned", isOn: true, actionId: "pin")),
+                     frame: FrameSpec(width: .points(125), height: .points(48)))
+        ]
+        let footer = ViewNode(kind: .hstack(HStackNode(gap: 8, children: actions)))
+        let root = ViewNode(kind: .vstack(VStackNode(gap: 8, children: [row, row, footer])))
+
+        let roomy = CompactLayout.widgetCandidates(root, width: 280, allowTightening: true)
+        XCTAssertEqual(roomy.first, root)
+        let tight = CompactLayout.widgetCandidates(root, width: 270, allowTightening: true)
+        let first = try XCTUnwrap(tight.first?.kind.children.first?.kind.children.first)
+        XCTAssertEqual(first.common.frame, cell.common.frame)
+        XCTAssertLessThan(first.common.padding ?? 0, 4)
+
+        let narrow = CompactLayout.widgetCandidates(root, width: 250, allowTightening: true)
+        XCTAssertEqual(narrow.count, 2)
+        for candidate in narrow {
+            let rows = candidate.kind.children
+            XCTAssertEqual(rows.count, 3)
+            XCTAssertEqual(rows.last, footer)
+            for row in rows.dropLast() {
+                guard case .hstack(let stack) = row.kind else { return XCTFail("Missing row") }
+                XCTAssertEqual(stack.children.count, 4)
+                for node in stack.children {
+                    guard case .points(let width) = node.common.frame?.width else { return XCTFail("Missing width") }
+                    XCTAssertLessThanOrEqual(width * 4 + stack.resolvedGap * 3, 250)
+                    XCTAssertEqual(node.kind, cell.kind)
+                }
+            }
+        }
+        let final = try XCTUnwrap(narrow.last?.kind.children.first?.kind.children.first)
+        XCTAssertEqual(final.common.frame?.height, .points(54))
+        XCTAssertTrue(CompactLayout.widgetCandidates(root, width: 130, allowTightening: true).isEmpty)
+        XCTAssertTrue(CompactLayout.widgetCandidates(root, width: 250, allowTightening: false).isEmpty)
+        XCTAssertEqual(CompactLayout(root).actionSummary(title: "Actions")?.kind.children.dropFirst().map { $0 }, actions)
+    }
+
+    func testCompactSummarySkipsWhitespaceFillers() throws {
+        let nodes = [" ", "Heading", "\n", "Value"].map { ViewNode(kind: .text(TextNode(text: $0))) }
+        let compact = CompactLayout(ViewNode(kind: .vstack(VStackNode(children: nodes))))
+        let summary = compact.summary(title: "Untitled", includeControl: true)
+        let labels = summary.kind.children.compactMap { node -> String? in
+            if case .text(let text) = node.kind { return text.text }
+            return nil
+        }
+        XCTAssertEqual(labels, ["Heading", "Value"])
+        XCTAssertNil(compact.actionSummary(title: "Actions"))
+    }
+
     func testCompactLayoutUsesSingleSymbolAndLiveMetricAndKeepsAction() throws {
         let button = ButtonNode(label: "Update", actionId: "refresh", params: ["key": "value"])
         let document = ViewDocument(root: ViewNode(kind: .vstack(VStackNode(children: [

@@ -10,6 +10,7 @@ public struct OrbiPinFittingView: View {
     private let surfaceId: String
     private let interaction: OrbiPinInteraction
     private let context: OrbiRenderContext
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     public init(
         document: ViewDocument, variant: ViewVariant, title: String, surfaceId: String,
@@ -38,16 +39,33 @@ public struct OrbiPinFittingView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.78)
                     .accessibilityLabel(Text(verbatim: title))
-            } else {
-                ViewThatFits(in: .vertical) {
-                    render(node)
-                    render(CompactLayout(node).summary(title: title, includeControl: true))
-                    Text(verbatim: title)
-                        .font(.headline)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.8)
+            } else if variant == .widgetLarge || variant == .widgetExtraLarge {
+                GeometryReader { bounds in
+                    let candidates = CompactLayout.widgetCandidates(
+                        node, width: Int(bounds.size.width), allowTightening: !typeSize.isAccessibilitySize
+                    )
+                    fitting(node, candidates: candidates)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
+            } else {
+                fitting(node, candidates: [node])
             }
+        }
+    }
+
+    private func fitting(_ node: ViewNode, candidates: [ViewNode]) -> some View {
+        let compact = CompactLayout(node)
+        return ViewThatFits(in: .vertical) {
+            ForEach(candidates.indices, id: \.self) { index in render(candidates[index]) }
+            if variant == .widgetLarge || variant == .widgetExtraLarge,
+               let actions = compact.actionSummary(title: title) {
+                render(actions)
+            }
+            render(compact.summary(title: title, includeControl: true))
+            Text(verbatim: title)
+                .font(.headline)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
         }
     }
 
