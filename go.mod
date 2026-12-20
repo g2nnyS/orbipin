@@ -10,6 +10,7 @@ require (
 	github.com/gorilla/websocket v1.5.3
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/mattn/go-isatty v0.0.24
+	golang.org/x/image v0.45.0
 	modernc.org/sqlite v1.64.0
 )
 
