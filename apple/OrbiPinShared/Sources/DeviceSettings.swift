@@ -20,6 +20,14 @@ struct DeviceSettings: View {
             if let client = session.management {
                 managementLinks(client)
             }
+            Section {
+                Link(destination: OrbiPinClient.serviceURL.appending(path: "support")) {
+                    Label("links.support", systemImage: "questionmark.circle")
+                }
+                Link(destination: OrbiPinClient.serviceURL.appending(path: "privacy")) {
+                    Label("links.privacy", systemImage: "hand.raised")
+                }
+            }
             Section("account.title") {
                 Button("account.signOut", role: .destructive) { confirmingSignOut = true }
                 if session.management != nil {

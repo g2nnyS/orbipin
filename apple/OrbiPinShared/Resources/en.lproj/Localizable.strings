@@ -5,6 +5,8 @@
 "account.storage" = "Couldn’t save this sign-in securely. Unlock your device and try again.";
 "account.retryLater" = "Too many attempts. Try again later.";
 "account.unavailable" = "OrbiPin is temporarily unavailable. Try again later.";
+"links.privacy" = "Privacy Policy";
+"links.support" = "Support and Feedback";
 "account.title" = "Account";
 "account.signOut" = "Sign Out";
 "account.signOutTitle" = "Sign out on this device?";

@@ -83,6 +83,10 @@ struct AccountView: View {
                         .id(colorScheme)
                         .frame(height: 52)
                     }
+                    Link("links.privacy", destination: OrbiPinClient.serviceURL.appending(path: "privacy"))
+                        .font(.footnote)
+                        .frame(minHeight: 44)
+                        .padding(.top, 6)
                 }
                 .frame(maxWidth: 340)
                 .frame(maxWidth: .infinity, minHeight: max(0, bounds.size.height - 68))

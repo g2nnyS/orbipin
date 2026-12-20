@@ -5,6 +5,8 @@
 "account.storage" = "无法安全保存登录信息。请解锁设备后重试。";
 "account.retryLater" = "尝试次数过多，请稍后重试。";
 "account.unavailable" = "OrbiPin 暂时无法使用，请稍后重试。";
+"links.privacy" = "隐私政策";
+"links.support" = "支持与反馈";
 "account.title" = "账号";
 "account.signOut" = "退出登录";
 "account.signOutTitle" = "退出本机登录？";
