@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	_ "embed"
 	"errors"
 	"fmt"
 	"strings"
@@ -22,18 +21,6 @@ type Postgres struct {
 	retention    retentionCursor
 	widgetPolicy billing.WidgetPolicy
 }
-
-//go:embed postgres.sql
-var initialSchema string
-
-//go:embed postgres_retention.sql
-var retentionSchema string
-
-//go:embed postgres_push.sql
-var pushOwnership string
-
-//go:embed postgres_notifications.sql
-var notificationSchema string
 
 func OpenPostgres(ctx context.Context, dsn string) (*Postgres, error) {
 	if strings.TrimSpace(dsn) == "" {
@@ -60,78 +47,6 @@ func OpenPostgres(ctx context.Context, dsn string) (*Postgres, error) {
 }
 
 func (p *Postgres) Close() error { return p.pool.Close() }
-
-func (p *Postgres) migrate(ctx context.Context) error {
-	tx, err := p.pool.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	var bypass bool
-	if err = tx.QueryRowContext(ctx, "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname=current_user").Scan(&bypass); err != nil {
-		return err
-	}
-	if bypass {
-		return errors.New("database role must not have SUPERUSER or BYPASSRLS")
-	}
-	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtext('orbipin.schema'))"); err != nil {
-		return err
-	}
-	if _, err = tx.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS orbipin_migrations(version integer PRIMARY KEY)"); err != nil {
-		return err
-	}
-	var version int
-	if err = tx.QueryRowContext(ctx, "SELECT coalesce(max(version),0) FROM orbipin_migrations").Scan(&version); err != nil {
-		return err
-	}
-	migrations := []string{initialSchema, retentionSchema}
-	if version < 0 || version > len(migrations) {
-		return fmt.Errorf("unsupported PostgreSQL schema version %d", version)
-	}
-	for version < len(migrations) {
-		if _, err = tx.ExecContext(ctx, migrations[version]); err != nil {
-			return fmt.Errorf("apply migration %d: %w", version+1, err)
-		}
-		version++
-		if _, err = tx.ExecContext(ctx, "INSERT INTO orbipin_migrations VALUES($1)", version); err != nil {
-			return err
-		}
-	}
-	// A compatible addition to schema 2. Keep enforcing exclusive ownership
-	// inside PostgreSQL even if an older application binary is restored.
-	var hasPushGuard bool
-	if err = tx.QueryRowContext(ctx, "SELECT to_regprocedure('public.orbipin_claim_push_route()') IS NOT NULL").Scan(&hasPushGuard); err != nil {
-		return err
-	}
-	if !hasPushGuard {
-		if _, err = tx.ExecContext(ctx, pushOwnership); err != nil {
-			return fmt.Errorf("protect push routes: %w", err)
-		}
-	}
-	// Additive schema-2 change. Older releases can still open the database.
-	var installed bool
-	if err = tx.QueryRowContext(ctx, "SELECT to_regclass('public.notification_outbox') IS NOT NULL").Scan(&installed); err != nil {
-		return err
-	}
-	if !installed {
-		if _, err = tx.ExecContext(ctx, notificationSchema); err != nil {
-			return fmt.Errorf("install notification outbox: %w", err)
-		}
-	}
-	// An additive column inherits the programs table's forced row security.
-	// Avoid taking a DDL lock at every subsequent start.
-	var hasMetadata bool
-	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pg_attribute
-       WHERE attrelid='public.programs'::regclass AND attname='metadata' AND NOT attisdropped)`).Scan(&hasMetadata); err != nil {
-		return err
-	}
-	if !hasMetadata {
-		if _, err = tx.ExecContext(ctx, "ALTER TABLE programs ADD COLUMN metadata TEXT NOT NULL DEFAULT '{}'"); err != nil {
-			return fmt.Errorf("install program metadata: %w", err)
-		}
-	}
-	return tx.Commit()
-}
 
 func (p *Postgres) scoped(id string) *Store {
 	return &Store{
