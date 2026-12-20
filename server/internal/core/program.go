@@ -74,15 +74,23 @@ func (s *Service) programPatch(in model.ProgramInput, now int64) (store.UpdatePr
 }
 
 func (s *Service) CreateProgram(in model.ProgramInput) (*model.ProgramDetail, error) {
+	data, err := s.prepareProgram(in)
+	if err != nil {
+		return nil, err
+	}
+	return s.programResult(s.Store.CreateProgram(data))
+}
+
+func (s *Service) prepareProgram(in model.ProgramInput) (store.CreateProgramData, error) {
 	if in.Name == nil {
-		return nil, apperr.BadRequest("invalid_name", "name is required")
+		return store.CreateProgramData{}, apperr.BadRequest("invalid_name", "name is required")
 	}
 	if in.Source == nil {
-		return nil, apperr.BadRequest("invalid_source", "source is required")
+		return store.CreateProgramData{}, apperr.BadRequest("invalid_source", "source is required")
 	}
 	patch, err := s.programPatch(in, s.now())
 	if err != nil {
-		return nil, err
+		return store.CreateProgramData{}, err
 	}
 	data := store.CreateProgramData{Name: *patch.Name, Source: *patch.Source, Permissions: model.DefaultPermissions(), Enabled: true}
 	if patch.Enabled != nil {
@@ -94,7 +102,7 @@ func (s *Service) CreateProgram(in model.ProgramInput) (*model.ProgramDetail, er
 	if patch.Triggers != nil {
 		data.Triggers = *patch.Triggers
 	}
-	return s.programResult(s.Store.CreateProgram(data))
+	return data, nil
 }
 
 func (s *Service) UpdateProgram(id string, in model.ProgramInput) (*model.ProgramDetail, error) {
@@ -106,30 +114,31 @@ func (s *Service) UpdateProgram(id string, in model.ProgramInput) (*model.Progra
 }
 
 func (s *Service) programResult(detail *model.ProgramDetail, err error) (*model.ProgramDetail, error) {
+	if err != nil {
+		return nil, programError(err)
+	}
+	s.broadcastProgram(detail.ID, detail.LatestVersion)
+	return detail, nil
+}
+
+func programError(err error) error {
 	switch {
 	case errors.Is(err, store.ErrTriggerLimit):
-		return nil, apperr.New(400, "trigger_limit", err.Error())
+		return apperr.New(400, "trigger_limit", err.Error())
 	case errors.Is(err, store.ErrIntervalLimit):
-		return nil, apperr.New(400, "invalid_trigger", err.Error())
+		return apperr.New(400, "invalid_trigger", err.Error())
 	case errors.Is(err, store.ErrProgramLimit):
-		return nil, apperr.New(409, "program_limit", err.Error())
+		return apperr.New(409, "program_limit", err.Error())
 	case errors.Is(err, store.ErrScheduleLimit):
-		return nil, apperr.New(409, "schedule_limit", err.Error())
+		return apperr.New(409, "schedule_limit", err.Error())
+	case errors.Is(err, store.ErrProgramNotFound):
+		return apperr.NotFound("program_not_found", "program not found")
+	case errors.Is(err, store.ErrProgramChanged):
+		return apperr.Conflict("version_changed", "program was edited by another client")
+	case errors.Is(err, store.ErrNameTaken):
+		return apperr.Conflict("name_taken", "program name already exists")
 	}
-	if errors.Is(err, store.ErrProgramNotFound) {
-		return nil, apperr.NotFound("program_not_found", "program not found")
-	}
-	if errors.Is(err, store.ErrProgramChanged) {
-		return nil, apperr.Conflict("version_changed", "program was edited by another client")
-	}
-	if errors.Is(err, store.ErrNameTaken) {
-		return nil, apperr.Conflict("name_taken", "program name already exists")
-	}
-	if err != nil {
-		return nil, err
-	}
-	s.broadcastProgram(detail)
-	return detail, nil
+	return err
 }
 
 func (s *Service) DeleteProgram(id string) error {

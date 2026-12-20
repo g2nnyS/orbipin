@@ -33,41 +33,47 @@ type UpdateProgramData struct {
 }
 
 func (s *Store) CreateProgram(d CreateProgramData) (*model.ProgramDetail, error) {
-	now := model.NowMs()
-	perms := d.Permissions.Normalize()
-	permsJSON, _ := json.Marshal(perms)
 	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
 	id := NewID("prg")
-	if _, err := tx.Exec(`INSERT INTO programs(id, name, enabled, permissions, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?)`,
-		id, d.Name, boolInt(d.Enabled), string(permsJSON), now, now); err != nil {
-		if strings.Contains(strings.ToLower(err.Error()), "unique") {
-			return nil, ErrNameTaken
-		}
-		return nil, err
-	}
-	if _, err := tx.Exec(`INSERT INTO program_versions(id, program_id, version, source, permissions, created_at) VALUES(?, ?, 1, ?, ?, ?)`,
-		NewID("prv"), id, d.Source, string(permsJSON), now); err != nil {
-		return nil, err
-	}
-	if s.hosted && len(d.Triggers) > MaxTriggers {
-		return nil, ErrTriggerLimit
-	}
-	for _, spec := range d.Triggers {
-		if err := insertTrigger(tx, id, spec, now); err != nil {
-			return nil, err
-		}
-	}
-	if err := tx.checkProgramLimits(id, true); err != nil {
+	if err := tx.insertProgram(id, NewID("prv"), d); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	return s.GetProgramDetail(id)
+}
+
+func (tx *transaction) insertProgram(id, versionID string, d CreateProgramData) error {
+	now := model.NowMs()
+	permsJSON, _ := json.Marshal(d.Permissions.Normalize())
+	if _, err := tx.Exec(`INSERT INTO programs(id, name, enabled, permissions, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?)`,
+		id, d.Name, boolInt(d.Enabled), string(permsJSON), now, now); err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "unique") {
+			return ErrNameTaken
+		}
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO program_versions(id, program_id, version, source, permissions, created_at) VALUES(?, ?, 1, ?, ?, ?)`,
+		versionID, id, d.Source, string(permsJSON), now); err != nil {
+		return err
+	}
+	if tx.db.scope != "" && len(d.Triggers) > MaxTriggers {
+		return ErrTriggerLimit
+	}
+	for _, spec := range d.Triggers {
+		if err := insertTrigger(tx, id, spec, now); err != nil {
+			return err
+		}
+	}
+	if err := tx.checkProgramLimits(id, true); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (s *Store) UpdateProgram(id string, d UpdateProgramData) (*model.ProgramDetail, error) {

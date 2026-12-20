@@ -67,9 +67,9 @@ func (s *Service) broadcastSurface(sf *model.Surface, ended bool) {
 	s.Bus.Publish(map[string]any{"type": typ, "surface": sf})
 }
 
-func (s *Service) broadcastProgram(p *model.ProgramDetail) {
+func (s *Service) broadcastProgram(id string, version int) {
 	s.cardsChanged()
-	s.Bus.Publish(map[string]any{"type": "program.updated", "program": map[string]any{"id": p.ID, "latestVersion": p.LatestVersion}})
+	s.Bus.Publish(map[string]any{"type": "program.updated", "program": map[string]any{"id": id, "latestVersion": version}})
 }
 
 func (s *Service) broadcastDevice(d *model.Device) {
