@@ -22,7 +22,7 @@ public final class OrbiPinWebSocket {
             var attempt = 0
             while !Task.isCancelled && self != nil {
                 self?.onStateChange?(.connecting)
-                let session = URLSession(configuration: .ephemeral)
+                let session = URLSession(configuration: .ephemeral, delegate: DeviceEndpointPolicy.shared, delegateQueue: nil)
                 let connection = session.webSocketTask(with: request)
                 self?.task = connection
                 connection.resume()

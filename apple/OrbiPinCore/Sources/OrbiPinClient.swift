@@ -202,7 +202,7 @@ public final class OrbiPinClient: @unchecked Sendable {
 }
 
 /// Neither Apple proofs nor API credentials should follow redirects.
-private final class DeviceEndpointPolicy: NSObject, URLSessionTaskDelegate {
+final class DeviceEndpointPolicy: NSObject, URLSessionTaskDelegate {
     static let shared = DeviceEndpointPolicy()
 
     func urlSession(

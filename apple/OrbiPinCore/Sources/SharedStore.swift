@@ -4,9 +4,9 @@ import Foundation
 /// Preferences contain cached content and a device ID, never a bearer token.
 public final class SharedStore: @unchecked Sendable {
     public static let appGroupIdentifier = "group.com.orbipin.app"
-    public static let shared = SharedStore(
+    public static let shared: SharedStore = SharedStore(
         defaults: UserDefaults(suiteName: appGroupIdentifier) ?? .standard,
-        credentials: CredentialKeychain(.device)
+        credentials: CredentialKeychain(.device), images: .shared
     )
 
     private enum Keys {
@@ -23,8 +23,10 @@ public final class SharedStore: @unchecked Sendable {
     private let lock = NSLock()
 
     private let credentials: CredentialStore
+    private let images: ImageCache?
 
-    init(defaults: UserDefaults, credentials: CredentialStore) {
+    init(defaults: UserDefaults, credentials: CredentialStore, images: ImageCache? = nil) {
+        self.images = images
         self.defaults = defaults
         self.credentials = credentials
     }
@@ -154,6 +156,7 @@ public final class SharedStore: @unchecked Sendable {
 
     public func clearAll() {
         clearCredentials()
+        images?.clear()
         lock.lock()
         defer { lock.unlock() }
         defaults.removeObject(forKey: Keys.surfaces)

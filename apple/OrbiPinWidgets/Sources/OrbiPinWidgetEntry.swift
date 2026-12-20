@@ -34,10 +34,15 @@ struct OrbiPinTimelineProvider: AppIntentTimelineProvider {
     }
 
     func timeline(for configuration: OrbiPinWidgetConfigurationIntent, in context: Context) async -> Timeline<OrbiPinWidgetEntry> {
+        let deviceID = SharedStore.shared.deviceId
         let entry = await loadEntry(targetId: configuration.surface?.id, timeout: 6)
-        if let surface = entry.surface {
+        if let deviceID, let surface = entry.surface {
             // Widgets cannot load remote images asynchronously; prefetch into the shared cache.
-            await ImageCache.shared.prefetch(urls: surface.view.imageURLs(), timeout: 2.5)
+            await ImageCache.shared.prefetch(urls: surface.view.imageURLs(), deviceID: deviceID, timeout: 2.5)
+        }
+        if SharedStore.shared.deviceId != deviceID {
+            let empty = OrbiPinWidgetEntry(date: Date(), surface: nil, status: .signedOut)
+            return Timeline(entries: [empty], policy: .after(Date().addingTimeInterval(60)))
         }
         let next = Date().addingTimeInterval(15 * 60)
         if let expiry = entry.surface?.expiresAtDate, expiry < next {

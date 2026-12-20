@@ -16,12 +16,22 @@ public typealias PlatformImage = NSImage
 /// shared App Group container and render from this cache; WidgetKit and Live Activities
 /// cannot load remote images asynchronously.
 public final class ImageCache: @unchecked Sendable {
-    public static let shared = ImageCache()
+    public static let shared: ImageCache = ImageCache(device: { currentDeviceID() })
+
+    private static func currentDeviceID() -> String? { SharedStore.shared.deviceId }
 
     public let directory: URL
     private let lock = NSLock()
+    private let device: @Sendable () -> String?
+    private let session: URLSession
 
-    public init(directory: URL? = nil) {
+    init(directory: URL? = nil, device: @escaping @Sendable () -> String?) {
+        self.device = device
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = nil
+        configuration.urlCache = nil
+        configuration.urlCredentialStorage = nil
+        session = URLSession(configuration: configuration)
         if let directory {
             self.directory = directory
         } else {
@@ -33,60 +43,70 @@ public final class ImageCache: @unchecked Sendable {
         try? FileManager.default.createDirectory(at: self.directory, withIntermediateDirectories: true)
     }
 
-    public func fileURL(for urlString: String) -> URL {
-        let digest = SHA256.hash(data: Data(urlString.utf8))
+    func fileURL(for urlString: String, deviceID: String) -> URL {
+        // Two accounts can use the same URL for different content.
+        let digest = SHA256.hash(data: Data((deviceID + "\0" + urlString).utf8))
             .map { String(format: "%02x", $0) }
             .joined()
         return directory.appendingPathComponent(digest).appendingPathExtension("img")
     }
 
+    func clear() {
+        lock.withLock {
+            let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            for file in files ?? [] where file.pathExtension == "img" {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
+    }
+
     public func cachedImage(for urlString: String) -> PlatformImage? {
-        lock.lock()
-        let fileURL = self.fileURL(for: urlString)
-        lock.unlock()
-        guard let data = try? Data(contentsOf: fileURL) else { return nil }
+        guard let id = device(),
+              let data = try? Data(contentsOf: fileURL(for: urlString, deviceID: id)),
+              device() == id else { return nil }
         return PlatformImage(data: data)
     }
 
-    @discardableResult
-    public func store(_ data: Data, for urlString: String, maxPixelSize: Int = 600) -> PlatformImage? {
-        guard let downscaled = Self.downscale(data, maxPixelSize: maxPixelSize) else { return nil }
-        guard let encoded = Self.encodePNG(downscaled) else { return nil }
-        lock.lock()
-        let fileURL = self.fileURL(for: urlString)
-        try? encoded.write(to: fileURL, options: .atomic)
-        lock.unlock()
-        return PlatformImage(data: encoded)
+    public func load(_ urlString: String, timeout: TimeInterval = 5) async -> PlatformImage? {
+        guard let id = device(),
+              let url = URL(string: urlString), url.scheme?.lowercased() == "https",
+              url.host != nil, url.user == nil, url.password == nil else { return nil }
+        if let image = cachedImage(for: urlString) { return image }
+        var request = URLRequest(url: url, timeoutInterval: timeout)
+        request.setValue("image/*", forHTTPHeaderField: "Accept")
+        do {
+            let (bytes, response) = try await session.bytes(for: request, delegate: DeviceEndpointPolicy.shared)
+            defer { bytes.task.cancel() }
+            let limit = 4 * 1024 * 1024
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                  response.expectedContentLength <= limit else { return nil }
+            var data = Data()
+            for try await byte in bytes {
+                guard data.count < limit else { return nil }
+                data.append(byte)
+            }
+            guard !Task.isCancelled, let image = Self.downscale(data, maxPixelSize: 600),
+                  let encoded = Self.encodePNG(image) else { return nil }
+            return lock.withLock {
+                guard device() == id else { return nil }
+                try? encoded.write(to: fileURL(for: urlString, deviceID: id), options: .atomic)
+                return PlatformImage(data: encoded)
+            }
+        } catch {
+            return nil
+        }
     }
 
-    /// Downloads and caches remote images in parallel. Best-effort: failures are ignored
-    /// and renderers fall back to a placeholder.
-    public func prefetch(urls: [String], timeout: TimeInterval = 3, maxCount: Int = 6) async {
-        var candidates: [String] = []
+    /// A widget may have been signed out while the timeline was loading.
+    public func prefetch(urls: [String], deviceID: String, timeout: TimeInterval = 3, maxCount: Int = 6) async {
         var seen = Set<String>()
-        for url in urls {
-            guard seen.insert(url).inserted else { continue }
-            guard url.hasPrefix("https://") || url.hasPrefix("http://") else { continue }
-            if cachedImage(for: url) != nil { continue }
-            candidates.append(url)
-            if candidates.count >= maxCount { break }
-        }
-        guard !candidates.isEmpty else { return }
         await withTaskGroup(of: Void.self) { group in
-            for urlString in candidates {
-                group.addTask { [weak self] in
-                    guard let self, let url = URL(string: urlString) else { return }
-                    var request = URLRequest(url: url)
-                    request.timeoutInterval = timeout
-                    request.setValue("image/*", forHTTPHeaderField: "Accept")
-                    guard let (data, response) = try? await URLSession.shared.data(for: request),
-                          data.count <= 4 * 1024 * 1024,
-                          let http = response as? HTTPURLResponse,
-                          (200..<300).contains(http.statusCode) else { return }
-                    _ = self.store(data, for: urlString)
+            for url in urls where seen.count < maxCount && seen.insert(url).inserted {
+                group.addTask {
+                    guard self.device() == deviceID else { return }
+                    _ = await self.load(url, timeout: timeout)
                 }
             }
-            await group.waitForAll()
         }
     }
 

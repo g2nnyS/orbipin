@@ -224,14 +224,12 @@ struct NodeView: View {
             case .url(let urlString):
                 if let cached = ImageCache.shared.cachedImage(for: urlString) {
                     styledImage(platformImage(cached), fit: image.resolvedFit)
-                } else if env.capabilities.asyncImageLoading, let url = URL(string: urlString) {
-                    AsyncImage(url: url) { phase in
-                        if let loaded = phase.image {
-                            loaded.resizable().aspectRatio(contentMode: image.resolvedFit == .fill ? .fill : .fit)
-                        } else {
-                            imagePlaceholder
-                        }
+                } else if env.capabilities.asyncImageLoading {
+                    RemoteImage(url: urlString) { loaded in
+                        if let loaded { styledImage(platformImage(loaded), fit: image.resolvedFit) }
+                        else { imagePlaceholder }
                     }
+                    .id(urlString)
                 } else {
                     imagePlaceholder
                 }
@@ -610,6 +608,20 @@ struct DateView: View {
         case .date: return .date
         case .relative: return .relative
         case .offset: return .offset
+        }
+    }
+}
+
+
+private struct RemoteImage<Content: View>: View {
+    let url: String
+    @ViewBuilder let content: (PlatformImage?) -> Content
+    @State private var loaded: PlatformImage?
+
+    var body: some View {
+        content(loaded).task {
+            let image = await ImageCache.shared.load(url)
+            if !Task.isCancelled { loaded = image }
         }
     }
 }

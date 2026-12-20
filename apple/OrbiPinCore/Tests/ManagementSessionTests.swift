@@ -148,6 +148,25 @@ final class ManagementSessionTests: XCTestCase {
         }
     }
 
+    func testImageCacheIsScopedToOneDeviceAndClearedOnSignOut() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let cache = ImageCache(directory: folder, device: { "current" })
+        let store = SharedStore(defaults: try preferences(), credentials: shared, images: cache)
+        let session = DeviceSession(store: store, credentials: vault)
+        try session.acceptSession(response())
+        let url = "https://example.test/image"
+        let file = cache.fileURL(for: url, deviceID: "current")
+        XCTAssertNotEqual(file, cache.fileURL(for: url, deviceID: "previous"))
+        try Data([1]).write(to: file)
+        session.disconnect()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        for unsafe in ["http://example.test/thumb", "https://name:pass@example.test/thumb", "file:///image"] {
+            let image = await cache.load(unsafe)
+            XCTAssertNil(image)
+        }
+    }
+
     func testRevokedDeviceLosesBothCredentials() async throws {
         let session = DeviceSession(store: try newStore(), credentials: vault)
         try session.acceptSession(response())
