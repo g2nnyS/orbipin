@@ -9,6 +9,12 @@ import AppKit
 /// Controlled semantic palette. All colors are system dynamic colors so they adapt
 /// to light and dark appearance and system rendering modes without gradients or decoration.
 public struct OrbiPalette {
+    #if os(iOS)
+    public static let cardBackground = Color(.secondarySystemGroupedBackground)
+    #else
+    public static let cardBackground = Color(nsColor: .controlBackgroundColor)
+    #endif
+
     public var text: Color
     public var muted: Color
     public var brand: Color

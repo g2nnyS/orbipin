@@ -18,6 +18,7 @@ struct NodeView: View {
     let node: ViewNode
     let env: NodeRenderEnvironment
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.orbiPreview) private var preview
 
     private var reflow: Bool { env.context == .app && typeSize.isAccessibilitySize }
 
@@ -214,6 +215,10 @@ struct NodeView: View {
     private func imageView(_ image: ImageNode) -> some View {
         let radius = image.resolvedCornerRadius
         Group {
+            #if ORBIPIN_OFFLINE_RENDERER
+            // The standalone renderer has no bundle assets, cache or network client.
+            imagePlaceholder
+            #else
             switch image.source {
             case .asset(let name):
                 if let assetImage = platformAssetImage(named: name) {
@@ -234,6 +239,7 @@ struct NodeView: View {
                     imagePlaceholder
                 }
             }
+            #endif
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipShape(OrbiClipShape(token: radius))
@@ -251,6 +257,7 @@ struct NodeView: View {
         .accessibilityHidden(true)
     }
 
+    #if !ORBIPIN_OFFLINE_RENDERER
     private func styledImage(_ image: Image, fit: ImageFit) -> some View {
         image
             .resizable()
@@ -275,6 +282,8 @@ struct NodeView: View {
         #endif
     }
 
+    #endif
+
     @ViewBuilder
     private func shapeView(_ shape: ShapeNode) -> some View {
         let color = paletteColor(shape.resolvedColor).opacity(shape.resolvedOpacity)
@@ -293,10 +302,25 @@ struct NodeView: View {
 
     // MARK: - Progress, gauge & sparkline
 
+    private func previewBar(_ progress: Double, color: Color) -> some View {
+        Capsule().fill(env.palette.muted.opacity(0.18))
+            .overlay {
+                GeometryReader { bounds in
+                    Capsule().fill(color).frame(width: bounds.size.width * progress)
+                }
+            }
+            .frame(height: 6)
+    }
+
+    @ViewBuilder
     private func progressView(_ node: ProgressNode) -> some View {
-        ProgressView(value: node.clampedValue)
-            .progressViewStyle(.linear)
-            .tint(paletteColor(node.resolvedColor))
+        if preview {
+            previewBar(node.clampedValue, color: paletteColor(node.resolvedColor))
+        } else {
+            ProgressView(value: node.clampedValue)
+                .progressViewStyle(.linear)
+                .tint(paletteColor(node.resolvedColor))
+        }
     }
 
     private func gaugeView(_ node: GaugeNode) -> some View {
@@ -311,6 +335,11 @@ struct NodeView: View {
                 }
                 .gaugeStyle(.accessoryCircularCapacity)
                 .tint(paletteColor(node.resolvedColor))
+            case .linear where preview:
+                HStack(spacing: 8) {
+                    previewBar(node.clampedValue, color: paletteColor(node.resolvedColor))
+                    percent.font(.caption.monospacedDigit()).fixedSize()
+                }
             case .linear:
                 Gauge(value: node.clampedValue) {
                     EmptyView()
@@ -367,6 +396,15 @@ struct NodeView: View {
             builder(node, env.surfaceId)
                 .disabled(node.isDisabled)
                 .opacity(node.isDisabled ? 0.45 : 1)
+        } else if preview {
+            let primary = node.resolvedStyle == .primary
+            let plain = node.resolvedStyle == .plain
+            OrbiPinButtonLabel(node: node, palette: env.palette)
+                .foregroundStyle(primary ? Color.white : env.palette.brand)
+                .padding(.horizontal, plain ? 0 : 12)
+                .padding(.vertical, plain ? 0 : 6)
+                .background(env.palette.brand.opacity(primary ? 1 : (plain ? 0 : 0.13)), in: Capsule())
+                .opacity(node.isDisabled ? 0.45 : 1)
         } else {
             OrbiPinButtonLabel(node: node, palette: env.palette)
                 .orbiButtonStyle(node.resolvedStyle, palette: env.palette)
@@ -379,6 +417,15 @@ struct NodeView: View {
     private func toggleView(_ node: ToggleNode) -> some View {
         if env.capabilities.interactive, let builder = env.interaction.toggle {
             builder(node, env.surfaceId)
+        } else if preview {
+            HStack(spacing: 8) {
+                OrbiPinToggleLabel(node: node, palette: env.palette)
+                Capsule().fill(node.isOn ? env.palette.brand : env.palette.muted.opacity(0.35))
+                    .frame(width: 34, height: 21)
+                    .overlay(alignment: node.isOn ? .trailing : .leading) {
+                        Circle().fill(Color.white).padding(2)
+                    }
+            }
         } else {
             Toggle(isOn: .constant(node.isOn)) {
                 OrbiPinToggleLabel(node: node, palette: env.palette)
@@ -391,7 +438,9 @@ struct NodeView: View {
 
     @ViewBuilder
     private func linkView(_ node: LinkNode) -> some View {
-        if env.capabilities.links, let url = node.resolvedURL {
+        if preview {
+            linkLabel(node, active: env.capabilities.links && node.resolvedURL != nil)
+        } else if env.capabilities.links, let url = node.resolvedURL {
             Link(destination: url) {
                 linkLabel(node, active: true)
             }
@@ -612,7 +661,7 @@ struct DateView: View {
     }
 }
 
-
+#if !ORBIPIN_OFFLINE_RENDERER
 private struct RemoteImage<Content: View>: View {
     let url: String
     @ViewBuilder let content: (PlatformImage?) -> Content
@@ -625,3 +674,4 @@ private struct RemoteImage<Content: View>: View {
         }
     }
 }
+#endif

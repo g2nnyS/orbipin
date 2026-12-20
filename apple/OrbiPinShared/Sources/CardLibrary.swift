@@ -4,12 +4,11 @@ import SwiftUI
 
 enum AppStyle {
     static let brand = OrbiPalette.standard.brand
+    static let surface = OrbiPalette.cardBackground
     #if os(iOS)
     static let canvas = Color(.systemGroupedBackground)
-    static let surface = Color(.secondarySystemGroupedBackground)
     #else
     static let canvas = Color(nsColor: .windowBackgroundColor)
-    static let surface = Color(nsColor: .controlBackgroundColor)
     #endif
 }
 

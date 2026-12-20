@@ -1,0 +1,150 @@
+import OrbiPinCore
+import SwiftUI
+
+// AppKit-backed controls cannot be snapshotted by ImageRenderer. Both the
+// app and the CLI use these same read-only SwiftUI representations.
+extension EnvironmentValues {
+    @Entry var orbiPreview = false
+}
+
+/// Shared point sizes and layout for in-app previews and offline snapshots.
+public struct PreviewSize {
+    public let variant: ViewVariant
+    public let width, height, radius, padding: CGFloat
+
+    init(_ variant: ViewVariant, _ width: CGFloat, _ height: CGFloat, radius: CGFloat, padding: CGFloat) {
+        self.variant = variant
+        self.width = width
+        self.height = height
+        self.radius = radius
+        self.padding = padding
+    }
+}
+
+public enum PreviewFamily: String, CaseIterable {
+    case widget, accessory, activity, island, menu
+
+    /// WidgetKit and ActivityKit may each receive their own document. Choose
+    /// by the authored presentation, independently of the current visibility.
+    public func surface(in card: Card) -> Surface? {
+        switch self {
+        case .widget, .accessory:
+            card.members.first { $0.presentations.contains(.widget) }
+        case .activity, .island:
+            card.members.first { $0.presentations.contains(.liveActivity) }
+        case .menu:
+            card.members.first { $0.view.variants?.menuBar != nil } ?? card.primary
+        }
+    }
+
+    var context: OrbiRenderContext {
+        switch self {
+        case .widget, .accessory: .widget
+        case .activity, .island: .liveActivity
+        case .menu: .menuBar
+        }
+    }
+
+    // Lay out at representative point sizes before scaling down for a small
+    // screen. A wide widget stays wide instead of reflowing like a small one.
+    public var sizes: [PreviewSize] {
+        switch self {
+        case .widget:
+            [
+                PreviewSize(.widgetSmall, 170, 170, radius: 24, padding: 15),
+                PreviewSize(.widgetMedium, 360, 170, radius: 24, padding: 16),
+                PreviewSize(.widgetLarge, 360, 376, radius: 26, padding: 16),
+                PreviewSize(.widgetExtraLarge, 720, 344, radius: 28, padding: 18),
+            ]
+        case .accessory:
+            [
+                PreviewSize(.lockScreenCircular, 80, 80, radius: 40, padding: 7),
+                PreviewSize(.lockScreenRectangular, 170, 78, radius: 15, padding: 8),
+                PreviewSize(.lockScreenInline, 288, 36, radius: 18, padding: 6),
+            ]
+        case .activity:
+            [PreviewSize(.lockScreen, 360, 160, radius: 24, padding: 14)]
+        case .island:
+            [
+                PreviewSize(.islandMinimal, 42, 42, radius: 21, padding: 7),
+                PreviewSize(.islandCompactLeading, 286, 40, radius: 20, padding: 8),
+                PreviewSize(.islandExpandedBottom, 366, 178, radius: 36, padding: 16),
+            ]
+        case .menu:
+            [PreviewSize(.menuBar, 310, 32, radius: 7, padding: 4)]
+        }
+    }
+
+    public var preferred: PreviewSize { sizes.count > 1 ? sizes[1] : sizes[0] }
+}
+
+public struct PreviewFrame: View {
+    let card: Card
+    let surface: Surface
+    let family: PreviewFamily
+    let size: PreviewSize
+    @Environment(\.colorScheme) private var colorScheme
+
+    public init(card: Card, surface: Surface, family: PreviewFamily, size: PreviewSize) {
+        self.card = card
+        self.surface = surface
+        self.family = family
+        self.size = size
+    }
+
+    public var body: some View {
+        content
+            .padding(size.padding)
+            .frame(width: size.width, height: size.height)
+            .background(family == .island ? Color.black : OrbiPalette.cardBackground)
+            .clipShape(RoundedRectangle(cornerRadius: size.radius, style: .continuous))
+            .environment(\.colorScheme, family == .island ? .dark : colorScheme)
+            .environment(\.openURL, OpenURLAction { _ in .discarded })
+            .environment(\.orbiPreview, true)
+            .allowsHitTesting(false)
+            .disabled(true)
+            .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch size.variant {
+        case .lockScreenInline:
+            OrbiPinInlineView(document: surface.view, fallbackText: surface.title)
+                .lineLimit(1)
+        case .islandCompactLeading:
+            HStack(spacing: 0) {
+                render(.islandCompactLeading).frame(maxWidth: .infinity, alignment: .leading)
+                Color.clear.frame(width: 104)
+                render(.islandCompactTrailing).frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        case .islandExpandedBottom:
+            VStack(spacing: 8) {
+                if surface.view.variants?.islandExpandedLeading != nil || surface.view.variants?.islandExpandedTrailing != nil {
+                    HStack {
+                        render(.islandExpandedLeading)
+                        Spacer(minLength: 8)
+                        render(.islandExpandedTrailing)
+                    }
+                }
+                render(.islandExpandedCenter)
+                render(.islandExpandedBottom)
+            }
+        case .menuBar where surface.view.variants?.menuBar == nil:
+            Label(String(card.title.prefix(18)),
+                  systemImage: OrbiSymbol.name(surface.cardSymbol, fallback: "rectangle.stack"))
+                .lineLimit(1)
+        case .islandMinimal, .lockScreenCircular, .menuBar:
+            render(size.variant)
+        default:
+            render(size.variant)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+    }
+
+    private func render(_ variant: ViewVariant) -> some View {
+        OrbiPinFittingView(document: surface.view, variant: variant,
+                           title: surface.cardTitle ?? surface.title, surfaceId: surface.id,
+                           interaction: .none, context: family.context)
+    }
+}
