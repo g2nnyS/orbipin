@@ -1,43 +1,21 @@
 # 第三方依赖
 
-## Server (Go)
+## Go 服务器与命令行
 
-| 依赖 | 用途 | 说明 |
-| --- | --- | --- |
-| `modernc.org/sqlite` | 内嵌 SQLite | 纯 Go 实现，`CGO_ENABLED=0` 可构建单二进制 |
-| `github.com/MoeForge/moejs` v0.1.1 | JS 运行时 | 纯 Go ES Module 运行时；按版本缓存 Module，每次运行独立 Runtime，设置 32 MiB 内存上限与 8s 超时；不将引擎视为安全沙箱 |
-| `github.com/gorilla/websocket` | WebSocket | Dashboard 与 Apple 客户端的实时事件流 |
-| 标准库 `net/http` | HTTP/2 APNs 客户端、ES256 JWT | 无额外 APNs SDK；按官方文档实现 token-based 认证 |
+运行 `make build` 生成单个 `bin/orbipin`。直接依赖及间接依赖版本见 [go.mod](../go.mod)，模块校验和见 [go.sum](../go.sum)。
 
-APNs 未配置时不会发起外部请求；配置后仅连接 Apple 文档列出的 sandbox/production 主机（HTTP/2 + TLS 1.2+）。
-
-## Web Dashboard
-
-| 依赖 | 用途 |
+| 直接依赖 | 用途 |
 | --- | --- |
-| React 19 + TypeScript + Vite 6 | 前端框架与构建 |
-| Tailwind CSS 3.4 | 原子样式与 Design Tokens 映射 |
-| shadcn/ui 组件模式（`components/ui/*`） | Button / Input / Badge / Switch / Dialog / Tabs，基于 Radix Primitives |
-| `@radix-ui/react-dialog`、`react-switch`、`react-tabs`、`react-slot` | 无障碍交互原语 |
-| `lucide-react` | 图标 |
-| `class-variance-authority`、`clsx`、`tailwind-merge` | 变体与类名合并 |
+| `modernc.org/sqlite` | 内嵌 SQLite，保存设备、程序、卡片、运行状态与待投递任务 |
+| `github.com/MoeForge/moejs` | 执行自动化脚本。每次调用使用独立运行环境，默认内存上限 32 MiB，超时 8 秒 |
+| `github.com/gorilla/websocket` | 向已授权设备和 Agent 发送实时变更通知 |
+| `github.com/boombuler/barcode/qr` | 在服务器本机生成首次设置和恢复二维码 |
+| `github.com/mattn/go-isatty` | 判断输入和输出是否连接到终端，防止后台启动时自动打印设置链接 |
 
-Dashboard 自实现 View 预览渲染器（`src/components/SurfacePreview.tsx`），与 Apple 端渲染器共享语义色与组件语义。
+APNs 客户端使用 Go 标准库处理 HTTP/2、TLS 和签名。未配置 APNs 时，推送记录为跳过。脚本的网络访问另由[出站策略](../server/internal/core/egress.go)控制。
 
 ## Apple 客户端
 
-- 仅使用系统框架：SwiftUI、WidgetKit、ActivityKit、App Intents、Foundation、Network/URLSession。
-- 构建工具：XcodeGen（生成 `.xcodeproj`，不进入运行时依赖）。
-- 本地化：`Localizable.xcstrings` / `Localizable.strings`（English、zh-Hans）。
+客户端使用 Apple 系统框架。SwiftUI、WidgetKit、ActivityKit 和 App Intents 负责界面、小组件、实时活动与按钮操作。Security 提供钥匙串存储。Core Image 在设备上生成邀请二维码，支持扫码的设备使用 VisionKit 和 AVFoundation 识别配对码。
 
-## 开发与测试工具
-
-- Go `testing`、`httptest`；`server/internal/api/*_test.go` 覆盖协议、调度、动作、权限、WebSocket 与示例程序。
-- TypeScript `tsc` 类型检查；Vite 生产构建。
-- Playwright（仅本地验证使用，不进入仓库依赖）用于 Dashboard 中英文界面与 WebSocket 实测。
-- Xcode `xcodebuild` 用于 iOS 模拟器构建与测试。
-
-## 资产与许可
-
-- 项目内未引入需署名许可的图片、字体或音频资产；界面字体使用系统字体。
-- 示例程序中的课表时间为演示数据，不来自真实个人日历。
+[XcodeGen 配置](../apple/project.yml)定义工程和目标。XcodeGen 仅用于生成工程，构建及测试步骤见 [Apple 客户端说明](../apple/README.md)。
