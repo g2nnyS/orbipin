@@ -34,7 +34,8 @@ private struct Exchange {
         for (key, value) in query {
             XCTAssertEqual(components.queryItems?.first { $0.name == key }?.value, value)
         }
-        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer management-proof")
+        let authorization = path.hasPrefix("auth/") ? nil : "Bearer management-proof"
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), authorization)
         XCTAssertEqual(request.value(forHTTPHeaderField: "Accept"), "application/json")
 
         let bytes = try Self.readBody(request)
@@ -107,7 +108,7 @@ private final class ManagementStub: URLProtocol, @unchecked Sendable {
 }
 
 final class ManagementClientTests: XCTestCase {
-    private func client(_ exchanges: [Exchange]) throws -> ManagementClient {
+    private func transport(_ exchanges: [Exchange]) throws -> (URL, URLSession) {
         let host = UUID().uuidString.lowercased() + ".example.test"
         let url = try XCTUnwrap(URL(string: "https://\(host)/team/orbipin/"))
         let configuration = URLSessionConfiguration.ephemeral
@@ -118,7 +119,47 @@ final class ManagementClientTests: XCTestCase {
             session.invalidateAndCancel()
             ManagementStub.finish(host: host)
         }
+        return (url, session)
+    }
+
+    private func client(_ exchanges: [Exchange]) throws -> ManagementClient {
+        let (url, session) = try transport(exchanges)
         return ManagementClient(baseURL: url, token: "management-proof", session: session)
+    }
+
+    func testSignInUsesAnAnonymousChallengeAndNeverSendsADeviceCredential() async throws {
+        let (url, session) = try transport([
+            Exchange("POST", "auth/apple/challenge", response: #"{"nonce":"from-service"}"#),
+            Exchange("POST", "auth/apple", body: #"""
+            {"identityToken":"jwt","authorizationCode":"code","nonce":"from-service",
+             "device":{"name":"iPhone","platform":"ios","model":"iPhone","osVersion":"26",
+                       "capabilities":{"widgets":true,"menuBar":false}}}
+            """#, response: #"""
+            {"device":{"name":"iPhone","platform":"ios","id":"local","isAdmin":true},
+             "token":"device","managementToken":"private"}
+            """#)
+        ])
+        let http = OrbiPinClient(baseURL: url, token: "must-not-be-sent", session: session)
+        let nonce = try await http.appleChallenge()
+        let proof = try AppleProof(identityToken: Data("jwt".utf8), authorizationCode: Data("code".utf8), nonce: nonce)
+        let device = DeviceRegistration(name: "iPhone", platform: "ios", model: "iPhone", osVersion: "26",
+                                        capabilities: DeviceCapabilities(widgets: true, menuBar: false))
+        let result = try await http.signIn(with: proof, device: device)
+        XCTAssertEqual(result.device.id, "local")
+        XCTAssertEqual(result.token, "device")
+        XCTAssertEqual(result.managementToken, "private")
+    }
+
+    func testDeletionRequiresBothManagementTokenAndFreshAppleAuthorization() async throws {
+        let api = try client([
+            Exchange("DELETE", "account", body: #"{"identityToken":"jwt","authorizationCode":"code","nonce":"fresh"}"#,
+                     status: 204)
+        ])
+        let jwt = Data("jwt".utf8), code = Data("code".utf8)
+        XCTAssertThrowsError(try AppleProof(identityToken: jwt, authorizationCode: code, nonce: ""))
+        XCTAssertThrowsError(try AppleProof(identityToken: jwt, authorizationCode: nil, nonce: "fresh"))
+        XCTAssertThrowsError(try AppleProof(identityToken: nil, authorizationCode: code, nonce: "fresh"))
+        try await api.deleteAccount(confirmedBy: AppleProof(identityToken: jwt, authorizationCode: code, nonce: "fresh"))
     }
 
     func testAgentPromptIsReturnedOnlyByCreationAndRevocationTargetsItsID() async throws {
