@@ -142,6 +142,21 @@ final class ManagementClientTests: XCTestCase {
         return ManagementClient(baseURL: url, token: "management-proof", session: session)
     }
 
+    func testStarterInstallSendsOnlyTheChosenLanguageAndAcceptsExistingCards() async throws {
+        let api = try client([
+            Exchange("POST", "examples/focus", body: #"{"language":"zh"}"#, status: 202,
+                     response: #"{"programId":"p1","jobId":"j1"}"#),
+            Exchange("POST", "examples/counter", body: #"{"language":"en"}"#,
+                     response: #"{"programId":"p2"}"#)
+        ])
+        let queued = try await api.installStarter(.focus, language: .zh)
+        XCTAssertEqual(queued.programId, "p1")
+        XCTAssertEqual(queued.jobId, "j1")
+        let existing = try await api.installStarter(.counter, language: .en)
+        XCTAssertEqual(existing.programId, "p2")
+        XCTAssertNil(existing.jobId)
+    }
+
     func testSignInUsesAnAnonymousChallengeAndNeverSendsADeviceCredential() async throws {
         let (url, session) = try transport([
             Exchange("POST", "auth/apple/challenge", response: #"{"nonce":"from-service"}"#),
