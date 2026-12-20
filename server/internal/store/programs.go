@@ -170,7 +170,8 @@ func permissionsEqual(a, b model.Permissions) bool {
 	slices.Sort(b.HTTP)
 	slices.Sort(a.Secrets)
 	slices.Sort(b.Secrets)
-	return a.State == b.State && a.Surfaces == b.Surfaces && slices.Equal(a.HTTP, b.HTTP) && slices.Equal(a.Secrets, b.Secrets)
+	return a.State == b.State && a.Surfaces == b.Surfaces && a.Notifications == b.Notifications &&
+		slices.Equal(a.HTTP, b.HTTP) && slices.Equal(a.Secrets, b.Secrets)
 }
 
 // DeleteProgram removes a program and returns the surfaces it ended.

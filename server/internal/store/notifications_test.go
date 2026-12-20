@@ -193,3 +193,21 @@ func TestNotificationLimitsRetriesAndProgramChanges(t *testing.T) {
 		t.Fatal("accepted a notification after permission removal")
 	}
 }
+
+func TestChangingOnlyNotificationPermissionVersionsProgram(t *testing.T) {
+	db := executionDB(t, filepath.Join(t.TempDir(), "test.db"))
+	id := notificationProgram(t, db)
+	for _, tc := range []struct {
+		enabled bool
+		version int
+	}{{false, 2}, {true, 3}, {true, 3}} {
+		want, version := tc.enabled, tc.version
+		permissions := model.Permissions{Notifications: want}
+		prg, err := db.UpdateProgram(id, UpdateProgramData{Permissions: &permissions})
+		mustPG(t, err)
+		if prg.LatestVersion != version || prg.Permissions.Notifications != want ||
+			prg.Versions[0].Permissions.Notifications != want {
+			t.Fatalf("version %d, notifications %v; want version %d, notifications %v", prg.LatestVersion, prg.Permissions.Notifications, version, want)
+		}
+	}
+}
