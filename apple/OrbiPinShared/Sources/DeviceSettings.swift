@@ -98,16 +98,8 @@ struct DeviceSettings: View {
             NavigationLink { CredentialList(client: client) } label: {
                 Label("manage.credentials", systemImage: "key")
             }
-        }
-        Section {
-            NavigationLink { AutomationList(client: client) } label: {
-                Label("manage.automations", systemImage: "bolt")
-            }
             NavigationLink { RunHistory(client: client, programID: nil) } label: {
                 Label("manage.history", systemImage: "clock.arrow.circlepath")
-            }
-            NavigationLink { RemovedCards(client: client) } label: {
-                Label("manage.removed", systemImage: "trash")
             }
         }
     }

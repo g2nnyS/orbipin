@@ -35,7 +35,8 @@ struct AccountView: View {
     var body: some View {
         Group {
             if session.isSignedIn {
-                CardLibrary(session: session, disconnect: disconnect)
+                ProgramLibrary(session: session, disconnect: disconnect)
+                    .id(session.management != nil)
             } else {
                 welcome
             }

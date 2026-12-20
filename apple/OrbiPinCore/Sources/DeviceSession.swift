@@ -303,6 +303,7 @@ public final class DeviceSession: ObservableObject {
         case .deviceUpdated(let updated):
             applyDevice(updated)
         case .cardsChanged:
+            NotificationCenter.default.post(name: .orbiProgramsChanged, object: self)
             Task { await refresh() }
         }
     }

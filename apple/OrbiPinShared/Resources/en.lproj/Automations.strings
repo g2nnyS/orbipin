@@ -30,8 +30,8 @@
 "run.expired" = "Task expired";
 "cards" = "Cards";
 "author.notes" = "Author’s notes";
-"edit" = "Copy instructions for your agent";
-"edit.prompt %@" = "Read my OrbiPin program %@ and ask me what to change. Keep unrelated cards and triggers intact and update the description. Explain any new permissions before adding them.";
+"edit" = "Copy Edit Prompt";
+"edit.prompt %@" = "Please edit my OrbiPin program %@.";
 "copied" = "Copied";
 "delete" = "Delete program";
 "delete.title" = "Delete this program?";

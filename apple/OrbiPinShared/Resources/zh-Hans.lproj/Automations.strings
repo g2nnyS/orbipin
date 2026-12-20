@@ -30,8 +30,8 @@
 "run.expired" = "任务已过期";
 "cards" = "卡片";
 "author.notes" = "作者说明";
-"edit" = "复制修改指令给 Agent";
-"edit.prompt %@" = "请读取我的 OrbiPin 程序 %@，先问我想改什么。保留其他卡片和运行条件，同步更新说明。新增权限前请先说明原因。";
+"edit" = "复制修改指令";
+"edit.prompt %@" = "请帮我修改 OrbiPin 程序 %@。";
 "copied" = "已复制";
 "delete" = "删除程序";
 "delete.title" = "删除这个程序？";

@@ -4,7 +4,7 @@
 "locations.activity" = "Live Activities and Dynamic Island";
 "resume" = "Resume display";
 "program.disabled" = "Program disabled";
-"edit.prompt %@" = "Find my standalone OrbiPin card %@ and ask me what to change. Update the existing card directly and keep its display locations.";
+"edit.prompt %@" = "Please edit my OrbiPin card %@.";
 "delete" = "Delete card";
 "delete.title" = "Delete this card?";
 "delete.note" = "This permanently deletes the card from all devices.";

@@ -99,7 +99,6 @@ struct AgentEnrollment: View {
                         .onSubmit { focused = false }
                     VStack(alignment: .leading, spacing: 8) {
                         Text("agents.scope")
-                        Text("agents.sharing")
                             .foregroundStyle(.secondary)
                         Link("links.privacy", destination: OrbiPinClient.serviceURL.appending(path: "privacy"))
                     }

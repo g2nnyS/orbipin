@@ -4,7 +4,7 @@
 "locations.activity" = "实时活动和灵动岛";
 "resume" = "恢复展示";
 "program.disabled" = "程序已停用";
-"edit.prompt %@" = "请找到我的 OrbiPin 独立卡片 %@，先问我想改什么。直接更新原卡片，保留展示位置。";
+"edit.prompt %@" = "请帮我修改 OrbiPin 卡片 %@。";
 "delete" = "删除卡片";
 "delete.title" = "删除这张卡片？";
 "delete.note" = "这张卡片将从所有设备上永久删除。";

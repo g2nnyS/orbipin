@@ -169,7 +169,6 @@ struct StarterGallery: View {
     private func installError(_ error: Error) -> String {
         guard case let OrbiPinError.server(_, code, _) = error else { return ManagementMessage.text(error) }
         switch code {
-        case "card_removed": return String(localized: "removed", table: "Starters")
         case "card_paused": return String(localized: "paused", table: "Starters")
         case "program_disabled": return String(localized: "disabled", table: "Starters")
         case "name_taken": return String(localized: "conflict", table: "Starters")
