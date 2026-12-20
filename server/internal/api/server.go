@@ -12,6 +12,7 @@ import (
 const apiVersion = "1.1.0"
 
 type Server struct {
+	tools                         previewTools
 	active                        context.Context
 	stop                          context.CancelFunc
 	writes                        window
@@ -53,6 +54,9 @@ func (srv *Server) routes() {
 	m.HandleFunc("GET /SKILL.md", srv.handleSkill)
 	m.HandleFunc("GET /api/v1/skill", srv.handleSkillJSON)
 	if srv.svc.Store.Hosted() {
+		for _, path := range []string{"GET /api/v1/tools/preview", "GET /api/v1/tools/preview/{platform}"} {
+			m.HandleFunc(path, srv.auth([]string{"agent"}, srv.previewTool))
+		}
 		m.HandleFunc("GET /api/v1/account/usage", srv.auth(adminOnly, srv.handleUsage))
 	} else {
 		m.HandleFunc("POST /api/v1/pair", srv.handlePair)

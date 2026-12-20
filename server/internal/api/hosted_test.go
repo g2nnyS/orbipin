@@ -2,8 +2,11 @@ package api_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -49,6 +52,13 @@ func TestHostedAccounts(t *testing.T) {
 	}
 	push, _ := apns.New(apns.Config{})
 	app := api.NewHosted(pg, fakeApple{}, nil, push, rt, "https://orbipin.oines.dev")
+	toolDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(toolDir, "darwin-arm64.tar.gz"), []byte("fixture tool"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.ConfigurePreviewTools(toolDir); err != nil {
+		t.Fatal(err)
+	}
 	e := &testEnv{t: t, httpSrv: httptest.NewServer(app)}
 	defer e.httpSrv.Close()
 	done := make(chan struct{})
@@ -78,6 +88,19 @@ func TestHostedAccounts(t *testing.T) {
 	}
 	created := makeAgent(manager)
 	agent := created["token"].(string)
+	const download = "/api/v1/tools/preview"
+	catalog := e.mustStatus(200, "GET", download, agent, nil)["platforms"].(map[string]any)
+	tool := catalog["darwin-arm64"].(map[string]any)
+	if tool["nativePNG"] != true || tool["sha256"] != fmt.Sprintf("%x", sha256.Sum256([]byte("fixture tool"))) || tool["path"] != nil {
+		t.Fatal("bad tool catalog")
+	}
+	if code, raw := e.raw("GET", download+"/darwin-arm64", agent, nil); code != 200 || string(raw) != "fixture tool" {
+		t.Fatal("wrong preview package")
+	}
+	e.mustStatus(403, "GET", download, widget, nil)
+	if code, _ := e.raw("GET", download+"/not-a-platform", agent, nil); code != 404 {
+		t.Fatal("unknown archive accepted")
+	}
 	if status, _ := e.raw("GET", "/s/"+agent+"/SKILL.md", "", nil); status != 200 {
 		t.Fatalf("skill %d", status)
 	}
@@ -121,6 +144,7 @@ func TestHostedAccounts(t *testing.T) {
 		t.Fatal("missing sync")
 	}
 	e.mustStatus(204, "DELETE", "/api/v1/tokens/"+created["id"].(string), second, nil)
+	e.mustStatus(401, "GET", download+"/darwin-arm64", agent, nil)
 	e.mustStatus(401, "GET", path, agent, nil)
 	if status, _ := e.raw("GET", "/s/"+agent+"/SKILL.md", "", nil); status != 404 {
 		t.Fatal("revoked skill")

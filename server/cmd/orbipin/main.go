@@ -99,6 +99,9 @@ func run() error {
 	}
 
 	h := api.NewHosted(db, apple, revoke, push, rt, strings.TrimRight(base, "/"))
+	if err := h.ConfigurePreviewTools(env("ORBIPIN_PREVIEW_TOOLS", "/opt/orbipin/preview")); err != nil {
+		return err
+	}
 	listener, err := net.Listen("tcp", env("ORBIPIN_ADDR", "127.0.0.1:8787"))
 	if err != nil {
 		return err

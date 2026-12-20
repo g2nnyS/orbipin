@@ -84,6 +84,7 @@ func (h *Hosted) scope(ctx context.Context, id string) (*Server, error) {
 	if existing := h.accounts[id]; existing != nil {
 		return existing, nil
 	}
+	srv.tools = h.tools
 	srv.active, srv.stop = context.WithCancel(context.Background())
 	srv.mux.HandleFunc("DELETE /api/v1/account", srv.auth(adminOnly, func(w http.ResponseWriter, r *http.Request, a *authInfo) { h.deleteAccount(w, r, srv, a) }))
 	h.accounts[id] = srv
