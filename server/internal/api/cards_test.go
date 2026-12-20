@@ -278,7 +278,7 @@ func TestSimultaneousEditPreservesNewerProgram(t *testing.T) {
 func TestLiveActivityRegistrationOrigin(t *testing.T) {
 	const path = "/api/v1/device/live-activities"
 	for _, origin := range []string{"", "local", "observed", "other"} {
-		t.Run(origin, func(t *testing.T) {
+		t.Run("origin="+origin, func(t *testing.T) {
 			e := newTestEnv(t)
 			_, token := e.pairDevice()
 			sf := e.mustStatus(201, "POST", "/api/v1/surfaces", e.newAgentToken("test"), plainCard("live_activity"))

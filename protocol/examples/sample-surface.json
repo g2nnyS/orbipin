@@ -21,8 +21,6 @@
       "children": [
         {
           "type": "hstack",
-          "gap": 8,
-          "align": "center",
           "children": [
             { "type": "symbol", "name": "graduationcap.fill", "size": "small", "color": "brand" },
             { "type": "text", "text": { "$ref": "title" }, "style": "caption", "color": "muted", "maxLines": 1 },
@@ -32,8 +30,6 @@
         },
         {
           "type": "hstack",
-          "gap": 8,
-          "align": "center",
           "children": [
             { "type": "text", "text": "距上课", "style": "body" },
             {
@@ -66,8 +62,6 @@
         },
         {
           "type": "hstack",
-          "gap": 8,
-          "align": "center",
           "children": [
             {
               "type": "button",
@@ -117,8 +111,6 @@
             "children": [
               {
                 "type": "hstack",
-                "gap": 8,
-                "align": "center",
                 "children": [
                   { "type": "symbol", "name": "graduationcap.fill", "size": "small", "color": "brand" },
                   { "type": "text", "text": { "$ref": "title" }, "style": "headline", "maxLines": 1 },
@@ -128,8 +120,6 @@
               },
               {
                 "type": "hstack",
-                "gap": 8,
-                "align": "center",
                 "children": [
                   { "type": "text", "text": "距上课", "style": "body" },
                   { "type": "timer", "target": { "$ref": "target" }, "direction": "down", "style": "title", "weight": "semibold" },
@@ -155,8 +145,6 @@
               { "type": "shape", "kind": "roundedRectangle", "color": "brand", "opacity": 0.1, "cornerRadius": "medium", "frame": { "width": "fill", "height": "fill" } },
               {
                 "type": "hstack",
-                "gap": 8,
-                "align": "center",
                 "padding": 12,
                 "frame": { "width": "fill", "height": "fill" },
                 "children": [
@@ -182,8 +170,6 @@
             "children": [
               {
                 "type": "hstack",
-                "gap": 8,
-                "align": "center",
                 "children": [
                   { "type": "gauge", "value": { "$ref": "progress" }, "style": "circular", "color": "brand", "frame": { "width": 44, "height": 44 } },
                   { "type": "text", "text": "课程进度", "style": "callout", "color": "muted" }
@@ -191,8 +177,6 @@
               },
               {
                 "type": "hstack",
-                "gap": 8,
-                "align": "center",
                 "children": [
                   { "type": "timer", "target": { "$ref": "target" }, "direction": "down", "style": "title", "weight": "semibold" },
                   { "type": "text", "text": "后上课", "style": "footnote", "color": "muted" }
@@ -213,8 +197,6 @@
           { "type": "divider" },
           {
             "type": "hstack",
-            "gap": 8,
-            "align": "center",
             "children": [
               {
                 "type": "button",
@@ -237,8 +219,6 @@
         "children": [
           {
             "type": "hstack",
-            "gap": 8,
-            "align": "center",
             "children": [
               { "type": "symbol", "name": "graduationcap.fill", "size": "small", "color": "brand" },
               { "type": "text", "text": { "$ref": "title" }, "style": "caption", "color": "muted", "maxLines": 1 },
@@ -248,8 +228,6 @@
           },
           {
             "type": "hstack",
-            "gap": 8,
-            "align": "center",
             "children": [
               { "type": "text", "text": "距上课", "style": "body" },
               { "type": "timer", "target": { "$ref": "target" }, "direction": "down", "style": "title", "weight": "semibold" },
@@ -345,8 +323,6 @@
       },
       "islandExpandedBottom": {
         "type": "hstack",
-        "gap": 8,
-        "align": "center",
         "children": [
           { "type": "text", "text": "距上课", "style": "body" },
           { "type": "timer", "target": { "$ref": "target" }, "direction": "down", "style": "title", "weight": "semibold" },
