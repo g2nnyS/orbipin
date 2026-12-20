@@ -1,4 +1,5 @@
 import OrbiPinCore
+import OrbiPinUI
 import SwiftUI
 
 func automationText(_ key: String.LocalizationValue) -> String {
@@ -163,12 +164,29 @@ extension AutomationTrigger {
 }
 
 extension AutomationProgram {
-    /// A single card gives its automation a familiar name. Multi-card or
-    /// background-only programs retain their own identity.
-    func displayCard(in cards: [Card]) -> Card? {
-        let owned = cards.filter { $0.primary.programId == id }
-        guard owned.count == 1, owned.first?.primary.cardTitle != nil else { return nil }
-        return owned.first
+    func title(in allCards: [Card]) -> String {
+        if let displayName, !displayName.isEmpty { return displayName }
+        // Older starter programs have no display name and may be between runs.
+        switch name {
+        case "starter-focus": return automationText("starter.focus")
+        case "starter-counter": return automationText("starter.counter")
+        case "starter-checklist": return automationText("starter.checklist")
+        default:
+            let outputs = cards(in: allCards)
+            return outputs.count == 1 ? outputs[0].title : name
+        }
+    }
+
+    func icon(in allCards: [Card]) -> String {
+        let fallback: String
+        switch name {
+        case "starter-focus": fallback = "timer"
+        case "starter-counter": fallback = "number"
+        case "starter-checklist": fallback = "checklist"
+        default: fallback = permissions.notifications == true ? "bell" : "bolt.fill"
+        }
+        let cardIcon = cards(in: allCards).first?.primary.cardSymbol
+        return OrbiSymbol.name(symbol, fallback: OrbiSymbol.name(cardIcon, fallback: fallback))
     }
 
     var schedule: String {

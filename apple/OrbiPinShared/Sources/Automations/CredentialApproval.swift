@@ -12,18 +12,11 @@ struct PermissionRows: View {
             Label(automationText("permissions.cards"), systemImage: "rectangle.stack")
         }
         if permissions.notifications == true {
-            Label("permission.notifications", systemImage: "bell")
+            Label(automationText("permissions.notifications"), systemImage: "bell")
         }
         if let hosts = permissions.http, !hosts.isEmpty {
             LabeledContent(automationText("permissions.hosts"), value: hosts.joined(separator: ", "))
                 .textSelection(.enabled)
-        }
-        if let secrets = permissions.secrets, !secrets.isEmpty {
-            LabeledContent(automationText("permissions.secrets"), value: secrets.joined(separator: ", "))
-                .textSelection(.enabled)
-        }
-        if permissions.isEmpty {
-            Text("permissions.none", tableName: "Automations").foregroundStyle(.secondary)
         }
     }
 }
@@ -53,7 +46,10 @@ struct CredentialApproval: View {
                         try await client.saveGrants(id: programID,
                                                     version: snapshot.program.latestVersion,
                                                     secrets: selection.sorted())
-                    }, refresh: refresh, onSuccess: { dismiss() })
+                    }, refresh: refresh, onSuccess: {
+                        NotificationCenter.default.post(name: .orbiProgramsChanged, object: nil)
+                        dismiss()
+                    })
                 }
             }
             .id(snapshot.program.latestVersion)
@@ -84,20 +80,13 @@ private struct ApprovalEditor: View {
 
     var body: some View {
         Form {
-            Section {
-                if let source = snapshot.program.source {
-                    NavigationLink {
-                        AutomationSource(source: source, version: snapshot.program.latestVersion)
-                    } label: {
-                        LabeledContent(automationText("source"), value: "v\(snapshot.program.latestVersion)")
-                    }
-                }
-                if let hosts = snapshot.program.permissions.http, !hosts.isEmpty {
+            if let hosts = snapshot.program.permissions.http, !hosts.isEmpty {
+                Section {
                     LabeledContent(automationText("permissions.hosts"), value: hosts.joined(separator: ", "))
                         .textSelection(.enabled)
+                } footer: {
+                    Text("approval.scope", tableName: "Automations")
                 }
-            } footer: {
-                Text("approval.scope", tableName: "Automations")
             }
             Section {
                 if snapshot.names.isEmpty {

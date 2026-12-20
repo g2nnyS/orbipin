@@ -30,18 +30,6 @@ extension ManagementClient {
         try await delete(resource("programs", id))
     }
 
-    /// Restore code and requested permissions only. The server preserves the
-    /// current triggers, enabled state and user-selected presentation policy.
-    public func rollback(id: String, to version: AutomationVersion, expectedUpdatedAt: String) async throws {
-        struct Update: Encodable {
-            let source: String
-            let permissions: CardPermissions
-            let expectedUpdatedAt: String
-        }
-        let body = Update(source: version.source, permissions: version.permissions, expectedUpdatedAt: expectedUpdatedAt)
-        try await change("PUT", resource("programs", id), body)
-    }
-
     public func grants(id: String) async throws -> CredentialGrants {
         try await get(resource("programs", id) + "/grants")
     }
@@ -63,15 +51,5 @@ extension ManagementClient {
         if let type { query.append(URLQueryItem(name: "type", value: type)) }
         let list: List = try await get("events", query: query)
         return list.events
-    }
-
-    public func removedCards() async throws -> [Surface] {
-        struct List: Decodable { let surfaces: [Surface] }
-        let list: List = try await get("cards/removed")
-        return list.surfaces
-    }
-
-    public func restoreCard(id: String) async throws {
-        try await change("PATCH", resource("cards", id), ["removed": false])
     }
 }

@@ -4,10 +4,14 @@ import SwiftUI
 extension Event {
     var isRun: Bool { type == "program.run" || type == "program.failed" || type == "job.skipped" }
 
-    var jobID: String? {
-        guard case .object(let fields) = data, case .string(let id) = fields["jobId"] else { return nil }
-        return id
+    private func field(_ name: String) -> String? {
+        guard case .object(let fields) = data, case .string(let value) = fields[name], !value.isEmpty else {
+            return nil
+        }
+        return value
     }
+
+    var jobID: String? { field("jobId") }
 
     var title: String {
         switch type {
@@ -21,33 +25,52 @@ extension Event {
         case "surface.expired": return automationText("card.expired")
         case "surface.ended": return automationText("card.ended")
         case "action.received": return automationText("action.received")
-        case "delivery": return automationText("delivery")
+        case "delivery": return deliveryTitle
         case "device.signed_in": return automationText("signedIn")
         case "device.token_updated": return automationText("push.updated")
         case "live_activity.started": return automationText("activity.started")
         case "live_activity.ended": return automationText("activity.ended")
-        default: return type
+        default: return automationText("history.event")
         }
     }
 
+    private var deliveryTitle: String {
+        let kind: String
+        switch field("kind") {
+        case "notification": kind = automationText("notification")
+        case "widget_push": kind = automationText("widget.update")
+        case "liveactivity_start": kind = automationText("activity.start")
+        case "liveactivity_update": kind = automationText("activity.update")
+        case "liveactivity_end": kind = automationText("activity.end")
+        default: kind = automationText("delivery")
+        }
+        let status: String
+        switch field("status") {
+        case "sent": status = automationText("delivery.sent")
+        case "failed": status = automationText("delivery.failed")
+        case "skipped": status = automationText("delivery.skipped")
+        default: return kind
+        }
+        return [kind, status].joined(separator: " · ")
+    }
+
     var detail: String? {
-        if case .object(let fields) = data, case .string(let reason) = fields["error"] { return reason }
-        if isRun, ["completed", "retry scheduled", "run failed"].contains(message ?? "") { return nil }
-        return message?.isEmpty == false ? message : nil
+        if let reason = field("error") { return reason }
+        if type == "job.skipped" {
+            switch message {
+            case "expired": return automationText("run.expired")
+            case "program disabled": return automationText("disabled")
+            default: return message
+            }
+        }
+        if type == "program.log", let message, !message.isEmpty { return message }
+        return nil
     }
 
     var indicator: (symbol: String, color: Color) {
         if level == "error" || type == "program.failed" { return ("xmark.circle.fill", .red) }
         if level == "warn" { return ("exclamationmark.triangle.fill", .orange) }
         return type == "program.run" ? ("checkmark.circle.fill", AppStyle.brand) : ("circle.fill", .secondary)
-    }
-
-    var diagnosticData: String? {
-        guard let data, data != .null, data != .object([:]) else { return nil }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        guard let bytes = try? encoder.encode(data) else { return nil }
-        return String(decoding: bytes, as: UTF8.self)
     }
 }
 
@@ -103,6 +126,7 @@ struct RunHistory: View {
 }
 
 private struct EventFeed: View {
+    @EnvironmentObject private var session: DeviceSession
     let client: ManagementClient
     let programID: String?
     let filter: HistoryFilter
@@ -117,11 +141,7 @@ private struct EventFeed: View {
             } else {
                 List {
                     ForEach(page.events) { event in
-                        DisclosureGroup {
-                            EventDetail(event: event)
-                        } label: {
-                            EventRow(event: event, name: event.programId.flatMap { page.programNames[$0] })
-                        }
+                        EventRow(event: event, name: event.programId.flatMap { page.programNames[$0] })
                     }
                     if page.hasMore {
                         Button(automationText("history.more")) {
@@ -141,7 +161,8 @@ private struct EventFeed: View {
             let next = try await client.events(programID: programID, before: previous?.events.last?.id,
                                                type: filter.type, limit: limit)
             if programID == nil, previous == nil, let programs = try? await client.programs() {
-                for program in programs { page.programNames[program.id] = program.name }
+                let cards = session.cards
+                for program in programs { page.programNames[program.id] = program.title(in: cards) }
             }
             var ids = Set(page.events.map(\.id))
             let distinct = next.filter { ids.insert($0.id).inserted }
@@ -152,7 +173,7 @@ private struct EventFeed: View {
     }
 }
 
-struct EventRow: View {
+private struct EventRow: View {
     let event: Event
     var name: String?
 
@@ -165,7 +186,7 @@ struct EventRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: event.title).font(.body.weight(.medium))
                 if let detail = event.detail {
-                    Text(verbatim: detail).font(.callout).lineLimit(2)
+                    Text(verbatim: detail).font(.callout).textSelection(.enabled)
                 }
                 Text(verbatim: [name, automationDate(event.createdAt)].compactMap { $0 }.joined(separator: " · "))
                     .font(.footnote).foregroundStyle(.secondary)
@@ -173,25 +194,5 @@ struct EventRow: View {
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
-    }
-}
-
-private struct EventDetail: View {
-    let event: Event
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(verbatim: [event.level, event.type, event.id].compactMap { $0 }.joined(separator: " · "))
-            if let timestamp = event.createdAt { Text(verbatim: timestamp) }
-            if let program = event.programId { LabeledContent(automationText("program.id"), value: program) }
-            if let surface = event.surfaceId { LabeledContent(automationText("surface.id"), value: surface) }
-            if let device = event.deviceId { LabeledContent(automationText("device.id"), value: device) }
-            if let message = event.message, !message.isEmpty { Text(verbatim: message) }
-            if let details = event.diagnosticData { Text(verbatim: details) }
-        }
-        .font(.system(.footnote, design: .monospaced))
-        .textSelection(.enabled)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 8)
     }
 }

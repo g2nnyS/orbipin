@@ -1,9 +1,10 @@
 import OrbiPinCore
+import OrbiPinUI
 import SwiftUI
 
-private struct AutomationSnapshot {
+private struct ProgramSnapshot {
     let program: AutomationProgram
-    let events: [Event]?
+    let lastRun: Event?
     let grants: CredentialGrants?
 }
 
@@ -12,21 +13,33 @@ struct AutomationDetail: View {
     let client: ManagementClient
     let programID: String
     @Environment(\.dismiss) private var dismiss
-    @StateObject private var request = AutomationRequest<AutomationSnapshot>()
+    @StateObject private var request = AutomationRequest<ProgramSnapshot>()
     @State private var confirmingDelete = false
+    @State private var pendingEnabled: Bool?
     @State private var pendingJob: String?
 
     var body: some View {
         AutomationPage(request: request, refresh: refresh) { snapshot in
             let program = snapshot.program
+            let outputs = program.cards(in: session.cards)
             Form {
                 controls(program)
-                activity(snapshot)
-                access(snapshot)
-                versions(program)
+                if !outputs.isEmpty { cards(outputs) }
+                notes(program, outputs: outputs)
                 Section {
-                    CopyAutomationAction(title: automationText("edit"), symbol: "doc.on.doc",
-                                         value: automationText("edit.prompt \(program.id)"))
+                    NavigationLink {
+                        RunHistory(client: client, programID: program.id)
+                    } label: {
+                        LabeledContent(automationText("history.title")) {
+                            if let lastRun = snapshot.lastRun {
+                                Text(verbatim: lastRun.title)
+                                    .foregroundStyle(lastRun.indicator.color)
+                            }
+                        }
+                    }
+                    access(snapshot)
+                    CopyProgramAction(title: automationText("edit"), symbol: "doc.on.doc",
+                                      value: automationText("edit.prompt \(program.id)"))
                 }
                 Section {
                     Button(automationText("delete"), role: .destructive) { confirmingDelete = true }
@@ -34,8 +47,7 @@ struct AutomationDetail: View {
             }
             .formStyle(.grouped)
         }
-        .navigationTitle(request.value.map { $0.program.displayCard(in: session.cards)?.title ?? $0.program.name }
-                         ?? automationText("detail.title"))
+        .navigationTitle(request.value?.program.title(in: session.cards) ?? automationText("detail.title"))
         .task(id: pendingJob) {
             if let pendingJob { await followRun(pendingJob) }
         }
@@ -45,6 +57,7 @@ struct AutomationDetail: View {
                 Task {
                     await request.change({
                         try await client.deleteProgram(id: programID)
+                        await syncLibrary()
                     }, refresh: refresh, onSuccess: { dismiss() })
                 }
             }
@@ -56,24 +69,27 @@ struct AutomationDetail: View {
 
     private func controls(_ program: AutomationProgram) -> some View {
         Section {
-            Toggle(isOn: Binding(get: { program.enabled }, set: { enabled in
+            Toggle(isOn: Binding(get: { pendingEnabled ?? program.enabled }, set: { enabled in
+                pendingEnabled = enabled
                 Task {
+                    defer { pendingEnabled = nil }
                     await request.change({
                         try await client.setEnabled(id: program.id, enabled: enabled, expectedUpdatedAt: program.updatedAt)
+                        await syncLibrary()
                     }, refresh: refresh)
                 }
             })) {
                 Text("enabled", tableName: "Automations")
             }
             .toggleStyle(.switch)
+            .disabled(pendingEnabled != nil)
             LabeledContent(automationText("rule"), value: program.schedule)
-            if program.enabled,
-               let next = program.triggers.filter(\.enabled).compactMap({ $0.nextRunAt.flatMap(ServerDate.parse) }).min() {
+            if pendingEnabled != false, let next = program.nextRun {
                 LabeledContent(automationText("next"), value: next.formatted(date: .abbreviated, time: .shortened))
             }
-            ForEach(program.triggers.filter { $0.enabled && $0.webhookUrl != nil }) { trigger in
-                if let url = trigger.webhookUrl {
-                    CopyAutomationAction(title: automationText("copy.webhook"), symbol: "link", value: url)
+            ForEach(program.triggers.filter { $0.enabled && $0.kind == "webhook" }) { trigger in
+                if let url = trigger.webhookUrl, !url.isEmpty {
+                    CopyProgramAction(title: automationText("copy.webhook"), symbol: "link", value: url)
                 }
             }
             Button {
@@ -86,71 +102,63 @@ struct AutomationDetail: View {
                 Label(pendingJob == nil ? automationText("run.now") : automationText("run.queued"),
                       systemImage: pendingJob == nil ? "play.fill" : "clock")
             }
-            .disabled(!program.enabled || pendingJob != nil)
-        } footer: {
-            if program.enabled { Text("enabled.scope", tableName: "Automations") }
+            .disabled(!program.enabled || pendingEnabled != nil || pendingJob != nil)
         }
     }
 
-    private func activity(_ snapshot: AutomationSnapshot) -> some View {
-        Section {
-            NavigationLink {
-                RunHistory(client: client, programID: programID)
-            } label: {
-                if let latest = snapshot.events?.first(where: \.isRun) {
-                    EventRow(event: latest)
-                } else {
-                    Text(snapshot.events == nil ? automationText("history.unavailable") : automationText("history.empty"))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .accessibilityHint(Text("history.title", tableName: "Automations"))
-        } header: {
-            Text("last.run", tableName: "Automations")
-        }
-    }
-
-    private func access(_ snapshot: AutomationSnapshot) -> some View {
-        let program = snapshot.program
-        let names = program.permissions.secrets ?? []
-        return Section {
-            PermissionRows(permissions: program.permissions)
-            if !names.isEmpty {
+    private func cards(_ outputs: [Card]) -> some View {
+        Section(automationText("cards")) {
+            ForEach(outputs) { card in
                 NavigationLink {
-                    CredentialApproval(client: client, programID: program.id)
+                    CardDetail(session: session, id: card.id)
                 } label: {
-                    LabeledContent(automationText("approval.title")) {
-                        if let grants = snapshot.grants, grants.version == program.latestVersion {
-                            let count = names.filter { grants.secrets.contains($0) }.count
-                            Text(verbatim: "\(count) / \(names.count)").monospacedDigit()
-                        }
+                    Label {
+                        Text(verbatim: card.title)
+                    } icon: {
+                        Image(systemName: OrbiSymbol.name(card.primary.cardSymbol, fallback: "rectangle.stack"))
+                            .foregroundStyle(AppStyle.brand)
                     }
                 }
             }
-        } header: {
-            Text("permissions", tableName: "Automations")
         }
     }
 
-    private func versions(_ program: AutomationProgram) -> some View {
-        let history = (program.versions ?? []).filter { $0.version != program.latestVersion }
-            .sorted { $0.version > $1.version }
-        return Section {
-            if let source = program.source {
-                NavigationLink {
-                    AutomationSource(source: source, version: program.latestVersion)
-                } label: {
-                    LabeledContent(automationText("source"), value: "v\(program.latestVersion)")
+    @ViewBuilder
+    private func notes(_ program: AutomationProgram, outputs: [Card]) -> some View {
+        let behaviors = program.behaviors ?? []
+        let actions = program.actionNotes(in: outputs)
+        if !behaviors.isEmpty || !actions.isEmpty {
+            Section(automationText("author.notes")) {
+                ForEach(behaviors.indices, id: \.self) { index in
+                    Text(verbatim: behaviors[index])
+                }
+                ForEach(actions) { action in
+                    if let name = action.label, name != action.text {
+                        LabeledContent(name, value: action.text)
+                    } else {
+                        Text(verbatim: action.text)
+                    }
                 }
             }
-            if !history.isEmpty {
-                DisclosureGroup(automationText("versions")) {
-                    ForEach(history) { version in
-                        NavigationLink {
-                            VersionPreview(client: client, programID: program.id,
-                                           expectedUpdatedAt: program.updatedAt, version: version)
-                        } label: {
-                            LabeledContent("v\(version.version)", value: automationDate(version.createdAt))
+        }
+    }
+
+    @ViewBuilder
+    private func access(_ snapshot: ProgramSnapshot) -> some View {
+        let program = snapshot.program
+        let permissions = program.permissions
+        if !permissions.isEmpty {
+            DisclosureGroup(automationText("permissions")) {
+                PermissionRows(permissions: permissions)
+                if let names = permissions.secrets, !names.isEmpty {
+                    NavigationLink {
+                        CredentialApproval(client: client, programID: program.id)
+                    } label: {
+                        LabeledContent(automationText("approval.title")) {
+                            if let grants = snapshot.grants, grants.version == program.latestVersion {
+                                let count = names.filter { grants.secrets.contains($0) }.count
+                                Text(verbatim: "\(count) / \(names.count)").monospacedDigit()
+                            }
                         }
                     }
                 }
@@ -166,12 +174,18 @@ struct AutomationDetail: View {
             if program.permissions.secrets?.isEmpty == false {
                 grants = try? await client.grants(id: program.id)
             }
-            return await AutomationSnapshot(program: program, events: history, grants: grants)
+            return await ProgramSnapshot(program: program, lastRun: history?.first(where: \.isRun), grants: grants)
         }
     }
 
-    /// A queued job is not a successful run. Match its completion by job ID and
-    /// avoid polling once the user leaves the page or the short wait ends.
+    @MainActor
+    private func syncLibrary() async {
+        NotificationCenter.default.post(name: .orbiProgramsChanged, object: nil)
+        await session.refresh()
+    }
+
+    /// The job ID is an acknowledgement. Wait for its outcome, not another
+    /// program's activity, before refreshing the cards after a manual run.
     private func followRun(_ id: String) async {
         for _ in 0..<6 {
             do {
@@ -181,17 +195,16 @@ struct AutomationDetail: View {
                 if events.contains(where: { $0.isRun && $0.jobID == id && $0.message != "retry scheduled" }) {
                     break
                 }
-            } catch {
-                break
-            }
+            } catch { break }
         }
         guard !Task.isCancelled, pendingJob == id else { return }
+        await syncLibrary()
         await refresh()
         pendingJob = nil
     }
 }
 
-private struct CopyAutomationAction: View {
+private struct CopyProgramAction: View {
     let title: String
     let symbol: String
     let value: String

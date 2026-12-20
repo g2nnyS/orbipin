@@ -257,38 +257,74 @@ final class ManagementClientTests: XCTestCase {
         try await api.deleteCredential(name: "SERVICE_KEY")
     }
 
-    func testRollbackWritesOnlyHistoricalCodePermissionsAndCurrentRevision() async throws {
-        let summary = #"""
-        "id":"p1","name":"Morning","createdAt":"then","updatedAt":"current","latestVersion":2,"enabled":true,
-        "permissions":{"state":true,"surfaces":true,"http":[],"secrets":[]},
-        "triggers":[{"id":"t1","enabled":true,"kind":"interval","config":{"everySeconds":300}}]
+    func testProgramListAndDetailAllowProgramsWithoutCardsOrDescriptions() async throws {
+        let basic = #"""
+        "id":"p1","name":"reminder","createdAt":"then","updatedAt":"current","latestVersion":2,
+        "permissions":{"notifications":true},"triggers":[]
         """#
-        let permissions = #"{"state":false,"surfaces":true,"notifications":true,"http":["data.example.test"],"secrets":["KEY"]}"#
+        let details = #"""
+        {\#(basic),"enabled":true,"displayName":"Reminder","symbol":"bell","behaviors":["Notify once."]}
+        """#
         let api = try client([
-            Exchange("GET", "programs", response: #"{"programs":[{\#(summary)}]}"#),
-            Exchange("GET", "programs/p1", response: #"""
-            {\#(summary),"source":"v2","versions":[
-                {"version":1,"source":"v1","createdAt":"older","permissions":\#(permissions)}
-            ]}
-            """#),
-            Exchange("PUT", "programs/p1",
-                     body: #"{"source":"v1","permissions":\#(permissions),"expectedUpdatedAt":"current"}"#),
-            Exchange("PATCH", "programs/p1", body: #"{"enabled":false,"expectedUpdatedAt":"after-rollback"}"#),
+            Exchange("GET", "programs", response: #"{"programs":[{\#(basic),"enabled":false}]}"#),
+            Exchange("GET", "programs/p1", response: details),
+            Exchange("PATCH", "programs/p1", body: #"{"enabled":false,"expectedUpdatedAt":"current"}"#),
             Exchange("DELETE", "programs/p1", status: 204),
         ])
         let programs = try await api.programs()
         let listed = try XCTUnwrap(programs.first)
-        XCTAssertNil(listed.source)
-        XCTAssertNil(listed.versions)
-        XCTAssertNil(listed.permissions.notifications)
-        XCTAssertEqual(listed.triggers.first?.config["everySeconds"], .number(300))
+        XCTAssertNil(listed.displayName)
+        XCTAssertNil(listed.actions)
+        XCTAssertNil(listed.behaviors)
+        XCTAssertFalse(listed.enabled)
+        XCTAssertTrue(listed.cards(in: []).isEmpty)
         let current = try await api.program(id: listed.id)
-        XCTAssertEqual(current.source, "v2")
-        let old = try XCTUnwrap(current.versions?.first)
-        XCTAssertEqual(old.permissions.notifications, true)
-        try await api.rollback(id: current.id, to: old, expectedUpdatedAt: current.updatedAt)
-        try await api.setEnabled(id: current.id, enabled: false, expectedUpdatedAt: "after-rollback")
+        XCTAssertEqual(current.displayName, "Reminder")
+        XCTAssertEqual(current.symbol, "bell")
+        XCTAssertEqual(current.behaviors, ["Notify once."])
+        XCTAssertEqual(current.permissions.notifications, true)
+        XCTAssertNil(current.nextRun)
+        try await api.setEnabled(id: current.id, enabled: false, expectedUpdatedAt: current.updatedAt)
         try await api.deleteProgram(id: current.id)
+    }
+
+    func testProgramCardsActionLabelsAndNextRunUseObservedState() throws {
+        let fields = #"""
+        "id":"p1","name":"test","createdAt":"then","updatedAt":"current","latestVersion":1,
+        "permissions":{"surfaces":true},"behaviors":["Daily at noon"],
+        "actions":{"count":"Add one","check":"Mark an item","next":"Advance"},
+        "triggers":[
+          {"id":"off","kind":"cron","enabled":false,"config":{},"nextRunAt":"2027-01-01T00:00:00Z"},
+          {"id":"tick","kind":"interval","enabled":true,"config":{},"nextRunAt":"2027-01-02T08:00:00Z"},
+          {"id":"mid","kind":"cron","enabled":true,"config":{},"nextRunAt":"2027-01-02T07:00:00Z"}
+        ]
+        """#
+        let decoder = JSONDecoder()
+        let program = try decoder.decode(AutomationProgram.self, from: Data(#"{\#(fields),"enabled":true}"#.utf8))
+        let off = try decoder.decode(AutomationProgram.self, from: Data(#"{\#(fields),"enabled":false}"#.utf8))
+        XCTAssertEqual(program.nextRun, ServerDate.parse("2027-01-02T07:00:00Z"))
+        XCTAssertNil(off.nextRun)
+        let members = try decoder.decode([Surface].self, from: Data(#"""
+        [
+          {"id":"a","programId":"p1","title":"Count","presentations":["widget"],"status":"active",
+           "version":1,"createdAt":"a","updatedAt":"now","view":{"version":2,
+           "root":{"type":"button","label":"+1","actionId":"count"},
+           "variants":{"widgetSmall":{"type":"button","label":"+1","actionId":"count"}}}},
+          {"id":"b","programId":"p1","title":"List","presentations":["widget"],"status":"active",
+           "version":1,"createdAt":"b","updatedAt":"now","view":{"version":2,"root":{"type":"vstack","children":[
+           {"type":"toggle","label":"A","actionId":"check","isOn":false},
+           {"type":"toggle","label":"B","actionId":"check","isOn":false}]}}},
+          {"id":"c","programId":"p2","title":"Other","presentations":["widget"],"status":"active",
+           "version":1,"createdAt":"c","updatedAt":"now","view":{"version":2,
+           "root":{"type":"button","label":"Private","actionId":"next"}}}
+        ]
+        """#.utf8))
+        let cards = Card.group(members)
+        XCTAssertEqual(program.cards(in: cards).map(\.id), ["a", "b"])
+        let notes = program.actionNotes(in: cards)
+        XCTAssertEqual(notes.map(\.text), ["Add one", "Mark an item", "Advance"])
+        XCTAssertEqual(notes.map(\.label), ["+1", nil, nil])
+        XCTAssertEqual(off.cards(in: cards).count, 2)
     }
 
     func testNotificationPermissionRequiresOptInAndPreservesExplicitFalse() throws {
@@ -338,23 +374,6 @@ final class ManagementClientTests: XCTestCase {
         XCTAssertTrue(all.isEmpty)
         let page = try await api.events(programID: "p1", before: "cursor&next=2", type: "program.run", limit: 10)
         XCTAssertEqual(page.first?.data, .object(["jobId": .string(job)]))
-    }
-
-    func testRestoreUsesSharedCardIDAndDoesNotChangeOtherPreferences() async throws {
-        let api = try client([
-            Exchange("GET", "cards/removed", response: #"""
-            {"surfaces":[{"id":"s1","cardId":"c1","title":"Build","presentations":["widget"],
-              "view":{"version":2,"root":{"type":"text","text":"Ready"}},"status":"ended",
-              "removed":true,"paused":true,"version":3,"createdAt":"then","updatedAt":"now"}]}
-            """#),
-            Exchange("PATCH", "cards/c1", body: #"{"removed":false}"#, response: #"{"ok":true}"#),
-        ])
-        let surfaces = try await api.removedCards()
-        let surface = try XCTUnwrap(surfaces.first)
-        XCTAssertEqual(surface.status, .ended)
-        XCTAssertEqual(surface.removed, true)
-        XCTAssertEqual(surface.paused, true)
-        try await api.restoreCard(id: surface.cardIdentity)
     }
 
     func testDeviceManagement() async throws {
