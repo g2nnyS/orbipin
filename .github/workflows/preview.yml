@@ -1,0 +1,51 @@
+name: Preview CLI
+
+on:
+  push:
+    branches: [main, 'codex/**']
+    paths: ['.github/workflows/preview.yml', 'deploy/preview/**', 'go.mod', 'go.sum', 'server/**']
+  pull_request:
+    paths: ['.github/workflows/preview.yml', 'deploy/preview/**', 'go.mod', 'go.sum', 'server/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  render:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-26, windows-2025]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      CGO_ENABLED: '0'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.x'
+      - name: Test the CLI and renderer
+        run: go test -tags orbipin_check ./server/cmd/orbipin-check ./server/internal/preview
+      - name: Build both architectures and render on the runner
+        run: |
+          os=$(go env GOOS)
+          arch=$(go env GOARCH)
+          # Git for Windows can check shell scripts out with CRLF endings.
+          if [[ "$os" == windows ]]; then sed -i 's/\r$//' deploy/preview/build.sh; fi
+          bash deploy/preview/build.sh bin/preview "$os-amd64" "$os-arm64"
+          cd "bin/preview/$os-$arch"
+          echo '{"version":2,"root":{"type":"text","text":"Preview"}}' > view.json
+          "./orbipin-preview$(go env GOEXE)" --out demo view.json
+          image=demo/images/overview.png
+          test -s "$image"
+          test "$(od -An -tx1 -N8 "$image" | tr -d '[:space:]')" = 89504e470d0a1a0a
