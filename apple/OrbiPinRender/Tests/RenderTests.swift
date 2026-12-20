@@ -1,0 +1,88 @@
+import AppKit
+import OrbiPinCore
+import XCTest
+@testable import OrbiPinRender
+
+final class RenderTests: XCTestCase {
+    private let view = #"""
+    {"version":2,"data":{"name":"写作 · Draft"},"root":{"type":"text","text":{"$ref":"name"}}}
+    """#
+
+    func testDecodePresentationDefaultsAndBindings() throws {
+        let direct = try PreviewInput.decode(Data(view.utf8))
+        XCTAssertEqual(direct.first?.primary.presentations, [.widget, .liveActivity])
+        let single = try PreviewInput.decode(Data("{\"view\":\(view)}".utf8))
+        let primary = try XCTUnwrap(single.first?.primary)
+        XCTAssertEqual(primary.presentations, [.widget])
+        guard case .text(let text) = primary.view.root.kind else { return XCTFail("Missing text") }
+        XCTAssertEqual(text.text, "写作 · Draft")
+    }
+
+    func testGroupWidgetAndActivityInOriginalOrder() throws {
+        let input = """
+        {"surfaces":[{"id":"first","title":"First","view":\(view)},
+                     {"id":"live","cardKey":"same","presentations":["live_activity"],"view":\(view)},
+                     {"id":"widget","cardKey":"same","view":\(view)}]}
+        """
+        let cards = try PreviewInput.decode(Data(input.utf8))
+        XCTAssertEqual(cards.map(\.primary.id), ["first", "widget"])
+        XCTAssertEqual(cards.last?.members.map(\.id), ["widget", "live"])
+    }
+
+    func testRejectInvalidInputs() {
+        for raw in ["{}", "null", "{\"surfaces\":[]}", "{\"view\":\(view),\"presentations\":[\"unknown\"]}",
+                    "{\"version\":1,\"root\":{\"type\":\"spacer\"}}"] {
+            XCTAssertThrowsError(try PreviewInput.decode(Data(raw.utf8)))
+        }
+        XCTAssertThrowsError(try Options(["-", ".","--appearance","invalid"]))
+        XCTAssertEqual(try Options(["-", "."]).appearances, [.light, .dark])
+    }
+
+    func testNativeFramesAreStandaloneAndHaveNoUnsupportedAppKitControls() async throws {
+        let document = #"""
+        {"id":"../escape","title":"../../bad","cardKey":"../bad","presentations":["widget","live_activity"],
+         "view":{"version":2,"root":{"type":"vstack","gap":8,"children":[
+          {"type":"symbol","name":"cloud.fill"},
+          {"type":"progress","value":0.55},
+          {"type":"gauge","style":"linear","value":0.68},
+          {"type":"toggle","label":"Enabled","isOn":true,"actionId":"test"},
+          {"type":"button","label":"Start","actionId":"next","style":"primary"},
+          {"type":"link","label":"More","url":"https://example.invalid/private"},
+          {"type":"image","source":{"kind":"url","url":"https://example.invalid/private"},
+           "frame":{"width":32,"height":32}}]}}}
+        """#
+        let cards = try PreviewInput.decode(Data(document.utf8))
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let output = root.appending(path: "images")
+        let manifest = try await MainActor.run {
+            try Render.render(cards, to: output, appearances: [.light, .dark])
+        }
+        XCTAssertEqual(manifest.images.count, 20)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), ["images"])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: output.path).count, 22)
+        let json = try String(contentsOf: output.appending(path: "manifest.json"), encoding: .utf8)
+        XCTAssertFalse(json.contains("private"))
+        XCTAssertFalse(json.contains("../"))
+        for entry in manifest.images {
+            let image = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: output.appending(path: entry.file))))
+            XCTAssertEqual(image.pixelsWide, entry.width)
+            XCTAssertEqual(image.pixelsHigh, entry.height)
+            if entry.variant == "widgetLarge" {
+                XCTAssertEqual(entry.width, 720)
+                XCTAssertEqual(entry.height, 752)
+                // AppKit controls unsupported by ImageRenderer draw a yellow warning rectangle.
+                for x in stride(from: 8, to: image.pixelsWide, by: 8) {
+                    for y in stride(from: 8, to: image.pixelsHigh, by: 8) {
+                        if let c = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                           c.redComponent > 0.92, c.greenComponent > 0.64, c.blueComponent < 0.1 {
+                            return XCTFail("ImageRenderer warning in \(entry.file)")
+                        }
+                    }
+                }
+            }
+        }
+        let overview = try Data(contentsOf: output.appending(path: manifest.overview))
+        XCTAssertNotNil(NSBitmapImageRep(data: overview))
+    }
+}
