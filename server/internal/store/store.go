@@ -19,9 +19,12 @@ import (
 )
 
 type Store struct {
-	db   *sql.DB
-	path string
+	workspaceID string
+	db          *sql.DB
 }
+
+// Each database is the persistence boundary for a single workspace.
+func (s *Store) WorkspaceID() string { return s.workspaceID }
 
 func Open(path string) (*Store, error) {
 	if path != ":memory:" {
@@ -38,10 +41,14 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	s := &Store{db: db, path: path}
+	s := &Store{db: db}
 	if err := s.migrate(); err != nil {
 		db.Close()
 		return nil, err
+	}
+	if err := db.QueryRow("SELECT value FROM settings WHERE key='workspace_id'").Scan(&s.workspaceID); err != nil || s.workspaceID == "" {
+		db.Close()
+		return nil, fmt.Errorf("invalid workspace id: %v", err)
 	}
 	return s, nil
 }
@@ -196,10 +203,8 @@ func (s *Store) migrate() error {
 			return fmt.Errorf("migrate: %w", err)
 		}
 	}
-	return nil
+	return s.upgrade()
 }
-
-// IDs and tokens ------------------------------------------------------------
 
 func NewID(prefix string) string {
 	b := make([]byte, 10)
