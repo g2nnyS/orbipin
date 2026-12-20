@@ -38,7 +38,12 @@ class StoreDraftTests(unittest.TestCase):
                     self.assertEqual(term, term.strip())
                     self.assertGreater(len(term), 2)
                     self.assertNotIn("orbipin", term.casefold())
-                self.assertIn(strings(resources, "Starters")["browse"], draft["description"])
+                starters = strings(resources, "Starters")
+                controls = strings(resources, "Localizable")
+                for label in (starters["browse"], starters["title"], controls["agents.add"],
+                              strings(resources, "Automations")["list.title"]):
+                    self.assertIn(label, draft["description"])
+                self.assertNotRegex(draft["description"], r"Removed [Cc]ards|已移除卡片|设置 → 自动化")
                 cards = examples[resources.split("-")[0]]
                 self.assertEqual(len(cards), 3)
                 for item in cards:
@@ -49,15 +54,19 @@ class StoreDraftTests(unittest.TestCase):
         self.assertLessEqual(len(notes.encode("utf-8")), 4000)
         self.assertNotRegex(notes, r"https?://\S+/s/|Bearer\s+\S+|\b(?:TODO|TBD)\b")
         labels = strings("en", "Starters")
-        for key in ("browse", "add", "start"):
+        for key in ("browse", "title", "add", "start"):
             self.assertIn(labels[key], notes)
         controls = strings("en", "Localizable")
         for key in ("device.settings", "manage.agents", "agents.add", "agents.generate",
-                    "agents.revoke", "manage.automations", "account.delete"):
+                    "agents.revoke", "create.prepare", "account.delete"):
             self.assertIn(controls[key], notes)
+        programs = strings("en", "Automations")
+        for key in ("list.title", "history.title", "enabled", "delete"):
+            self.assertIn(programs[key], notes)
+        self.assertNotRegex(notes, r"Settings → Automations|version history|rollback|Removed [Cc]ards")
 
     def test_offline_entry_points(self):
-        for view in ("AccountView", "CardLibrary"):
+        for view in ("AccountView", "ProgramLibrary"):
             with self.subTest(view=view):
                 source = (SHARED / "Sources" / f"{view}.swift").read_text(encoding="utf-8")
                 self.assertIn("StarterGallery(", source)

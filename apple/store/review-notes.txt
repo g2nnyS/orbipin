@@ -1,19 +1,21 @@
-OrbiPin lets people create and use personal widgets and Live Activities. These steps use the same features available to everyone. No third-party agent, paid subscription or external data source is needed for the built-in examples.
+OrbiPin programs create personal widgets, Live Activities and notifications. The three built-in programs require no external Agent, paid subscription or third-party data source.
 
-1. On the welcome screen, tap Explore Examples. You can browse the layouts offline. Tap a sample to preview it. The controls in previews are illustrative.
+1. On the welcome screen, tap Explore Examples. Browse offline and select a sample to preview its layouts. The controls in previews are illustrative.
 
-2. Return to the welcome screen and use Sign in with Apple. OrbiPin uses the Apple Account on the device and has no separate password. A new account starts with an empty library. Adding cards requires a network connection. You may decline notifications and continue. The three examples do not send ordinary alerts.
+2. Return to the welcome screen and use Sign in with Apple. OrbiPin uses the Apple Account on the device and has no separate password. Adding programs requires a network connection. You may decline notification permission and continue. The three examples do not send ordinary alerts.
 
-3. In the library, tap Explore Examples. When the library already contains cards, tap + and then Explore Examples. Tap Add under Counter. On the installed card, tap +1 twice, then Reset. Return to the examples and add Before you go. Toggle an item to change the progress, then toggle it back.
+3. In Programs, tap + → Example Programs. Tap Add under Counter. Open its card, tap +1 twice, then Reset. Return to Example Programs and add Before you go. Toggle an item to change the progress, then toggle it back.
 
-4. Under Focus timer, tap Start 25 min. A native countdown appears. To test a Live Activity, use a compatible iPhone with Live Activities enabled. Lock the phone to check the Lock Screen or expand the Dynamic Island on a supported model. Use End to finish early. System settings and scheduling affect availability and timing.
+4. Under Focus timer, tap Start 25 min. A native countdown appears. On a compatible iPhone with Live Activities enabled, lock the phone to check the Lock Screen or expand the Dynamic Island on a supported model. Use End to finish early. System settings and scheduling affect availability and timing.
 
-5. To try a Home Screen widget, add OrbiPin from the system widget gallery. Edit the widget and choose Counter in the Card field. Tap +1. Widget updates are scheduled by the system.
+5. Add OrbiPin from the Home Screen widget gallery. Edit the widget and choose Counter in the Card field. Tap +1. The system schedules widget updates.
 
-Optional agent integration
+6. Open Counter from Programs. Check its permissions and Run history. Switch Enable program off and on. Display locations can be changed for each card. Delete program permanently deletes a program and all its cards.
 
-Settings → Agents → Connect an Agent lets a user authorize a compatible external agent. Enter a name and choose Allow and Create Prompt. The prompt contains a private access link. Anyone with the link can read and change cards and automations, run or delete programs, view run history and configure programs to send alerts. An agent provider may process this data. Keep it private. To verify access control, return to Settings → Agents and tap Revoke without sharing the link. Revocation stops future access. Existing automations can be disabled under Settings → Automations.
+Optional Agent integration
 
-Automations run as JavaScript in an isolated environment on OrbiPin’s servers. The app renders a fixed set of native SwiftUI components from structured data. Script source may be displayed as text for inspection and rollback. The device does not execute downloaded scripts. Widget and Live Activity buttons use built-in App Intents to submit actions. Users can inspect automation permissions and version history in Settings → Automations. Access to stored credentials needs separate approval for that program version.
+In Programs, tap + → Connect an Agent, enter a name, review the scope and choose Allow and Create Prompt. The prompt contains a private access link. Anyone with it can read and change programs and cards, run or delete programs, view run history and configure alerts. An Agent provider may process this data. To verify access controls without sharing the link, go to Settings → Agents and tap Revoke. Existing programs continue running until disabled or deleted. For an already connected Agent, + → Copy Creation Prompt helps start a new program request.
+
+JavaScript runs in an isolated environment on OrbiPin’s servers. The app renders a fixed set of native SwiftUI components from structured data. The device does not execute downloaded scripts. Widget and Live Activity buttons use built-in App Intents to submit actions. Access to stored credentials requires separate approval for each program. Changes to its code or permissions require new approval.
 
 Account deletion is available under Settings → Delete Account and requires confirmation with Apple. This permanently deletes the OrbiPin account and removes the workspace. The privacy policy explains backup retention.
