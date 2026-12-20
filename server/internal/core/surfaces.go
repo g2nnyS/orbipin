@@ -272,6 +272,9 @@ func (s *Service) finishSurface(b *surfaceBatch, sf *model.Surface, err error) (
 		return nil, err
 	}
 	if err := s.Store.CommitSurfaces(b.changes); err != nil {
+		if errors.Is(err, store.ErrSurfaceLimit) {
+			return nil, apperr.Conflict("surface_limit", "%s", err.Error())
+		}
 		if errors.Is(err, store.ErrSurfaceConflict) {
 			return nil, apperr.Conflict("surface_changed", "the surface changed during the update")
 		}

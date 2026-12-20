@@ -51,6 +51,9 @@ func (s *Store) StateList(programID, prefix string) (map[string]json.RawMessage,
 type StateChanges map[string]json.RawMessage
 
 func applyState(tx *transaction, programID string, state StateChanges) error {
+	if err := tx.checkStateBudget(programID, state); err != nil {
+		return err
+	}
 	var err error
 	now := model.NowMs()
 	for key, value := range state {

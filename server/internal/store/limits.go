@@ -12,6 +12,9 @@ const (
 	MaxSchedules       = 5
 	MinIntervalSeconds = 300
 	MaxQueuedJobs      = 32
+	MaxStateKeys       = 128
+	MaxStateBytes      = 1 << 20
+	MaxSurfaces        = 128
 )
 
 var (
@@ -19,6 +22,9 @@ var (
 	ErrTriggerLimit  = fmt.Errorf("a program can have at most %d triggers", MaxTriggers)
 	ErrScheduleLimit = fmt.Errorf("an account can have at most %d interval or cron triggers", MaxSchedules)
 	ErrIntervalLimit = fmt.Errorf("interval.everySeconds must be at least %d", MinIntervalSeconds)
+	ErrStateKeys     = fmt.Errorf("program state is limited to %d keys. Delete unused keys before adding more", MaxStateKeys)
+	ErrStateBytes    = errors.New("program state exceeds 1 MiB including keys and JSON values. Store a smaller result")
+	ErrSurfaceLimit  = fmt.Errorf("account limit of %d surfaces reached. Publish with an existing key or update by ID", MaxSurfaces)
 	ErrQueueFull     = fmt.Errorf("an account can have at most %d pending or running jobs", MaxQueuedJobs)
 )
 
@@ -72,4 +78,74 @@ func (tx *transaction) queueCapacity(key string) (string, error) {
 		return "", ErrQueueFull
 	}
 	return existing, err
+}
+
+// Check the final state, irrespective of map iteration order. Fetch only the
+// lengths of old values. An oversized batch must not generate database writes
+// just to discover that it needs to be rolled back.
+func (tx *transaction) checkStateBudget(programID string, changes StateChanges) error {
+	if tx.db.scope == "" || len(changes) == 0 {
+		return nil
+	}
+	rows, err := tx.Query("SELECT key,octet_length(value) FROM program_state WHERE program_id=?", programID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var keys, size, oldKeys, oldSize int
+	for rows.Next() {
+		var key string
+		var n int
+		if err := rows.Scan(&key, &n); err != nil {
+			return err
+		}
+		oldKeys++
+		oldSize += len(key) + n
+		if _, changed := changes[key]; !changed {
+			keys++
+			size += len(key) + n
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for key, raw := range changes {
+		if raw != nil {
+			keys++
+			size += len(key) + len(raw)
+		}
+	}
+	// Allow a legacy program above the limit to shrink in multiple steps.
+	if keys > MaxStateKeys && keys >= oldKeys {
+		return ErrStateKeys
+	}
+	if size > MaxStateBytes && size >= oldSize {
+		return ErrStateBytes
+	}
+	return nil
+}
+
+// Ended surfaces occupy storage too. Never evict user data or charge an
+// existing-key update as a new surface. The account lock guards this count.
+func (tx *transaction) checkSurfaceBudget(changes []SurfaceChange) error {
+	if tx.db.scope == "" {
+		return nil
+	}
+	inserts := 0
+	for _, change := range changes {
+		if change.PreviousVersion == 0 {
+			inserts++
+		}
+	}
+	if inserts == 0 {
+		return nil
+	}
+	var count int
+	if err := tx.QueryRow("SELECT count(*) FROM surfaces WHERE workspace_id=?", tx.db.scope).Scan(&count); err != nil {
+		return err
+	}
+	if count+inserts > MaxSurfaces {
+		return ErrSurfaceLimit
+	}
+	return nil
 }

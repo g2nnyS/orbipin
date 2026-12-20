@@ -157,7 +157,8 @@ func (e executor) handleError(job model.Job, cause error, externalWrite bool, du
 	data := map[string]any{"jobId": job.ID, "attempt": job.Attempts, "durationMs": duration, "error": reason}
 	event := model.Event{Type: "program.failed", Level: "error", ProgramID: &job.ProgramID, Message: "run failed"}
 	var nextRun int64
-	if !externalWrite && job.Attempts < job.MaxAttempts {
+	quotaExceeded := errors.Is(cause, store.ErrSurfaceLimit) || errors.Is(cause, store.ErrStateKeys) || errors.Is(cause, store.ErrStateBytes)
+	if !externalWrite && !quotaExceeded && job.Attempts < job.MaxAttempts {
 		backoff := min(int64(30_000), int64(1000)<<min(5, max(0, job.Attempts-1)))
 		nextRun = e.now() + backoff
 		data["retryInMs"] = backoff

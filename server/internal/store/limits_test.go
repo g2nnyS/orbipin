@@ -2,6 +2,8 @@ package store
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 	"sync"
 	"testing"
 
@@ -111,4 +113,100 @@ func TestPostgresQueueCapPreservesRetriesAndAdvancesSchedule(t *testing.T) {
 	mustPG(t, a.SkipAttempt(first, "completed"))
 	_, _, err = a.EnqueueJob(job())
 	mustPG(t, err)
+}
+
+func TestPostgresStateLimitsUseFinalSerializedSize(t *testing.T) {
+	p := pgDirectory(t)
+	a, _ := account(t, p)
+	program, err := a.CreateProgram(CreateProgramData{Name: "state", Enabled: true})
+	mustPG(t, err)
+	values := StateChanges{}
+	for i := range MaxStateKeys {
+		values[fmt.Sprint(i)] = []byte("null")
+	}
+	queueTestJob(t, a, program.ID)
+	job := claimJobs(t, a, 100, 1)[0]
+	def, err := a.LoadExecution(job)
+	mustPG(t, err)
+	mustPG(t, a.CommitExecution(job, def.VersionID, values, nil))
+	queueTestJob(t, a, program.ID)
+	job = claimJobs(t, a, 100, 1)[0]
+	if err := a.CommitExecution(job, def.VersionID, StateChanges{"added": []byte("true")}, nil); !errors.Is(err, ErrStateKeys) {
+		t.Fatalf("key budget: %v", err)
+	}
+	replacement := StateChanges{"0": nil, "added": []byte("true")}
+	mustPG(t, a.CommitExecution(job, def.VersionID, replacement, nil))
+	state, err := a.StateList(program.ID, "")
+	mustPG(t, err)
+	if len(state) != MaxStateKeys || state["0"] != nil || string(state["added"]) != "true" {
+		t.Fatal("delete-and-replace was not atomic")
+	}
+
+	second, err := a.CreateProgram(CreateProgramData{Name: "bytes", Enabled: true})
+	mustPG(t, err)
+	queueTestJob(t, a, second.ID)
+	job = claimJobs(t, a, 100, 1)[0]
+	def, err = a.LoadExecution(job)
+	mustPG(t, err)
+	// Four one-byte keys plus four JSON strings total exactly 1 MiB.
+	data := StateChanges{}
+	for _, k := range []string{"a", "b", "c", "d"} {
+		data[k] = []byte(`"` + strings.Repeat("x", MaxStateBytes/4-3) + `"`)
+	}
+	mustPG(t, a.CommitExecution(job, def.VersionID, data, nil))
+	queueTestJob(t, a, second.ID)
+	job = claimJobs(t, a, 100, 1)[0]
+	over := []byte(`"é` + strings.Repeat("x", MaxStateBytes/4-4) + `"`)
+	if err := a.CommitExecution(job, def.VersionID, StateChanges{"d": over}, nil); !errors.Is(err, ErrStateBytes) {
+		t.Fatalf("byte budget: %v", err)
+	}
+	before, ok, err := a.StateGet(second.ID, "d")
+	if err != nil || !ok || string(before) != string(data["d"]) {
+		t.Fatal("rejected update changed state")
+	}
+	mustPG(t, a.CommitExecution(job, def.VersionID, StateChanges{"c": nil, "d": over}, nil))
+}
+
+func TestPostgresSurfaceCapIncludesHistoryAndRollsBackState(t *testing.T) {
+	p := pgDirectory(t)
+	a, _ := account(t, p)
+	program, err := a.CreateProgram(CreateProgramData{Name: "surfaces", Enabled: true})
+	mustPG(t, err)
+	_, err = a.db.Exec(`INSERT INTO surfaces (id,title,view,status,created_at,updated_at,card_id)
+        SELECT 'past-'||n,'Old','{}','ended',1,1,'card-'||n FROM generate_series(1,?::integer) n`, MaxSurfaces-1)
+	mustPG(t, err)
+	change := func(key string) SurfaceChange {
+		return SurfaceChange{Surface: model.Surface{
+			ID: NewID("sf"), Key: &key, ProgramID: &program.ID, Status: "active", View: []byte("{}"), Version: 1, Cycle: 1,
+			CreatedAt: model.FormatMs(100), UpdatedAt: model.FormatMs(100),
+		}}
+	}
+	queueTestJob(t, a, program.ID)
+	job := claimJobs(t, a, 100, 1)[0]
+	def, err := a.LoadExecution(job)
+	mustPG(t, err)
+	one, two := change("one"), change("two")
+	if err := a.CommitExecution(job, def.VersionID, StateChanges{"written": []byte("1")}, []SurfaceChange{one, two}); !errors.Is(err, ErrSurfaceLimit) {
+		t.Fatalf("surface budget: %v", err)
+	}
+	if _, ok, err := a.StateGet(program.ID, "written"); err != nil || ok {
+		t.Fatal("partial state leaked")
+	}
+	if sf, err := a.FindSurface(&program.ID, "one"); err != nil || sf != nil {
+		t.Fatal("partial surface leaked")
+	}
+	mustPG(t, a.CommitExecution(job, def.VersionID, nil, []SurfaceChange{one}))
+	if err := a.CommitSurfaces([]SurfaceChange{two}); !errors.Is(err, ErrSurfaceLimit) {
+		t.Fatalf("direct publication bypassed cap: %v", err)
+	}
+	one.PreviousVersion = 1
+	one.Surface.Version = 2
+	one.Surface.Title = "Updated"
+	mustPG(t, a.CommitSurfaces([]SurfaceChange{one}))
+	if sf, err := a.FindSurface(&program.ID, "one"); err != nil || sf == nil || sf.Title != "Updated" {
+		t.Fatal("existing key stopped updating")
+	}
+	if old, err := a.GetSurface("past-1"); err != nil || old.Status != "ended" {
+		t.Fatal("history was evicted")
+	}
 }
