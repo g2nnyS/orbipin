@@ -6,16 +6,19 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/orbipin/orbipin/server/internal/model"
+	"github.com/orbipin/orbipin/server/internal/preview"
 )
 
 func writeFile(t *testing.T, name, value string) string {
@@ -109,5 +112,112 @@ func TestDeadlinesAndHelp(t *testing.T) {
 	}
 	if err := run(t.Context(), []string{"--help"}, nil, &bytes.Buffer{}, &bytes.Buffer{}); !errors.Is(err, flag.ErrHelp) {
 		t.Fatal(err)
+	}
+}
+
+func TestRenderPrivateDirectory(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "new preview")
+	clock := writeFile(t, "clock.json", `{"now":"2026-12-20T10:00:00.125+08:00"}`)
+	script := `export function run(ctx) {
+		orbipin.surface.publish({title:"private title", presentations:["live_activity"],
+		  view:{version:2,root:{type:"timer",target:"2026-12-20T10:10:00+08:00"}}});
+	}`
+	args := []string{"--fixture", clock, "--out", dir, "--appearance", "dark", "-"}
+	var out, logs bytes.Buffer
+	if err := run(t.Context(), args, strings.NewReader(script), &out, &logs); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := filepath.Join(dir, "surfaces.json")
+	overview := filepath.Join(dir, "images", "overview.png")
+	if out.String() != snapshot+"\n"+overview+"\n" {
+		t.Fatalf("expected only paths, got %q", out.String())
+	}
+	if runtime.GOOS != "windows" {
+		for name, mode := range map[string]os.FileMode{dir: 0700, snapshot: 0600} {
+			info, err := os.Stat(name)
+			if err != nil || info.Mode().Perm() != mode {
+				t.Fatalf("not private: %s", name)
+			}
+		}
+	}
+	data, err := os.ReadFile(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copy, _, surfaces := runOK(t, string(data), "-")
+	if copy != string(data) || len(surfaces) != 1 || surfaces[0].CreatedAt != "2026-12-20T02:00:00.125Z" {
+		t.Fatal("snapshot did not preserve the fixture timestamp or round-trip")
+	}
+	encoded, err := os.ReadFile(overview)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := png.DecodeConfig(bytes.NewReader(encoded)); err != nil {
+		t.Fatalf("invalid preview PNG: %v", err)
+	}
+	out.Reset()
+	err = run(t.Context(), args, strings.NewReader(script), &out, &logs)
+	if !errors.Is(err, os.ErrExist) || out.Len() != 0 {
+		t.Fatalf("existing directory: %v", err)
+	}
+	if after, err := os.ReadFile(snapshot); err != nil || !bytes.Equal(after, data) {
+		t.Fatal("snapshot overwritten")
+	}
+}
+
+func TestPreviewOptions(t *testing.T) {
+	var out, logs bytes.Buffer
+	if err := run(t.Context(), []string{"--font-license"}, nil, &out, &logs); err != nil || out.Len() == 0 || out.String() != preview.FontLicense {
+		t.Fatalf("font license: %v", err)
+	}
+	dir := filepath.Join(t.TempDir(), "draft")
+	for _, tc := range []struct {
+		args  []string
+		match string
+	}{
+		{[]string{"--appearance", "auto", "--out", dir, "-"}, "--appearance"},
+		{[]string{"--out=", "-"}, "new directory"},
+		{[]string{"--out", dir, "-"}, "no surfaces"},
+	} {
+		out.Reset()
+		err := run(t.Context(), tc.args, strings.NewReader(`{"surfaces":[]}`), &out, &logs)
+		if err == nil || !strings.Contains(err.Error(), tc.match) || out.Len() != 0 {
+			t.Fatalf("%v: %v", tc.args, err)
+		}
+		if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("unexpected output directory")
+		}
+	}
+	_, msg, surfaces := runOK(t, `{"surfaces":[]}`, "-")
+	if len(surfaces) != 0 || !strings.Contains(msg, "no surfaces") {
+		t.Fatal("missing empty snapshot warning")
+	}
+}
+
+func TestNotificationPreviewAndSnapshot(t *testing.T) {
+	const program = `export function run(){orbipin.notify({key:"m1-early",title:"设计基础",body:"还有 5 分钟开始"})}`
+	manifest := writeFile(t, "manifest.json", `{"permissions":{"notifications":true,"surfaces":false}}`)
+	raw, logs, rows := runOK(t, program, "--manifest", manifest, "-")
+	if len(rows) != 0 || logs != "" || !strings.Contains(raw, `"notifications":[{"key":"m1-early"`) {
+		t.Fatalf("unexpected notification preview: %s %q", raw, logs)
+	}
+	dir := filepath.Join(t.TempDir(), "notification")
+	var out, stderr bytes.Buffer
+	if err := run(t.Context(), []string{"--out", dir, "-"}, strings.NewReader(raw), &out, &stderr); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "surfaces.json")); err != nil || string(data) != raw {
+		t.Fatal("notification snapshot changed")
+	}
+	for _, mode := range []string{"light", "dark"} {
+		if _, err := os.Stat(filepath.Join(dir, "images", "01-notification-"+mode+".png")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, invalid := range []string{program, `{"notifications":[{}]}`, `{"notifications":[{},{}]}`, `{"notifications":[{"key":"k","title":"t","body":"b","extra":42}]}`} {
+		out.Reset()
+		if err := run(t.Context(), []string{"-"}, strings.NewReader(invalid), &out, &stderr); err == nil || out.Len() != 0 {
+			t.Fatal("unexpected notification without permission or valid snapshot")
+		}
 	}
 }

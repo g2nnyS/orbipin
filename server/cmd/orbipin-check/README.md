@@ -1,23 +1,32 @@
-# 在发布前检查卡片
+# 离线预览卡片
 
-在仓库根目录用 Go 1.26 构建。专用标签省去 SQLite 驱动，普通开发也可以直接用 `go run ./server/cmd/orbipin-check`。
+`orbipin-preview` 在 Agent 所在的 Linux、Windows 或 macOS 环境生成 PNG。工具无需登录，不依赖 Xcode 或 Apple 开发者证书。运行环境需要能执行本地程序，Agent 还需要能打开 PNG 才能检查画面。只使用已验证来源的工具和脱敏数据。
+
+从仓库根目录用 Go 1.26 构建并运行。Windows 上将可执行文件名改为 `orbipin-preview.exe`。已有工具时可以跳过构建。
 
 ```sh
-go build -tags orbipin_check -trimpath -ldflags='-s -w' -o bin/orbipin-check ./server/cmd/orbipin-check
-bin/orbipin-check --help
-echo '{"version":2,"root":{"type":"text","text":"下一班车还有 3 分钟"}}' | bin/orbipin-check -
+go build -tags orbipin_check -trimpath -ldflags='-s -w' -o bin/orbipin-preview ./server/cmd/orbipin-check
+bin/orbipin-preview --help
+echo '{"version":2,"root":{"type":"text","text":"下一班车还有 3 分钟"}}' | bin/orbipin-preview --out draft-01 -
 ```
 
-`orbipin-check [--fixture FILE] [--manifest FILE] program.js|view.json|-` 支持以下输入。
+先看 `draft-01/images/overview.png`。检查小尺寸标签有没有截断、长文本是否挤掉倒计时、深浅两种外观下是否清晰。调整布局后换一个新目录再运行。跨平台预览用于估算布局，Apple 设备上的字体、SF Symbols、系统着色与最终裁切可能不同。
+
+- `--out NEW_DIR` 创建全新目录，保留校验后的 `surfaces.json` 和 `images/` 里的预览。成功时标准输出仅列出快照和总览图的路径。`images/manifest.json` 列出各尺寸预览图及排版告警。目录已存在、父目录不存在或没有可显示的卡片或通知时会报错。请使用私有工作目录，尤其在 Windows 上要检查父目录的访问权限。
+- `--appearance light|dark|both` 选择浅色、深色或两种外观，默认 `both`。
+- 省略 `--out` 时仅向标准输出写入 JSON 快照。没有卡片时 `surfaces` 为空数组，生成通知时另有 `notifications` 数组。日志和错误走标准错误流，失败时退出码非零。可以把快照再次用作输入，无需重复执行 JS。
+- `--font-license` 输出随工具分发的字体许可。
+
+## 选择输入
 
 - JavaScript 文件导出 `run(ctx)`，独立运行一次。可选的清单使用[示例格式](../../../examples/github-release/manifest.json)，仅检查声明和权限，不会根据清单另读脚本或启动定时器。没有清单时默认开放状态和视图，只允许模拟响应中出现的主机。
-- JSON 可以是一份 View v2、一份包含 `title` 和 `view` 的发布请求，或 `GET /api/v1/surfaces` 返回的 `{"surfaces":[...]}`。JSON 只执行校验。裸视图补充标题和小组件布局类型，已有记录保留 ID 和版本。
-- `-` 从标准输入读取，以左大括号开头时按 JSON 处理。校验通过后标准输出只有 `{"surfaces":[...]}`。每项使用与 App 相同的 [Surface](../../internal/model/model.go) 模型，可直接交给原生渲染器。没有发布内容时数组为空。日志和错误在标准错误流，失败时不输出部分卡片，退出码非零。
+- JSON 可以是一份 View v2、一份包含 `title` 和 `view` 的发布请求，或 `GET /api/v1/surfaces` 返回的 `{"surfaces":[...]}`。裸视图默认为小组件。预览灵动岛时在发布请求中设置 `"presentations":["live_activity"]`。快照保留已有的 ID 和版本。
+- `-` 从标准输入读取，以左大括号开头时按 JSON 处理。
 
 ## 复现一次执行
 
 ```sh
-cat > /tmp/orbipin-demo.json <<'JSON'
+cat > fixture.json <<'JSON'
 {
   "now": "2026-12-17T13:55:00+08:00",
   "event": {
@@ -34,11 +43,12 @@ cat > /tmp/orbipin-demo.json <<'JSON'
   }
 }
 JSON
-bin/orbipin-check --manifest examples/campus-schedule/manifest.json \
-    --fixture /tmp/orbipin-demo.json examples/campus-schedule/program.js
+bin/orbipin-preview --manifest examples/campus-schedule/manifest.json \
+    --fixture fixture.json --out draft-02 examples/campus-schedule/program.js
+bin/orbipin-preview --fixture fixture.json --appearance dark --out draft-03 draft-02/surfaces.json
 ```
 
-如需模拟按钮和外部接口，可用以下 fixture。所有字段均可省略，默认手动执行，`ctx.now` 为当前时间。时间用 RFC 3339 表达。动作的参数放入 `event.payload.params`，Webhook 用 `event.type = "webhook"` 与 `payload.body`。模拟请求按 HTTP 方法和完整 URL 匹配，响应体为字符串。未声明的方法默认为 GET，未声明的状态码默认为 200。
+如需模拟按钮和外部接口，可用以下 fixture。所有字段均可省略，默认手动执行。`now` 使用 RFC 3339 时间，同时用于 JS 和预览中的倒计时，省略时取当前时间。动作的参数放入 `event.payload.params`，Webhook 用 `event.type = "webhook"` 与 `payload.body`。模拟请求按 HTTP 方法和完整 URL 匹配，响应体为字符串。未声明的方法默认为 GET，未声明的状态码默认为 200。
 
 ```json
 {
@@ -47,6 +57,15 @@ bin/orbipin-check --manifest examples/campus-schedule/manifest.json \
   "state": {"n":5},
   "http": [{"method":"GET","url":"https://example.invalid/read","status":200,"body":"{\"count\":7}"}]
 }
+```
+
+## 预览通知
+
+脚本使用 `orbipin.notify` 时，必须在清单中声明 `"permissions":{"notifications":true}`。每次执行最多一条通知，`key`、`title`、`body` 必填，分别最多 120、60、200 个字符。下面的示例只在本地生成通知预览，没有创建卡片，也不会推送到设备。
+
+```sh
+echo '{"permissions":{"notifications":true}}' > notify-manifest.json
+echo 'export function run() { orbipin.notify({key:"build-42",title:"构建完成",body:"可以下载新版本了"}) }' | bin/orbipin-preview --manifest notify-manifest.json --out draft-04 -
 ```
 
 ## 执行边界

@@ -1,4 +1,4 @@
-// Command orbipin-check runs a disposable preview or validates a JSON snapshot.
+// Build this command as orbipin-preview to check drafts and render offline PNGs.
 package main
 
 import (
@@ -12,32 +12,51 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/orbipin/orbipin/server/internal/core"
 	"github.com/orbipin/orbipin/server/internal/model"
+	"github.com/orbipin/orbipin/server/internal/preview"
 	"github.com/orbipin/orbipin/server/internal/store"
 )
 
 func main() {
 	if err := run(context.Background(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr); err != nil && !errors.Is(err, flag.ErrHelp) {
-		fmt.Fprintf(os.Stderr, "orbipin-check: %s\n", err)
+		fmt.Fprintf(os.Stderr, "orbipin-preview: %s\n", err)
 		os.Exit(1)
 	}
 }
 
 func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
-	flags := flag.NewFlagSet("orbipin-check", flag.ContinueOnError)
+	flags := flag.NewFlagSet("orbipin-preview", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	fixture := flags.String("fixture", "", "local JSON for now, event, state and mock HTTP responses")
 	manifest := flags.String("manifest", "", "program manifest (no network beyond mock responses)")
+	var directory string
+	flags.Func("out", "write a private snapshot and PNGs to a new directory", func(path string) error {
+		if strings.TrimSpace(path) == "" {
+			return errors.New("expected a new directory")
+		}
+		directory = filepath.Clean(path)
+		return nil
+	})
+	appearance := flags.String("appearance", "both", "PNG appearance: light, dark or both")
+	fontLicense := flags.Bool("font-license", false, "print the bundled font license and exit")
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: orbipin-check [--fixture FILE] [--manifest FILE] program.js|view.json|-")
-		fmt.Fprintln(stderr, "Read a local module or JSON, or use - for stdin. Writes a surfaces JSON object to stdout.")
+		fmt.Fprintln(stderr, "Usage: orbipin-preview [--fixture FILE] [--manifest FILE] [--out NEW_DIR [--appearance light|dark|both]] program.js|view.json|-")
+		fmt.Fprintln(stderr, "Use - for stdin. Without --out, write only the surfaces JSON to stdout.")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
 		return err
+	}
+	if *fontLicense {
+		_, err := io.WriteString(stdout, preview.FontLicense)
+		return err
+	}
+	if *appearance != "light" && *appearance != "dark" && *appearance != "both" {
+		return errors.New("--appearance must be light, dark or both")
 	}
 	if flags.NArg() != 1 {
 		flags.Usage()
@@ -53,26 +72,28 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			return fmt.Errorf("fixture: %w", err)
 		}
 	}
-	now := model.NowMs()
+	now := time.Now()
 	if p.Now != "" {
-		ms, err := model.ParseTime(p.Now)
+		t, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(p.Now))
 		if err != nil {
 			return errors.New("fixture.now must be an RFC 3339 timestamp")
 		}
-		now = ms
+		now = t
 	}
+	// Use one clock for JS and all frames, retaining a fixture's time zone.
+	now = now.Truncate(time.Millisecond)
 	name := flags.Arg(0)
 	raw, err := readInput(name, stdin, 8<<20)
 	if err != nil {
 		return err
 	}
-	var surfaces []model.Surface
+	var result snapshot
 	ext := strings.ToLower(filepath.Ext(name))
 	if ext == ".json" || ((name == "-" || ext == "") && (raw[0] == '{' || raw[0] == '[')) {
 		if *manifest != "" {
 			return errors.New("--manifest is only for JavaScript")
 		}
-		surfaces, err = checkJSON(raw, now)
+		result, err = checkJSON(raw, now.UnixMilli())
 	} else {
 		source := string(raw)
 		program := model.ProgramInput{Source: &source}
@@ -92,17 +113,52 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			}
 			program.Name, program.Permissions, program.Triggers = spec.Name, spec.Permissions, spec.Triggers
 		}
-		surfaces, err = p.Run(ctx, program, now, stderr)
+		result.Surfaces, err = p.Run(ctx, program, now.UnixMilli(), stderr)
+		result.Notifications = p.Notifications
 	}
 	if err != nil {
 		return err
 	}
-	if len(surfaces) == 0 {
-		fmt.Fprintln(stderr, "orbipin-check: no surfaces published")
+	if len(result.Surfaces)+len(result.Notifications) == 0 {
+		if directory != "" {
+			return errors.New("no surfaces or notifications to render")
+		}
+		fmt.Fprintln(stderr, "orbipin-preview: no surfaces published")
 	}
-	out := json.NewEncoder(stdout)
+	if directory == "" {
+		return result.encode(stdout)
+	}
+	return result.writePreview(stdout, directory, now, *appearance)
+}
+
+type snapshot struct {
+	Surfaces      []model.Surface      `json:"surfaces"`
+	Notifications []model.Notification `json:"notifications,omitempty"`
+}
+
+func (s snapshot) writePreview(stdout io.Writer, directory string, now time.Time, appearance string) error {
+	if err := os.Mkdir(directory, 0700); err != nil {
+		return fmt.Errorf("--out requires a new directory: %w", err)
+	}
+	snapshot := filepath.Join(directory, "surfaces.json")
+	file, err := os.OpenFile(snapshot, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	if err := errors.Join(s.encode(file), file.Close()); err != nil {
+		return err
+	}
+	if err := preview.Write(directory, s.Surfaces, now, appearance, s.Notifications...); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(stdout, "%s\n%s\n", snapshot, filepath.Join(directory, "images", "overview.png"))
+	return err
+}
+
+func (s snapshot) encode(w io.Writer) error {
+	out := json.NewEncoder(w)
 	out.SetEscapeHTML(false)
-	return out.Encode(map[string]any{"surfaces": surfaces})
+	return out.Encode(s)
 }
 
 func readInput(name string, stdin io.Reader, limit int64) ([]byte, error) {
@@ -140,16 +196,32 @@ func object(raw []byte, dst any) error {
 	return decoder.Decode(dst)
 }
 
-func checkJSON(raw []byte, now int64) ([]model.Surface, error) {
+func checkJSON(raw []byte, now int64) (snapshot, error) {
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &top); err != nil {
-		return nil, err
+		return snapshot{}, err
 	}
+	var result snapshot
 	var items []json.RawMessage
 	switch {
-	case top["surfaces"] != nil:
-		if err := json.Unmarshal(top["surfaces"], &items); err != nil || items == nil {
-			return nil, errors.New("surfaces must be an array")
+	case top["surfaces"] != nil || top["notifications"] != nil:
+		if data := top["surfaces"]; data != nil {
+			if err := json.Unmarshal(data, &items); err != nil || items == nil {
+				return snapshot{}, errors.New("surfaces must be an array")
+			}
+		}
+		if data := top["notifications"]; data != nil {
+			var alerts []map[string]any
+			if err := json.Unmarshal(data, &alerts); err != nil || alerts == nil || len(alerts) > 1 {
+				return snapshot{}, errors.New("notifications must be an array with at most one item")
+			}
+			for _, input := range alerts {
+				alert, err := model.ParseNotification(input)
+				if err != nil {
+					return snapshot{}, err
+				}
+				result.Notifications = append(result.Notifications, alert)
+			}
 		}
 	case top["view"] != nil:
 		items = []json.RawMessage{raw}
@@ -157,25 +229,25 @@ func checkJSON(raw []byte, now int64) ([]model.Surface, error) {
 		title := "Preview"
 		one, err := json.Marshal(model.SurfaceInput{View: raw, Title: &title})
 		if err != nil {
-			return nil, err
+			return snapshot{}, err
 		}
 		items = []json.RawMessage{one}
 	}
 	if len(items) > store.MaxSurfaces {
-		return nil, store.ErrSurfaceLimit
+		return snapshot{}, store.ErrSurfaceLimit
 	}
-	out := make([]model.Surface, 0, len(items))
+	result.Surfaces = make([]model.Surface, 0, len(items))
 	seen := map[string]bool{}
 	for i, item := range items {
 		sf, err := core.PreviewSurface(item, now)
 		if err != nil {
-			return nil, fmt.Errorf("surfaces[%d]: %w", i, err)
+			return snapshot{}, fmt.Errorf("surfaces[%d]: %w", i, err)
 		}
 		if seen[sf.ID] {
-			return nil, fmt.Errorf("surfaces[%d]: duplicate ID", i)
+			return snapshot{}, fmt.Errorf("surfaces[%d]: duplicate ID", i)
 		}
 		seen[sf.ID] = true
-		out = append(out, sf)
+		result.Surfaces = append(result.Surfaces, sf)
 	}
-	return out, nil
+	return result, nil
 }
