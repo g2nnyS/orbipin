@@ -119,5 +119,6 @@ func (srv *Server) handleRunProgram(w http.ResponseWriter, r *http.Request, a *a
 		srv.writeErr(w, err)
 		return
 	}
+	recordJobs(w, jobID)
 	srv.writeJSON(w, 202, map[string]any{"jobId": jobID})
 }

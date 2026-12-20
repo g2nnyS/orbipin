@@ -3,10 +3,12 @@ package api_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +26,7 @@ func logged(next http.Handler, out io.Writer) http.Handler {
 }
 
 type accessRecord struct {
+	JobIDs    []string `json:"job_ids"`
 	RequestID string   `json:"request_id"`
 	Route     string   `json:"route"`
 	Status    int      `json:"status"`
@@ -109,4 +112,77 @@ func TestWebSocketHandshakeLoggedOnce(t *testing.T) {
 		t.Fatal("reused an ID")
 	}
 	readAccess(t, &logs, other, "GET /api/v1/ws", 401)
+}
+
+func TestRequestLogsCorrelateOnlyCommittedJobs(t *testing.T) {
+	e := newTestEnv(t)
+	_, device := e.pairDevice()
+	trigger := map[string]any{"kind": "action", "config": map[string]string{"actionId": "inc"}}
+	p := e.mustStatus(201, "POST", "/api/v1/programs", testAdminToken, map[string]any{
+		"name": "counter", "source": counterSource, "permissions": map[string]bool{"state": true, "surfaces": true},
+		"triggers": []any{trigger, trigger, map[string]string{"kind": "webhook"}},
+	})
+	var hook string
+	for _, raw := range p["triggers"].([]any) {
+		if t := raw.(map[string]any); t["kind"] == "webhook" {
+			hook = strings.TrimPrefix(t["webhookUrl"].(string), e.httpSrv.URL)
+		}
+	}
+	var logs bytes.Buffer
+	h := logged(e.srv.Handler(), &logs)
+	post := func(path, pattern, token, body string, status int) accessRecord {
+		t.Helper()
+		req := httptest.NewRequest("POST", path, strings.NewReader(body))
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		res := httptest.NewRecorder()
+		h.ServeHTTP(res, req)
+		if res.Code != status {
+			t.Fatalf("status for %s: %d", pattern, res.Code)
+		}
+		if strings.Contains(logs.String(), testAdminToken) || strings.Contains(logs.String(), device) || strings.Contains(logs.String(), hook) {
+			t.Fatal("credential in access log")
+		}
+		rec := readAccess(t, &logs, res.Header().Get("X-Request-ID"), pattern, status)
+		var result struct {
+			JobID string `json:"jobId"`
+		}
+		if err := json.Unmarshal(res.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		if result.JobID != "" && !slices.Contains(rec.JobIDs, result.JobID) {
+			t.Fatal("job ID from response missing in log")
+		}
+		for _, id := range rec.JobIDs {
+			job, err := e.store.GetJob(id)
+			if err != nil || job == nil || job.ProgramID != p["id"] {
+				t.Fatalf("wrong job: %v", err)
+			}
+		}
+		return rec
+	}
+	manual := post("/api/v1/programs/"+p["id"].(string)+"/run", "POST /api/v1/programs/{id}/run", testAdminToken, `{"payload":{"secret":"sensitive-body"}}`, 202)
+	if len(manual.JobIDs) != 1 {
+		t.Fatal("missing manual job")
+	}
+	executePending(t, e)
+	rows, err := e.store.ActiveSurfacesForProgram(p["id"].(string))
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("expected one surface: %v", err)
+	}
+	action := fmt.Sprintf(`{"surfaceId":%q,"actionId":"inc","requestId":"sensitive-client-id"}`, rows[0].ID)
+	first := post("/api/v1/actions", "POST /api/v1/actions", device, action, 202)
+	retry := post("/api/v1/actions", "POST /api/v1/actions", device, action, 202)
+	if len(first.JobIDs) != 2 || first.JobIDs[0] == first.JobIDs[1] || !slices.Equal(first.JobIDs, retry.JobIDs) || first.RequestID == retry.RequestID {
+		t.Fatal("one tap should map two transport attempts to the same two jobs")
+	}
+	hooked := post(hook, "POST /api/v1/hooks/{key}", "", `{"payload":"sensitive-body"}`, 202)
+	if len(hooked.JobIDs) != 1 || slices.Contains(first.JobIDs, hooked.JobIDs[0]) {
+		t.Fatal("wrong webhook job")
+	}
+	rejected := post(hook, "POST /api/v1/hooks/{key}", "", "sensitive-invalid-body", 400)
+	if len(rejected.JobIDs) != 0 {
+		t.Fatal("invalid webhook must never report a queued job")
+	}
 }

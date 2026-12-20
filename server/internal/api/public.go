@@ -80,9 +80,11 @@ func (srv *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 		srv.writeErr(w, apperr.BadRequest("payload_too_large", "webhook body exceeds 64 KB"))
 		return
 	}
-	if err := srv.svc.HandleWebhook(key, body, r.Header.Get("Content-Type")); err != nil {
+	jobID, err := srv.svc.HandleWebhook(key, body, r.Header.Get("Content-Type"))
+	if err != nil {
 		srv.writeErr(w, err)
 		return
 	}
+	recordJobs(w, jobID)
 	srv.writeJSON(w, 202, map[string]any{"accepted": true})
 }

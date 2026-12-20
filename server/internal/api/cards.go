@@ -27,6 +27,7 @@ func (srv *Server) handleAction(w http.ResponseWriter, r *http.Request, a *authI
 	}
 	resp := map[string]any{"eventId": evt.ID, "triggered": triggered}
 	if len(jobIDs) > 0 {
+		recordJobs(w, jobIDs...)
 		resp["jobId"] = jobIDs[0]
 	}
 	srv.writeJSON(w, 202, resp)

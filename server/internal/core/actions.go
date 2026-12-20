@@ -85,27 +85,27 @@ func (s *Service) SubmitAction(deviceID string, req ActionRequest) (model.Event,
 	return evt, jobIDs, len(jobIDs) > 0, queueError(err)
 }
 
-func (s *Service) HandleWebhook(key string, body json.RawMessage, contentType string) error {
+func (s *Service) HandleWebhook(key string, body json.RawMessage, contentType string) (string, error) {
 	if len(body) == 0 {
 		body = json.RawMessage(`{}`)
 	}
 	if len(body) > 64*1024 {
-		return apperr.BadRequest("payload_too_large", "webhook body exceeds 64 KB")
+		return "", apperr.BadRequest("payload_too_large", "webhook body exceeds 64 KB")
 	}
 	var parsed any
 	if err := json.Unmarshal(body, &parsed); err != nil {
-		return apperr.BadRequest("invalid_json", "webhook body must be valid JSON")
+		return "", apperr.BadRequest("invalid_json", "webhook body must be valid JSON")
 	}
 	t, err := s.Store.FindWebhookTrigger(key)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if t == nil {
-		return apperr.NotFound("webhook_not_found", "webhook not found")
+		return "", apperr.NotFound("webhook_not_found", "webhook not found")
 	}
 	payload := mustJSON(map[string]any{"body": parsed, "contentType": contentType})
 	triggerID := t.ID
-	_, _, err = s.Store.EnqueueJob(store.EnqueueJobData{
+	jobID, _, err := s.Store.EnqueueJob(store.EnqueueJobData{
 		ProgramID:      t.ProgramID,
 		TriggerID:      &triggerID,
 		Kind:           "webhook",
@@ -113,7 +113,7 @@ func (s *Service) HandleWebhook(key string, body json.RawMessage, contentType st
 		IdempotencyKey: fmt.Sprintf("webhook:%s:%s", t.ID, store.NewID("wh")),
 		RunAtMs:        s.now(),
 	})
-	return queueError(err)
+	return jobID, queueError(err)
 }
 
 func queueError(err error) error {

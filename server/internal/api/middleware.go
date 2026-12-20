@@ -18,6 +18,7 @@ type statusRecorder struct {
 	logger  *slog.Logger
 	started time.Time
 	id      string
+	jobIDs  []string
 }
 
 func (r *statusRecorder) WriteHeader(status int) {
@@ -45,6 +46,14 @@ func (r *statusRecorder) Flush() {
 	_ = http.NewResponseController(r.ResponseWriter).Flush()
 }
 
+// Only collect IDs returned by a committed queue operation. A client-supplied
+// action requestId is an idempotency key and must never enter the access log.
+func recordJobs(w http.ResponseWriter, ids ...string) {
+	if rec, ok := w.(*statusRecorder); ok {
+		rec.jobIDs = ids
+	}
+}
+
 func (rec *statusRecorder) logRequest(r *http.Request, status int) {
 	route := r.Pattern
 	// ServeMux may use a request path as the pattern on CONNECT redirects.
@@ -56,6 +65,9 @@ func (rec *statusRecorder) logRequest(r *http.Request, status int) {
 		slog.String("route", route),
 		slog.Int("status", status),
 		slog.Float64("duration_ms", float64(time.Since(rec.started).Microseconds())/1000),
+	}
+	if len(rec.jobIDs) > 0 {
+		attrs = append(attrs, slog.Any("job_ids", rec.jobIDs))
 	}
 	rec.logger.LogAttrs(r.Context(), slog.LevelInfo, "http.request", attrs...)
 }
