@@ -1,9 +1,6 @@
 name: Deploy hosted API
 on:
-  workflow_run:
-    workflows: [CI]
-    branches: [main]
-    types: [completed]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -16,24 +13,21 @@ concurrency:
 jobs:
   publish:
     if: >-
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.event == 'push' &&
-       github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.head_repository.full_name == github.repository &&
-       github.event.workflow_run.head_branch == 'main'))
+      github.repository == 'oines/orbipin' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Reject superseded builds
-        env:
-          EXPECTED: ${{ github.event.workflow_run.head_sha || github.sha }}
-        run: test "$(git rev-parse HEAD)" = "$EXPECTED"
+          fetch-depth: 0
+      # Main pushes run in order. An old manual run or retry cannot roll back a newer release.
+      - name: Reject stale manual deployments and retries
+        if: github.event_name == 'workflow_dispatch' || github.run_attempt > 1
+        run: test "$(git rev-parse origin/main)" = "$GITHUB_SHA"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.26.x'

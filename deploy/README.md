@@ -4,9 +4,9 @@
 
 ## 日常发布
 
-合并到 `main` 后，[CI](../.github/workflows/ci.yml) 测试发生变化的模块。检查成功会触发 [Deploy hosted API](../.github/workflows/deploy.yml)。在 GitHub 核对来源提交并批准 `production`。发布只使用最新的主分支代码，重新构建 Linux 二进制，不接收 PR 的构建产物。也可以在主分支手动触发。
+合并到 `main` 后，[CI](../.github/workflows/ci.yml) 按文件选择发布任务。服务端、嵌入的 Skill、Go 依赖、服务构建或部署流程有变化时，密钥扫描和服务端测试通过后，GitHub 自动调用 [Deploy hosted API](../.github/workflows/deploy.yml) 构建并部署同一提交。单改 Apple 客户端、测试或文档不会重启 VPS。也可以在 `main` 手动触发重新部署。
 
-发布账号的 SSH 公钥绑定固定命令，无法打开交互式终端。接收端按固定路径和大小上限读取四个文件，校验完整性，切换版本后依次重启沙箱和 API。启动检查失败时尝试恢复上一份可运行版本。数据库迁移仍需单独保证向后兼容。公网检查失败时先区分 CDN、源站与应用问题，避免误回退。
+发布账号的 SSH 公钥绑定固定命令，无法打开交互式终端。接收端按固定路径和大小上限读取四个文件，校验完整性，切换版本后依次重启沙箱和 API。启动检查失败时尝试恢复上一份可运行版本。公网检查失败时先区分 CDN、源站与应用问题，避免误回退。
 
 ```sh
 python3 deploy/smoke.py
@@ -14,7 +14,16 @@ systemctl status orbipin orbipin-sandbox caddy postgresql
 journalctl -u orbipin -u orbipin-sandbox --since '10 minutes ago'
 ```
 
-健康检查只验证 HTTP。发布后还应确认设备收到卡片、Webhook 更新、按钮响应、Agent 吊销和实时活动生命周期。登录、App Store 和 TestFlight 的凭据清单见 [Apple 发布](../apple/README.md)。
+进程就绪检查覆盖数据库、调度器和沙箱，允许原有队列积压。发布后还应确认设备收到卡片、Webhook 更新、按钮响应、Agent 吊销和实时活动生命周期。登录、App Store 和 TestFlight 的凭据清单见 [Apple 发布](../apple/README.md)。
+
+## 数据库升级
+
+API 启动时在接受请求前通过 [Goose](https://pressly.github.io/goose/concepts/transactions/) 执行 PostgreSQL 迁移。SQL 随服务编译，GitHub 无需连接数据库。数据库锁保证同一时刻只有一个实例升级。每个文件单独提交，失败时该文件的变更和记录一起回滚。前面已提交的迁移保留，下次启动继续执行。
+
+- 在 [migrations](../server/internal/store/migrations/) 追加下一个编号的 SQL 文件，以 `-- +goose Up` 开始。已发布文件保持不变。用 `SELECT version_id, tstamp FROM orbipin_schema_history WHERE is_applied ORDER BY version_id;` 核对已执行的编号。
+- 第 1 步只执行一次，接管旧库或初始化空库。旧表 `orbipin_migrations` 的最高版本留在 2，兼容上一版服务。第 2 步为缺少程序说明的旧库补列，不覆盖已有说明。
+- 新结构须兼容上一版读写。先添加表或可选字段，切换业务读写并分批回填，确认旧服务不再需要后再单独清理。新租户数据表沿用复合外键和强制行级安全策略。不要在启动事务中做长时间回填。
+- 启动失败会触发服务回退。不会自动执行数据库降级。如迁移失败，先查看 `journalctl -u orbipin`，修复原因后重新部署。
 
 ## 域名与首次安装
 
@@ -37,7 +46,7 @@ python3 deploy/sandbox/check.py
 
 初始化脚本只在主密钥不存在时生成 32 个随机字节。生产环境请另行妥善保管 `/etc/orbipin/vault.key`。数据库和密钥缺一都会影响恢复。服务端的普通二进制更新由工作流完成。涉及 systemd 单元、Caddy、发布接收脚本和运维密钥的更改需要管理员单独安装。
 
-在 GitHub 创建三个仅允许 `main` 的环境 `production`、`testflight`、`appstore`。设置所有者为必选审批人，独立维护时允许自审。仅在 `production` 保存以下 Environment Secrets。
+在 GitHub 创建三个仅允许 `main` 的环境 `production`、`testflight`、`appstore`。仅 `appstore` 保留必选审核人。`production` 和 `testflight` 自动发布。仅在 `production` 保存以下 Environment Secrets。
 
 | 名称 | 内容 |
 | --- | --- |

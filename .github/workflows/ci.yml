@@ -19,6 +19,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       go: ${{ steps.paths.outputs.go }}
+      hosted: ${{ steps.paths.outputs.hosted }}
       apple: ${{ steps.paths.outputs.apple }}
       ios: ${{ steps.paths.outputs.ios }}
     steps:
@@ -42,10 +43,16 @@ jobs:
               echo false
             fi
           }
-          echo "go=$(changed .github/workflows/ci.yml go.mod go.sum Makefile server skills protocol examples deploy)" >> "$GITHUB_OUTPUT"
+          echo "go=$(changed .github/workflows/ci.yml .github/workflows/deploy.yml go.mod go.sum Makefile server skills protocol examples deploy)" >> "$GITHUB_OUTPUT"
           echo "apple=$(changed .github/workflows/ci.yml .github/workflows/apple-release.yml apple protocol)" >> "$GITHUB_OUTPUT"
-          # Only inputs to the iOS archive and its release pipeline trigger an upload.
+          # Release only the products affected by the push. Unknown comparisons run tests only.
           if [[ -n "$BASE" ]]; then
+            hosted=$(changed .github/workflows/deploy.yml deploy/build.sh deploy/release.py deploy/sandbox/config.json \
+              go.mod go.sum server/cmd/orbipin server/cmd/orbipin-sandboxd server/cmd/orbipin-runner \
+              server/internal skills/SKILL.md skills/skill.go \
+              ':(exclude)server/**/*_test.go' ':(exclude)server/**/testdata/**' \
+              ':(exclude)server/**/*.md' ':(exclude)server/internal/preview' ':(exclude)server/internal/store/maintenance')
+            echo "hosted=$hosted" >> "$GITHUB_OUTPUT"
             ios=$(changed .github/workflows/apple-release.yml apple/scripts/release.py apple/project.yml \
               apple/OrbiPinApp apple/OrbiPinCore/Sources apple/OrbiPinUI/Sources \
               apple/OrbiPinIntents apple/OrbiPinShared apple/OrbiPinWidgets)
@@ -102,6 +109,7 @@ jobs:
           CREATE DATABASE orbipin_ci OWNER orbipin;
           SQL
           echo "ORBIPIN_TEST_POSTGRES=postgres://orbipin:$password@127.0.0.1:5432/orbipin_ci?sslmode=disable" >> "$GITHUB_ENV"
+      - run: python3 -B -m unittest discover -s deploy
       - run: go vet ./...
       # The API scheduler and store fixtures use the same disposable database.
       - run: go test -race ./...
@@ -145,6 +153,16 @@ jobs:
         run: >-
           xcodebuild -quiet -project OrbiPin.xcodeproj -scheme OrbiPinMac
           -destination 'platform=macOS' test CODE_SIGNING_ALLOWED=NO
+
+  deploy:
+    name: Deploy hosted API
+    needs: [changes, secrets, server]
+    if: >-
+      github.event_name == 'push' && github.repository == 'oines/orbipin' &&
+      github.ref == 'refs/heads/main' && needs.changes.outputs.hosted == 'true' &&
+      needs.server.result == 'success'
+    uses: ./.github/workflows/deploy.yml
+    secrets: inherit
 
   testflight:
     name: Upload to TestFlight
