@@ -4,11 +4,11 @@
 
 ## 认证与工作区
 
-托管服务基址为 `https://orbipin.oines.dev`。每个 Apple 账号有独立的工作区，同一账号登录的设备共享卡片和自动化。受保护接口使用请求头 `Authorization: Bearer <token>`。服务器根据凭据确定工作区、角色和设备身份。
+托管服务基址为 `https://orbipin.oines.dev`。每个 Apple 账号有独立的工作区，同一账号登录的设备共享程序和卡片。受保护接口使用请求头 `Authorization: Bearer <token>`。服务器根据凭据确定工作区、角色和设备身份。
 
 | 身份 | 凭据 | 权限 |
 | --- | --- | --- |
-| 设备 | 登录响应的 `token`，前缀 `op_dev_` | 获取本机状态、注册推送与实时活动、提交动作、调整展示位置、暂停或移除卡片、退出本机 |
+| 设备 | 登录响应的 `token`，前缀 `op_dev_` | 获取本机状态、注册推送与实时活动、提交动作、调整展示位置、暂停卡片、删除独立卡片、退出本机 |
 | 管理员 | 登录响应的 `managementToken`，前缀 `op_mgr_` | 管理本账号的程序、展示面、事件、设备、Agent、凭据及授权 |
 | Agent | 通过 `POST /api/v1/tokens` 创建，前缀 `op_agt_` | 管理同一工作区的程序和展示面，读取事件。不能修改卡片展示偏好、管理设备、发放 Agent 令牌或批准凭据授权 |
 
@@ -181,9 +181,11 @@
 
 完整 JSON Schema 见 [view.schema.json](schema/view.schema.json)，示例见 [sample-surface.json](examples/sample-surface.json)。
 
-## 卡片与 Surface
+## 程序、卡片与 Surface
 
-卡片是用户管理的单位。一个 Surface 表达一份有独立生命周期的视图，可以直接发布，也可由某个程序生成。一个视图同时提供小组件与实时活动时只需发布一次。若常驻小组件与临时实时活动分别更新和结束，则使用不同的 `key` 和相同的 `cardKey`。
+用户按程序管理运行条件、权限和状态。一个程序可生成多张卡片，也可只发送通知。Agent 先用 `GET /api/v1/programs` 找到已有程序。通过卡片定位时，在 `GET /api/v1/surfaces` 的结果里匹配 `cardId`，再按 `programId` 读取并编辑生成它的程序。没有活跃卡片的程序也可继续运行。
+
+卡片按 `cardId` 聚合同一组展示。每个 Surface 有独立的生命周期。一个视图同时提供小组件与实时活动时只需发布一次。若常驻小组件与临时实时活动分别更新和结束，则使用不同的 `key` 和相同的 `cardKey`。
 
 | 字段 | 语义 |
 | --- | --- |
@@ -191,17 +193,16 @@
 | `cardKey` | 可选，非空且最多 80 字节。分组后不可改名。保持同一张卡片的标识稳定 |
 | `cardTitle`、`cardSymbol` | 标题最多 80 个字符，SF Symbol 名最多 80 字节。两者均可选，同卡的所有视图应保持一致 |
 | `locations` | 用户允许展示的位置，可选 `widget`、`live_activity` 和 `menu_bar`，空数组仅在 App 内显示。展示还取决于视图支持情况和系统设置 |
-| `paused`、`programDisabled`、`removed` | 有效暂停状态、来源程序是否停用、卡片是否移除。程序被停用时，恢复卡片不会让程序自动运行 |
+| `paused`、`programDisabled` | 有效暂停状态、来源程序是否停用。调整卡片偏好不改变程序启停状态 |
 | `cycle` | 用于区分再次启动的实时活动。Surface 的 `version` 跨轮次仍递增 |
 | `programName`、`rule`、`permissions` | 来源程序、规则摘要与声明权限。凭据仅含名称，不含值 |
 
 | 方法与路径 | 身份 | 说明 |
 | --- | --- | --- |
-| `PATCH /api/v1/cards/{cardId}` | 设备、管理员 | `{paused?, locations?, removed?}` 至少传一项，位置不重复。只有管理员可提交 `removed=false`。返回 `200 {"ok":true}` |
-| `DELETE /api/v1/cards/{cardId}` | 设备、管理员 | 等同设置 `removed=true`，返回 204 |
-| `GET /api/v1/cards/removed` | 管理员 | `{surfaces: Surface[]}`，包括已结束的展示面。客户端按 `cardId` 分组 |
+| `PATCH /api/v1/cards/{cardId}` | 设备、管理员 | `{paused?, locations?}` 至少传一项，位置不重复。返回 `200 {"ok":true}` |
+| `DELETE /api/v1/cards/{cardId}` | 设备、管理员 | 永久删除独立卡片，返回 204。程序生成的卡片返回 `409 program_card` |
 
-偏好在所有设备间共享。暂停会隐藏展示并拒绝按钮请求，脚本仍可更新卡片。移除后，同一身份的卡片持续隐藏。提交 `{"removed":false}` 可以恢复可见性，不会重启已结束的展示面或停用的程序。使用设备令牌恢复会返回 `403 forbidden`。原生 App 的恢复列表位于「设置 → 已移除卡片」。仅结束一次展示使用 `POST /api/v1/surfaces/{id}/end`。
+卡片偏好在同一账号的设备间共享。暂停卡片会隐藏展示并拒绝按钮请求。程序仍可更新内容和发送通知。要停止运行，停用程序即可。要让程序不再生成某个展示面，结束那个 Surface 并从程序中移除对应发布逻辑。
 
 ## Surface
 
@@ -212,7 +213,7 @@
   "paused": false,
   "locations": ["widget", "live_activity", "menu_bar"],
   "cycle": 1,
-  "programId": null,
+  "programId": "prg_...",
   "key": "next-class",
   "title": "人工智能技术基础",
   "presentations": ["widget", "live_activity"],
@@ -227,7 +228,7 @@
 ```
 
 - `presentations` 取值为 `widget`、`live_activity`。发布时省略或传空数组，默认使用 `widget`。菜单栏布局由 `variants.menuBar` 提供。
-- `key` 用于发布方幂等发布：同一归属（同程序，或同为直接发布）下相同 `key` 的 `POST /api/v1/surfaces` 会更新现有 Surface 并递增 `version`，不会新建。
+- 程序内用相同 `key` 再次调用 `orbipin.surface.publish` 会更新已有 Surface。直接调用 `POST /api/v1/surfaces` 发布独立卡片时，`programId` 为 `null`，`key` 在单独的命名空间内复用。
 - `status`：`active` | `ended`。`expiresAt` 到期后由服务端结束并广播。
 - 更新 / 结束均递增 `version`。实时活动每次状态或视图变化通过本地更新或 APNs 投递。
 
@@ -261,12 +262,13 @@ Apple 端 `OrbiPinActivityAttributes`：
 
 | 方法与路径 | 说明 |
 | --- | --- |
-| `GET /api/v1/health` | 无需认证，返回 `{"ok":true,"time":"..."}` |
+| `GET /api/v1/health` | 无需认证，返回 `{"ok":true,"time":"...","skillRevision":"..."}` |
 | `GET /skill.md` 或 `GET /SKILL.md` | 无需认证，返回供 Agent 阅读的 SKILL.md；服务端会把模板中的 `{{ORBIPIN_URL}}`、`{{ORBIPIN_API}}` 替换为托管服务配置的公开地址 |
 | `GET /api/v1/skill` | 无需认证，返回 `{"url": "<base>/skill.md", "markdown": "..."}`，便于 Agent 以 JSON 发现 Skill |
 | `GET /s/{key}/SKILL.md` | 私有 Skill，校验未被吊销的 Agent 凭据，返回当前服务器地址和该凭据。无效时返回 404。响应禁止缓存 |
+| `GET /api/v1/skill/private` | 已接入的 Agent 用现有令牌刷新私有 Skill。可根据 `health` 的 `skillRevision` 判断是否需要更新 |
 
-公开 Skill 只提供 API 用法。在 App 的「设置 → Agent → 接入 Agent」中输入名称并复制指令。App 仅在创建时展示私有链接，但持有者在吊销前可反复读取并使用其中的 Agent 凭据。请勿把私有路径写入日志。
+公开 Skill 只提供 API 用法。在 App 中点「＋ → 接入 Agent」，输入名称并复制指令。App 仅在创建时展示私有链接，但持有者在吊销前可反复读取并使用其中的 Agent 凭据。请勿把私有路径写入日志。
 
 ### Programs
 
@@ -275,22 +277,38 @@ Apple 端 `OrbiPinActivityAttributes`：
 | 方法与路径 | 说明 |
 | --- | --- |
 | `GET /api/v1/programs` | 程序摘要列表 `{programs: ProgramSummary[]}` |
-| `POST /api/v1/programs` | 创建程序（含初始版本、触发器、权限），返回 `201 ProgramDetail` |
-| `GET /api/v1/programs/{id}` | `ProgramDetail`，含最新源码与全部版本 |
-| `PUT /api/v1/programs/{id}` | 按需提交变动字段。只有源码或权限实质改变才创建新版本。等价触发器保留 ID、Webhook 和计划时间 |
+| `POST /api/v1/programs` | 创建程序，包含源码、说明、触发器和权限，返回 `201 ProgramDetail` |
+| `GET /api/v1/programs/{id}` | `ProgramDetail`，包含摘要和当前 `source` |
+| `PUT /api/v1/programs/{id}` | 提交变动字段。等价触发器保留 ID、Webhook 和计划时间 |
 | `PATCH /api/v1/programs/{id}` | 更新 `enabled` 或 `name`，至少一个字段，返回 `ProgramDetail` |
-| `GET /api/v1/programs/{id}/grants` | 管理员读取当前版本已授权的凭据名 `{version,secrets}` |
-| `PUT /api/v1/programs/{id}/grants` | 管理员按当前版本替换授权 `{version,secrets}`。仅接受已保存且程序已声明的名称，空数组撤销全部。版本过期返回 `409 version_changed` |
-| `DELETE /api/v1/programs/{id}` | 删除程序，结束其全部 Surface，取消未执行任务，返回 204 |
+| `GET /api/v1/programs/{id}/grants` | 管理员读取当前授权 `{version,secrets}` |
+| `PUT /api/v1/programs/{id}/grants` | 管理员用上次读取的 `version` 替换授权 `{version,secrets}`。仅接受已保存且程序已声明的名称，空数组撤销全部。授权依据已变更时返回 `409 version_changed` |
+| `DELETE /api/v1/programs/{id}` | 永久删除程序及关联卡片，取消未执行任务，返回 204 |
 | `POST /api/v1/programs/{id}/run` | 手动触发，body `{payload?: object}`，返回 `202 {jobId}` |
+| `POST /api/v1/examples/{id}` | 管理员安装 `focus`、`counter` 或 `checklist`。请求体仅含 `language`，取 `en` 或 `zh`，返回 `202 {programId,jobId}`。已有活跃示例时返回 `200 {programId}` |
 
-`PUT` 和 `PATCH` 可将上次读取到的 `updatedAt` 作为 `expectedUpdatedAt` 提交。服务器在同一事务中检查时间并保存修改。时间不匹配时返回 `409 version_changed`。客户端应保留草稿，读取新版本后再合并。
+`PUT` 和 `PATCH` 可将上次读取到的 `updatedAt` 作为 `expectedUpdatedAt` 提交。服务器在同一事务中检查时间并保存修改。时间不匹配时返回 `409 version_changed`。客户端应重新读取程序后合并。
 
-下面的示例创建一张可点击的计数卡片。创建后，调用一次 `POST /api/v1/programs/{id}/run` 发布卡片。此后每次点击「加一」，服务器会按 `actionId` 运行同一个程序。
+程序摘要和详情可包含四个顶层说明字段，创建程序或 `PUT` 时可选填。说明由作者提供。权限、触发器和运行结果以实际配置和事件为准。
+
+| 字段 | 内容 |
+| --- | --- |
+| `displayName` | 用户看到的名称，最多 60 字符 |
+| `symbol` | SF Symbol 名称，首字符为英文字母或数字，后续可含点、下划线和连字符，最多 80 字符 |
+| `behaviors` | 描述触发条件和结果的字符串数组，最多 10 条，每条 160 字符 |
+| `actions` | 以 `actionId` 为键的对象，最多 24 项。键最长 80 字节，操作说明最长 120 字符 |
+
+说明均为单行。用 `""`、`[]` 或 `{}` 清空对应字段。改动源码时请同时提交最新 `behaviors` 和 `actions`，省略的这两项会清空。仅改说明会保留凭据授权。源码或权限变更后需重新授权。
+
+下面的示例创建一个计数程序。创建后，调用一次 `POST /api/v1/programs/{id}/run` 发布卡片。此后每次点击「加一」，服务器会按 `actionId` 运行同一个程序。
 
 ```json
 {
   "name": "tap-counter",
+  "displayName": "计数器",
+  "symbol": "number",
+  "behaviors": ["在设备间同步计数。"],
+  "actions": {"increment":"计数加一"},
   "source": "export function run(ctx) { const n = (orbipin.state.get('n') || 0) + (ctx.trigger.kind === 'action' ? 1 : 0); orbipin.state.set('n', n); orbipin.surface.publish({key:'counter', title:'计数', view:{version:2,root:{type:'vstack',children:[{type:'text',text:String(n)},{type:'button',label:'加一',actionId:'increment'}]}}}); }",
   "permissions": {"http": [], "state": true, "surfaces": true, "secrets": []},
   "triggers": [{"kind": "action", "config": {"actionId": "increment"}}],
@@ -299,7 +317,7 @@ Apple 端 `OrbiPinActivityAttributes`：
 ```
 
 - `name` 唯一，匹配 `[a-z0-9][a-z0-9-]{1,63}`。
-- `permissions.http` 为主机白名单（允许子域匹配规则：精确主机或 `.example.com` 后缀）；`state` 默认 `true`，`surfaces` 默认 `true`；`secrets` 列出申请使用的凭据名。
+- `permissions.http` 为主机白名单（允许子域匹配规则：精确主机或 `.example.com` 后缀）；`state` 默认 `true`，`surfaces` 默认 `true`，`notifications` 默认 `false`。`secrets` 列出申请使用的凭据名。
 - Trigger `kind`：`interval`（`everySeconds` 为 300 到 2592000 之间的整数）、`cron`（标准 5 段）、`webhook`（生成 `webhookUrl`）、`action`（`actionId`）。
 - 每个账号最多 10 个程序、5 个定时触发器（`interval` 和 `cron` 合计）和 32 个等待或运行中的任务。每个程序最多 8 个触发器。队列满时，新任务可能返回 `429 queue_full`。
 - 程序运行上下文 `ctx`：
@@ -326,12 +344,17 @@ orbipin.surface.update(id, { title?, presentations?, view?, expiresAt? })  // ->
 orbipin.surface.end(id, { view? })                  // -> Surface
 orbipin.surface.get(id)                             // -> Surface | null
 orbipin.surface.list()                              // -> Surface[]
+orbipin.notify({ key, title, body })
 orbipin.log(message, data?)                         // -> true
 ```
 
+### 发送通知
+
+声明 `permissions.notifications: true` 后，程序可在条件满足时调用一次 `orbipin.notify`。成功运行后才会进入投递队列。无需发布卡片。`key`、`title`、`body` 均为非空单行文本，分别最多 120、60、200 字符。同一程序的相同 `key` 在 24 小时内去重，每个账号在任意连续一小时内最多 10 条。检查 `delivery` 事件中 `data.kind` 为 `notification` 的推送记录。
+
 ### 通过宿主使用第三方凭据
 
-程序声明 `permissions.http: ["api.github.com"]` 和 `permissions.secrets: ["GITHUB_TOKEN"]`。用户在 App 中保存凭据并批准该程序版本后，脚本用名称引用它。
+程序声明 `permissions.http: ["api.github.com"]` 和 `permissions.secrets: ["GITHUB_TOKEN"]`。用户在 App 中保存凭据并批准该程序使用凭据后，脚本用名称引用它。
 
 ```js
 const response = orbipin.fetch("https://api.github.com/user", {
@@ -341,7 +364,7 @@ const response = orbipin.fetch("https://api.github.com/user", {
 
 - 宿主为 `bearer`（默认）设置 `Authorization: Bearer …`，为 `apiKey` 设置 `X-API-Key`。脚本不能同时指定同名请求头。
 - 引用凭据时，`permissions.http` 必须只包含一个精确主机名，目标必须是该主机的 HTTPS 443 端口。带凭据的请求不会跟随重定向。
-- 未保存凭据或未授权版本时，请求默认失败。仅当目标也支持匿名访问时，才将 `credential.optional` 设为 `true`，允许不带凭据请求。
+- 未保存凭据或未授权该程序时，请求默认失败。仅当目标也支持匿名访问时，才将 `credential.optional` 设为 `true`，允许不带凭据请求。
 - 脚本可处理外部服务的响应，不能读取保存的密钥原文。授权前应核对请求域名和程序用途。
 
 ### Surfaces
@@ -351,13 +374,13 @@ const response = orbipin.fetch("https://api.github.com/user", {
 | 方法与路径 | 说明 |
 | --- | --- |
 | `GET /api/v1/surfaces?status=active&limit=200` | `{surfaces: Surface[]}`，按更新时间倒序。省略状态时包含已结束项，`limit` 范围 1–500，默认 200 |
-| `POST /api/v1/surfaces` | 发布 `{key?, cardKey?, cardTitle?, cardSymbol?, title, presentations?, view, expiresAt?}`，返回 `201 Surface` |
+| `POST /api/v1/surfaces` | 直接发布独立卡片 `{key?, cardKey?, cardTitle?, cardSymbol?, title, presentations?, view, expiresAt?}`，返回 `201 Surface` |
 | `GET /api/v1/surfaces/{id}` | Surface |
 | `PUT /api/v1/surfaces/{id}` | 更新 `{title?, cardKey?, cardTitle?, cardSymbol?, presentations?, view?, expiresAt?}`，返回 `Surface` |
 | `POST /api/v1/surfaces/{id}/end` | 结束 `{view?}`（可带最终视图） |
 | `POST /api/v1/surfaces/{id}/actions` | 管理员提交 `{actionId,params?,requestId?}`，返回 `202 {eventId,jobId?,triggered}`。动作不绑定设备身份 |
 
-设备上的按钮和开关使用 `POST /api/v1/actions`。两条动作路径都以原始 `surfaceId` 定位展示面。已移除或不存在返回 `404 surface_not_found`，暂停、已结束或已过期返回 `409 surface_not_active`。
+设备上的按钮和开关使用 `POST /api/v1/actions`。两条动作路径都以原始 `surfaceId` 定位展示面。不存在时返回 `404 surface_not_found`，暂停、已结束或已过期返回 `409 surface_not_active`。
 
 `202` 表示已接收。服务器记录 `action.received` 事件，按来源程序和 `actionId` 查找触发器。匹配时，程序从 `ctx.event.payload` 读取 `surfaceId`、`actionId`、`params`、`deviceId`、`requestId`，并可发布新视图。无匹配时 `triggered=false`。Skill 本身不会唤起外部聊天 Agent。
 
@@ -426,13 +449,13 @@ Event：
 | `PATCH /api/v1/devices/{id}` | 管理员 | `{name}`，返回更新后的 `Device`。登录设备的管理角色固定 |
 | `DELETE /api/v1/devices/{id}` | 管理员 | 撤销指定设备的凭据并清理推送与实时活动登记，返回 204 |
 | `DELETE /api/v1/device/self` | 设备 | 退出本机并撤销两种凭据，返回 204 |
-| `GET /api/v1/device/state` | 设备 | `{workspaceId, device, surfaces, serverTime}`，排除已移除、已结束和过期项，保留暂停项 |
+| `GET /api/v1/device/state` | 设备 | `{workspaceId, device, surfaces, serverTime}`，排除已结束和过期项，保留暂停项 |
 | `POST /api/v1/device/push-tokens` | 设备 | `{kind: "app"\|"widget"\|"live_activity_start", token}`，返回 204 |
 | `POST /api/v1/device/live-activities` | 设备 | `{surfaceId, activityId, pushToken}`，返回 204 |
 | `DELETE /api/v1/device/live-activities/{activityId}` | 设备 | 移除本机活动登记，返回 204 |
 | `POST /api/v1/actions` | 设备 | `{surfaceId, actionId, params?, requestId?}` → `202 {eventId, jobId?, triggered}` |
 
-最后一台设备也可以退出，账号、自动化和 Agent 授权会保留。离线仅清除本机数据时，服务器授权仍有效，可从另一台设备移除旧记录。
+最后一台设备也可以退出，账号、程序和 Agent 授权会保留。离线仅清除本机数据时，服务器授权仍有效，可从另一台设备移除旧记录。
 
 | 错误 | 处理方式 |
 | --- | --- |
@@ -481,9 +504,9 @@ Device 示例：
 ## 服务端执行与权限
 
 - 手动运行使用请求体的 `payload`。定时配置位于 `ctx.trigger.config`，定时输入仅含 `scheduledAtMs`。Webhook 输入包含 `body` 和 `contentType`。
-- 同一程序的任务串行执行，每次开始时读取最新版本。脚本成功后，状态、Surface、任务完成和待投递记录在短事务内一起提交。失败时不提交暂存修改，保留诊断日志。
+- 同一程序的任务串行执行，每次开始时读取当前程序。脚本成功后，状态、Surface、任务完成和待投递记录在短事务内一起提交。失败时不提交暂存修改，保留诊断日志。
 - 发生可能已生效的外部写入后，不再自动重试整次运行。应核对上游结果。推送失败独立重试，每条队列记录最多尝试三次，后续版本会替换尚未投递的旧版本。
-- 请勿将密钥写入程序源码、状态、视图或日志。管理员和 Agent 均能读取源码与事件。凭据需按程序版本明确授权，源码或权限变更后需重新审核。删除凭据会一并移除对应授权。
+- 请勿将密钥写入程序源码、状态、视图或日志。管理员和 Agent 均能读取源码与事件。凭据需按程序明确授权，源码或权限变更后需重新审核。删除凭据会一并移除对应授权。
 - 每次执行使用独立的 gVisor 沙箱和 moejs 引擎。脚本源码上限为 64 KiB，JS 内存上限 32 MiB，执行预算 8 秒，包含等待空闲实例的时间。
 - 脚本通过宿主的 `fetch` 访问已声明且符合出站策略的公网主机。单次执行最多发起 4 次网络请求，响应体上限为 1 MiB。[沙箱说明](../deploy/sandbox/README.md)列出其他调用和消息限制。
 - 脚本不能自行授予权限或访问其他程序的状态。
