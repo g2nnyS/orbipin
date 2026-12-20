@@ -38,6 +38,8 @@ if __name__ == "__main__":
             html = check(f"{path}?lang={lang}", 200).decode("utf-8")
             if f"<title>{title}" not in html:
                 raise RuntimeError(f"unexpected {lang} page at {path}")
+            if 'href="mailto:lky02@icloud.com"' not in html or "<script" in html.lower() or "data-cfemail" in html:
+                raise RuntimeError(f"missing or rewritten contact link on {lang} page at {path}")
     if BASE.encode() not in check("/skill.md", 200):
         raise RuntimeError("unexpected Skill base URL")
     nonce = json.loads(check("/api/v1/auth/apple/challenge", 200, b""))["nonce"]

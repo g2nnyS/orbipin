@@ -34,7 +34,7 @@ func TestPublicInformationPages(t *testing.T) {
 			if w.Code != http.StatusOK || h.Get("Content-Language") != tc.lang || h.Get("Content-Type") != "text/html; charset=utf-8" || h.Get("Content-Length") != strconv.Itoa(w.Body.Len()) {
 				t.Fatalf("unexpected page headers %d %v", w.Code, h)
 			}
-			if h.Get("Vary") != "Accept-Language" || h.Get("Referrer-Policy") != "no-referrer" || h.Get("Set-Cookie") != "" || !strings.Contains(h.Get("Content-Security-Policy"), "default-src 'none'") || !strings.Contains(h.Get("Cache-Control"), "no-store") {
+			if h.Get("Vary") != "Accept-Language" || h.Get("Referrer-Policy") != "no-referrer" || h.Get("Set-Cookie") != "" || !strings.Contains(h.Get("Content-Security-Policy"), "default-src 'none'") || h.Get("Cache-Control") != "private, no-store, no-transform" {
 				t.Fatal("missing page privacy headers")
 			}
 			body := w.Body.String()

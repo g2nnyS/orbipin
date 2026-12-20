@@ -34,6 +34,9 @@ func publicPage(name, chineseTitle, englishTitle string) http.HandlerFunc {
 		if wantsChinese(r) {
 			body, lang = zh, "zh-Hans"
 		}
+		// Keep the contact link usable with our script-free CSP. The CDN
+		// must not replace it with client-side email deobfuscation.
+		w.Header().Set("Cache-Control", "private, no-store, no-transform")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Language", lang)
 		w.Header().Add("Vary", "Accept-Language")
