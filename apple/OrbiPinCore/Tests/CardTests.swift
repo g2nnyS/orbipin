@@ -267,6 +267,17 @@ final class CardTests: XCTestCase {
         XCTAssertFalse(plan.shouldEnd(activityID: "replacement", surfaceID: "s", version: 3))
     }
 
+    func testColdLaunchRemovalNeedsFreshAbsenceAndUnchangedActivity() {
+        var plan = ActivityReconciliation()
+        let live = sample(id: "s", version: 2, widget: false)
+        plan.refresh([])
+        XCTAssertTrue(plan.verifiedRemoval(surfaceID: "s", missingVersion: 2, currentVersion: 2, snapshot: []))
+        XCTAssertFalse(plan.verifiedRemoval(surfaceID: "s", missingVersion: 2, currentVersion: 3, snapshot: []))
+        XCTAssertFalse(plan.verifiedRemoval(surfaceID: "s", missingVersion: 2, currentVersion: 2, snapshot: [live]))
+        plan.refresh([live])
+        XCTAssertFalse(plan.verifiedRemoval(surfaceID: "s", missingVersion: 2, currentVersion: 2, snapshot: []))
+    }
+
     @MainActor
     func testActivityTokenUploadRetriesOnlyTransientFailures() async throws {
         var calls = 0

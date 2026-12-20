@@ -36,8 +36,8 @@ public struct ActivityRegistrations {
     }
 }
 
-/// Only an activity confirmed against a foreground snapshot may be ended
-/// by a later removal. A just-observed system start may precede the snapshot.
+/// A just-observed system start may precede the first foreground snapshot.
+/// Require a second fresh snapshot before removing an unconfirmed activity.
 public struct ActivityReconciliation {
     private var confirmed: [String: Int] = [:]
     public private(set) var visible: [String: Surface] = [:]
@@ -62,6 +62,13 @@ public struct ActivityReconciliation {
 
     public mutating func forget(_ activityID: String) {
         confirmed.removeValue(forKey: activityID)
+    }
+
+    public func verifiedRemoval(
+        surfaceID: String, missingVersion: Int, currentVersion: Int, snapshot: [Surface]
+    ) -> Bool {
+        guard missingVersion == currentVersion, visible[surfaceID] == nil else { return false }
+        return !snapshot.contains { $0.id == surfaceID && ($0.supportsLiveActivity || $0.version < currentVersion) }
     }
 
     /// Evaluate again at the end of the grace period, including expiration.

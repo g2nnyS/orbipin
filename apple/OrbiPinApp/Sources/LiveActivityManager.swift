@@ -19,6 +19,7 @@ final class LiveActivityManager {
     private var launchScan: RegistrationWork?
     private var uploads: [String: RegistrationWork] = [:]
     private var starts: [String: Task<Void, Never>] = [:]
+    private var removalCheck: Task<Void, Never>?
     private var plan = ActivityReconciliation()
     private var foreground = false
 
@@ -110,6 +111,8 @@ final class LiveActivityManager {
 
     func enterBackground() {
         foreground = false
+        removalCheck?.cancel()
+        removalCheck = nil
         for task in starts.values { task.cancel() }
         starts.removeAll()
     }
@@ -121,6 +124,7 @@ final class LiveActivityManager {
         for id in starts.keys where plan.visible[id] == nil {
             starts.removeValue(forKey: id)?.cancel()
         }
+        var missing: [String: Int] = [:]
         for activity in activities.values where !ending.contains(activity.id) {
             let surfaceID = activity.attributes.surfaceId
             if plan.shouldEnd(activityID: activity.id, surfaceID: surfaceID, version: activity.content.state.version) {
@@ -134,8 +138,11 @@ final class LiveActivityManager {
                         await activity.update(ActivityContent(state: state, staleDate: nil))
                     }
                 }
+            } else {
+                missing[activity.id] = activity.content.state.version
             }
         }
+        verifyMissing(missing)
         for id in plan.visible.keys where !hasActivity(id) && starts[id] == nil {
             starts[id] = Task { [weak self] in
                 // APNs acceptance does not guarantee delivery. Allow a real
@@ -143,6 +150,27 @@ final class LiveActivityManager {
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
                 guard !Task.isCancelled else { return }
                 self?.startIfStillNeeded(id)
+            }
+        }
+    }
+
+    // A cold launch can also rediscover activities that expired while this
+    // process was gone. Batch those checks and never act on a failed fetch.
+    private func verifyMissing(_ missing: [String: Int]) {
+        guard !missing.isEmpty, removalCheck == nil else { return }
+        removalCheck = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            defer { if !Task.isCancelled { self.removalCheck = nil } }
+            guard self.canReconcile, let client = self.makeClient(),
+                  let snapshot = try? await client.deviceState(),
+                  !Task.isCancelled, self.canReconcile, snapshot.device.id == self.store.deviceId else { return }
+            for (id, version) in missing {
+                guard let activity = self.activities[id],
+                      self.plan.verifiedRemoval(surfaceID: activity.attributes.surfaceId, missingVersion: version,
+                                                currentVersion: activity.content.state.version,
+                                                snapshot: snapshot.surfaces) else { continue }
+                self.end(activity)
             }
         }
     }
