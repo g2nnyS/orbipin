@@ -92,15 +92,22 @@ export ORBIPIN_APPLE_TEAM_ID='<你的开发团队 ID>'
 python3 -B apple/scripts/local_release.py 1.0 2 --upload
 ```
 
-`--upload` 会在归档后上传内测专用包及调试符号。加上 `--app-store` 会上传可供后续提审的普通 TestFlight 构建，不会提交审核或发布。省略 `--upload`只生成本机归档。前两个参数分别是版本号和构建号。脚本不会自动改号，并校验主 App、小组件的标识、版本和 dSYM。归档与调试符号留在 `~/Library/Developer/Xcode/Archives/日期/`，可通过 Xcode → Window → Organizer 找到。
+`--upload` 会在归档后上传内测专用包及调试符号。加上 `--app-store` 会上传可供后续提审的普通 TestFlight 构建，不会提交审核或发布。省略 `--upload` 只生成本机归档。前两个参数分别是版本号和构建号。脚本不会自动改号，并校验主 App、小组件的标识、版本和 dSYM。归档与调试符号留在 `~/Library/Developer/Xcode/Archives/日期/`，可通过 Xcode → Window → Organizer 找到。
 
 脚本拒绝覆盖已有归档，并检查本机其他日期的同版本、同构建号记录。其他机器和 CI 上的上传记录仍以 App Store Connect 为准。若已经归档或上传中断，先查 Apple 的处理状态。确认未收到时，可从 Organizer 选择对应归档，用 TestFlight Internal Only 重试。
 
-### GitHub Actions 手动签名
+### GitHub Actions 自动内测
 
-为 iOS 主 App 和小组件分别创建 App Store Connect 分发描述文件，使用同一张 Apple Distribution 证书。用钥匙串访问导出包含私钥、受密码保护的 `.p12` 文件。更改能力或轮换证书后需重新生成描述文件。
+将 iOS 主 App、小组件、共享代码、`apple/project.yml` 或 iOS 发布流程的改动推到 `oines/orbipin` 的 `main` 后，[CI](../.github/workflows/ci.yml) 会等待测试与密钥扫描通过，再调用[发布工作流](../.github/workflows/apple-release.yml)。单改文档、商店资料、测试、服务端或 Mac 专用代码不会发包。
 
-[发布工作流](../.github/workflows/apple-release.yml)只接受 `main` 上的手动触发。在 GitHub 的 Settings → Environments 创建 `testflight` 和 `appstore`，两者都只允许 `main` 分支，`appstore` 设置必选审核人。独立开发者自己审核时保留自审。合入前特别检查工作流、Xcode 工程和构建脚本的修改。
+- 版本号取自 `project.yml` 的 `MARKETING_VERSION`。构建号使用 CI 运行编号，允许跳号。手动发布同一版本时请避开自动构建号。
+- 自动生成的包仅供内部测试。Apple 处理完成且构建出现在 `OrbiPin Internal` 内部组后，任务才会成功。该组须在 App Store Connect 中启用自动分发。
+- Apple 处理超过 30 分钟时，先看 App Store Connect 的上传状态。已出现在构建列表的同号内测包可以在原 CI 运行中选择 **Re-run failed jobs** 继续检查，不会再次上传。被 Apple 判为无效的包需要修复后重新构建。
+- `testflight` 环境只接受 `main` 分支，无需人工批准。`appstore` 单独保留必选审核人，自动内测不提交 App Review。合入前请检查工作流、Xcode 工程与构建脚本的改动。
+
+### 签名凭据与手动发布
+
+用同一张 Apple Distribution 证书为 iOS 主 App 和小组件分别创建 App Store Connect 分发描述文件。到期前轮换签名证书和两份描述文件，权限变更后也需重新生成相应文件。私钥和描述文件仅在 GitHub 的发布环境中保存。若没有本机备份，轮换时须重新签发，不能从 GitHub 下载旧密钥。
 
 以下均为 **Environment secrets**。两个环境分别使用独立的 App Store Connect [团队 API 密钥](https://developer.apple.com/help/app-store-connect/get-started/app-store-connect-api/)，上传使用 Developer 权限，正式提审使用 App Manager。团队密钥在对应角色下可访问团队其他 App。限制可审批人员，发现泄露立即吊销。
 
@@ -124,7 +131,7 @@ python3 -B apple/scripts/local_release.py 1.0 2 --upload
 | `testflight` | 上传可供内测、外测或后续提审的包。此步骤不自动邀请用户或提审 |
 | `appstore` | 选择已上传、可提审且完成测试的同一构建，提交 App Review |
 
-两个上传选项都使用 `testflight` 环境。在一次性 macOS Runner 的临时钥匙串中导入签名身份，归档主 App 和小组件，直接[上传 App Store Connect](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/)。签名包不发布为 GitHub 制品。Apple 处理完成后，在 App Store Connect 配置测试组、出口合规和外部测试审核。
+两个上传选项都使用 `testflight` 环境。在一次性 macOS Runner 的临时钥匙串中导入签名身份，归档主 App 和小组件，直接[上传 App Store Connect](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/)。签名包不发布为 GitHub 制品。如需外测，另在 App Store Connect 配置外部测试组、出口合规和外部测试审核。
 
 ### 正式提审
 

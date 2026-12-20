@@ -8,11 +8,10 @@ on:
 permissions:
   contents: read
 
-# A PR and a push to the same branch can arrive together. Forks have their
-# own groups, so a contributor's branch cannot cancel jobs in this repository.
+# A later docs-only push must not displace an iOS change waiting for its turn.
 concurrency:
   group: ci-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  queue: max
 
 jobs:
   changes:
@@ -21,6 +20,7 @@ jobs:
     outputs:
       go: ${{ steps.paths.outputs.go }}
       apple: ${{ steps.paths.outputs.apple }}
+      ios: ${{ steps.paths.outputs.ios }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,14 +36,21 @@ jobs:
           # Test both targets if a new branch or force push has no common base.
           git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null || BASE=
           changed() {
-            if [[ -z "$BASE" ]] || ! git diff --quiet "$BASE" HEAD -- .github/workflows/ci.yml "$@"; then
+            if [[ -z "$BASE" ]] || ! git diff --quiet "$BASE" HEAD -- "$@"; then
               echo true
             else
               echo false
             fi
           }
-          echo "go=$(changed go.mod go.sum Makefile server skills protocol examples deploy)" >> "$GITHUB_OUTPUT"
-          echo "apple=$(changed apple protocol)" >> "$GITHUB_OUTPUT"
+          echo "go=$(changed .github/workflows/ci.yml go.mod go.sum Makefile server skills protocol examples deploy)" >> "$GITHUB_OUTPUT"
+          echo "apple=$(changed .github/workflows/ci.yml .github/workflows/apple-release.yml apple protocol)" >> "$GITHUB_OUTPUT"
+          # Only inputs to the iOS archive and its release pipeline trigger an upload.
+          if [[ -n "$BASE" ]]; then
+            ios=$(changed .github/workflows/apple-release.yml apple/scripts/release.py apple/project.yml \
+              apple/OrbiPinApp apple/OrbiPinCore/Sources apple/OrbiPinUI/Sources \
+              apple/OrbiPinIntents apple/OrbiPinShared apple/OrbiPinWidgets)
+            echo "ios=$ios" >> "$GITHUB_OUTPUT"
+          fi
 
   secrets:
     runs-on: ubuntu-24.04
@@ -138,3 +145,15 @@ jobs:
         run: >-
           xcodebuild -quiet -project OrbiPin.xcodeproj -scheme OrbiPinMac
           -destination 'platform=macOS' test CODE_SIGNING_ALLOWED=NO
+
+  testflight:
+    name: Upload to TestFlight
+    needs: [changes, secrets, apple, server]
+    if: >-
+      github.event_name == 'push' && github.repository == 'oines/orbipin' &&
+      github.ref == 'refs/heads/main' && !cancelled() &&
+      needs.changes.outputs.ios == 'true' && needs.secrets.result == 'success' &&
+      needs.apple.result == 'success' &&
+      (needs.server.result == 'success' || needs.server.result == 'skipped')
+    uses: ./.github/workflows/apple-release.yml
+    secrets: inherit

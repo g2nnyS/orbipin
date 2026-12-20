@@ -2,6 +2,7 @@ name: iOS release
 run-name: iOS ${{ inputs.version }} (${{ inputs.build }}) → ${{ inputs.destination }}
 
 on:
+  workflow_call:
   workflow_dispatch:
     inputs:
       destination:
@@ -24,25 +25,35 @@ permissions:
 
 concurrency:
   group: orbipin-ios-release
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   testflight:
-    if: github.ref == 'refs/heads/main' && (inputs.destination == 'internal' || inputs.destination == 'testflight')
+    if: >-
+      github.repository == 'oines/orbipin' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' ||
+       (github.event_name == 'workflow_dispatch' &&
+        (inputs.destination == 'internal' || inputs.destination == 'testflight')))
     runs-on: macos-26
     environment: testflight
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Validate release tooling
-        run: python3 -m unittest discover -s apple/scripts
+        run: python3 -B -m unittest discover -s apple/scripts
+      - name: Generate the Xcode project
+        working-directory: apple
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
       - name: Archive, sign and upload to TestFlight
         env:
-          DESTINATION: ${{ inputs.destination }}
-          VERSION: ${{ inputs.version }}
-          BUILD: ${{ inputs.build }}
+          DESTINATION: ${{ github.event_name == 'push' && 'internal' || inputs.destination }}
+          MANUAL_VERSION: ${{ inputs.version }}
+          MANUAL_BUILD: ${{ inputs.build }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
@@ -50,10 +61,16 @@ jobs:
           IOS_DISTRIBUTION_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_PASSWORD }}
           IOS_APP_PROFILE_BASE64: ${{ secrets.IOS_APP_PROFILE_BASE64 }}
           IOS_WIDGETS_PROFILE_BASE64: ${{ secrets.IOS_WIDGETS_PROFILE_BASE64 }}
-        run: python3 apple/scripts/release.py "$DESTINATION"
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            export VERSION="$MANUAL_VERSION" BUILD="$MANUAL_BUILD"
+          fi
+          python3 -B apple/scripts/release.py "$DESTINATION"
 
   appstore:
-    if: github.ref == 'refs/heads/main' && inputs.destination == 'appstore'
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.repository == 'oines/orbipin' &&
+      github.ref == 'refs/heads/main' && inputs.destination == 'appstore'
     runs-on: macos-26
     environment: appstore
     timeout-minutes: 10
