@@ -3,9 +3,9 @@ name: Preview CLI
 on:
   push:
     branches: [main, 'codex/**']
-    paths: ['.github/workflows/preview.yml', 'deploy/preview/**', 'go.mod', 'go.sum', 'server/**']
+    paths: ['.github/workflows/preview.yml', 'deploy/preview/**', 'go.mod', 'go.sum', 'server/**', 'skills/**']
   pull_request:
-    paths: ['.github/workflows/preview.yml', 'deploy/preview/**', 'go.mod', 'go.sum', 'server/**']
+    paths: ['.github/workflows/preview.yml', 'deploy/preview/**', 'go.mod', 'go.sum', 'server/**', 'skills/**']
 
 permissions:
   contents: read

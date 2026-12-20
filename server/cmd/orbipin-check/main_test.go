@@ -137,9 +137,11 @@ func TestProgramDescriptionsInManifest(t *testing.T) {
 }
 
 func TestSkillOfflinePreview(t *testing.T) {
+	// Windows checkouts may embed the Markdown with CRLF line endings.
+	document := strings.ReplaceAll(skills.Template, "\r\n", "\n")
 	example := func(heading string) string {
 		t.Helper()
-		_, tail, _ := strings.Cut(skills.Template, heading)
+		_, tail, _ := strings.Cut(document, heading)
 		_, body, _ := strings.Cut(tail, "```json\n")
 		data, _, ok := strings.Cut(body, "\n```")
 		if !ok {
