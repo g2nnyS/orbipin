@@ -29,7 +29,7 @@ func (h *probeHost) Secret(name string) (string, bool, error) { h.reads++; retur
 // Linux or runsc on development Macs. Set the socket to check a real deployment.
 func isolatedFixture(t *testing.T) *Engine {
 	t.Helper()
-	if socket := os.Getenv("ORBIPIN_TEST_SANDBOX_SOCKET"); socket != "" {
+	if socket := os.Getenv("ORBIPIN_TEST_SOCKET"); socket != "" {
 		return NewIsolated(socket)
 	}
 	// A short directory avoids macOS's Unix socket path length limit.
@@ -121,7 +121,7 @@ func TestIsolatedDeadline(t *testing.T) {
 	if err == nil || (!errors.Is(err, context.DeadlineExceeded) && !strings.Contains(err.Error(), "deadline exceeded")) {
 		t.Fatalf("timeout: %v", err)
 	}
-	if os.Getenv("ORBIPIN_TEST_SANDBOX_SOCKET") != "" {
+	if os.Getenv("ORBIPIN_TEST_SOCKET") != "" {
 		next, done := context.WithTimeout(t.Context(), 2*time.Second)
 		defer done()
 		if err := engine.Ready(next); err != nil {

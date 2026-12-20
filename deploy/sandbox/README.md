@@ -24,4 +24,4 @@ systemd-run --quiet --wait --collect --pipe -p User=orbipin \
 
 - 单核主机运行一个预热空实例。API 的 8 秒预算包含等待，进程内的 JS 内存上限为 32 MiB。独立 systemd 单元限制整个沙箱进程组的内存、CPU 和任务数。进程失去响应时，监控计时器让 systemd 回收完整进程组。
 - 单次执行最多 128 次宿主调用，其中最多 4 次网络请求、16 次日志、16 次视图写入、4 次列表读取。单条消息上限 2 MiB，双向累计 8 MiB，均按序列化后大小计算。
-- 本地运行 `go test -race ./server/internal/runtime ./server/internal/sandbox`。在专用测试主机上，可设置 `ORBIPIN_TEST_SANDBOX_SOCKET=/run/orbipin-sandbox/runner.sock`，用 `go test -count=1 -run '^TestIsolated' ./server/internal/runtime` 测试真实沙箱的权限、超时、回收和失败处理。
+- 本地运行 `go test -race ./server/internal/runtime ./server/internal/sandbox`。在专用测试主机上，可设置 `ORBIPIN_TEST_SOCKET=/run/orbipin-sandbox/runner.sock`，用 `go test -count=1 -run '^TestIsolated' ./server/internal/runtime` 测试真实沙箱的权限、超时、回收和失败处理。
