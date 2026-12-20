@@ -103,7 +103,7 @@ Trigger payloads:
 - The interval or cron rule is in `ctx.trigger.config`. Scheduled events have `scheduledAtMs` in their payload.
 - To update a program, read its current definition, send only the changed fields and include `expectedUpdatedAt` equal to its `updatedAt`. On a 409, re-read before merging edits.
 
-Hosted limits per account are 10 programs, up to 8 triggers per program, and 5 scheduled triggers total. Intervals start at 300 seconds. Use a webhook for timely events. Each execution supports up to 4 fetch calls. Do not request raw credentials.
+Hosted limits per account are 10 programs, up to 8 triggers per program, and 5 scheduled triggers total. Intervals start at 300 seconds. Use a webhook for timely events. Each execution supports up to 4 fetch calls. Keep state under 128 keys and 1 MiB per program. Reuse surface keys or IDs for updates because a workspace retains up to 128 surfaces including history. Do not request raw credentials.
 
 ### Runtime API (`orbipin`)
 
