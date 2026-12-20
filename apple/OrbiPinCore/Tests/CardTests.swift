@@ -395,6 +395,31 @@ final class CardTests: XCTestCase {
         XCTAssertEqual(Card.group([live, regular]).map(\.id), ["z", "a"])
     }
 
+    func testPreviewHistoryIncludesEndedLiveActivityWithoutMarkingCardLive() throws {
+        let widget = sample(id: "widget-1", card: "schedule", widget: true)
+        var endedLive = sample(id: "live-old", card: "schedule", widget: false)
+        endedLive.status = .ended
+        endedLive.updatedAt = "2026-06-12T13:00:00Z"
+        var unrelated = sample(id: "other-live", card: "other", widget: false)
+        unrelated.status = .ended
+
+        let card = try XCTUnwrap(Card.group([widget]).first)
+        XCTAssertEqual(card.members.count, 1)
+        let preview = card.withPreviewHistory([endedLive, unrelated])
+        XCTAssertEqual(preview.members.map(\.id), ["widget-1", "live-old"])
+        XCTAssertFalse(preview.isLive)
+
+        let idlePreviews = Card.previewCards(from: [endedLive])
+        XCTAssertEqual(idlePreviews.count, 1)
+        XCTAssertEqual(idlePreviews[0].primary.id, "live-old")
+        XCTAssertFalse(idlePreviews[0].isLive)
+
+        var withVariants = widget
+        withVariants.view.variants = ViewVariants(islandMinimal: ViewNode(kind: .symbol(SymbolNode(name: "timer"))))
+        XCTAssertFalse(widget.hasLiveActivityVariants)
+        XCTAssertTrue(withVariants.hasLiveActivityVariants)
+    }
+
     @MainActor
     func testUnauthorizedStateAfterSocketLossClearsTheDeviceAndCache() async throws {
         let store = try signedInStore()

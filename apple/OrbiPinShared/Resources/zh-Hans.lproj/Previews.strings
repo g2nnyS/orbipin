@@ -25,3 +25,4 @@
 "islandMinimal" = "最小";
 "islandCompactLeading" = "紧凑";
 "islandExpandedBottom" = "展开";
+"latest.layout" = "当前未触发，显示最近一次样式";

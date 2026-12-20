@@ -6,6 +6,7 @@ struct CardDetail: View {
     let id: String
     @Environment(\.dismiss) private var dismiss
     @State private var pending: CardChange?
+    @State private var history: [Surface] = []
     @State private var confirmingDelete = false
     @State private var deleting = false
     @State private var errorMessage: String?
@@ -13,6 +14,7 @@ struct CardDetail: View {
     var body: some View {
         Group {
             if let card = session.cards.first(where: { $0.id == id }) {
+                let previewCard = card.withPreviewHistory(history)
                 Form {
                     Section {
                         InteractiveContent(card: card, session: session)
@@ -31,12 +33,12 @@ struct CardDetail: View {
                             }
                         }
                         NavigationLink {
-                            CardPreview(card: card)
+                            CardPreview(card: previewCard, management: session.management)
                         } label: {
                             Label(previewText("title"), systemImage: "rectangle.on.rectangle")
                         }
                     }
-                    if card.canManage { locations(card) }
+                    if card.canManage { locations(previewCard) }
                     if card.primary.programId == nil {
                         Section {
                             CopyActionRow(title: automationText("edit"), symbol: "doc.on.doc",
@@ -67,6 +69,12 @@ struct CardDetail: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        .task(id: id) {
+            guard let client = session.management else { return }
+            if let loaded = try? await client.surfaces(cardID: id, limit: 20) {
+                history = loaded
+            }
+        }
         .managementError($errorMessage)
     }
 

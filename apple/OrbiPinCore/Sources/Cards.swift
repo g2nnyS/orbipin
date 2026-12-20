@@ -99,6 +99,47 @@ public struct Card: Identifiable, Equatable, Sendable {
         }
     }
 
+    /// Merge the latest historical surfaces for this card strictly for in-app
+    /// previews (e.g., inspecting Dynamic Island layouts between live sessions).
+    /// Active members always win; ended members never make `isLive` true.
+    public func withPreviewHistory(_ history: [Surface]) -> Card {
+        let sameCard = history.filter { $0.cardIdentity == id && $0.removed != true }
+        guard !sameCard.isEmpty else { return self }
+        var merged = members
+        let existingIDs = Set(merged.map(\.id))
+        if !merged.contains(where: { $0.presentations.contains(.liveActivity) }),
+           let latestLive = sameCard.first(where: { !existingIDs.contains($0.id) && $0.presentations.contains(.liveActivity) }) {
+            merged.append(latestLive)
+        }
+        if !merged.contains(where: { $0.presentations.contains(.widget) }),
+           let latestWidget = sameCard.first(where: { !existingIDs.contains($0.id) && $0.presentations.contains(.widget) }) {
+            merged.append(latestWidget)
+        }
+        return Card(primary: primary, members: merged)
+    }
+
+    /// Build read-only preview cards from historical surfaces when a program
+    /// has no active cards right now (e.g., an idle Live Activity program).
+    public static func previewCards(from history: [Surface]) -> [Card] {
+        let eligible = history.filter { $0.removed != true }
+        let grouped = Dictionary(grouping: eligible, by: \.cardIdentity)
+        return grouped.values.compactMap { entries -> Card? in
+            var selected: [Surface] = []
+            if let widget = entries.first(where: { $0.presentations.contains(.widget) }) {
+                selected.append(widget)
+            }
+            if let live = entries.first(where: { $0.presentations.contains(.liveActivity) }),
+               !selected.contains(where: { $0.id == live.id }) {
+                selected.append(live)
+            }
+            if selected.isEmpty, let first = entries.first {
+                selected.append(first)
+            }
+            guard let primary = selected.first else { return nil }
+            return Card(primary: primary, members: selected)
+        }.sorted { $0.primary.updatedAt > $1.primary.updatedAt }
+    }
+
     public func matches(_ selection: String) -> Bool {
         id == selection || members.contains { $0.id == selection }
     }

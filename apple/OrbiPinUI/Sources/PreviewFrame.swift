@@ -32,6 +32,7 @@ public enum PreviewFamily: String, CaseIterable {
             card.members.first { $0.presentations.contains(.widget) }
         case .activity, .island:
             card.members.first { $0.presentations.contains(.liveActivity) }
+                ?? card.members.first { $0.hasLiveActivityVariants }
         case .menu:
             card.members.first { $0.view.variants?.menuBar != nil } ?? card.primary
         }

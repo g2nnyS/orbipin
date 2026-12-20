@@ -87,4 +87,17 @@ extension ManagementClient {
     public func deleteCredential(name: String) async throws {
         try await delete(resource("secrets", name))
     }
+
+    public func surfaces(cardID: String? = nil, programID: String? = nil, limit: Int = 20) async throws -> [Surface] {
+        struct List: Decodable { let surfaces: [Surface] }
+        var query = [URLQueryItem(name: "limit", value: String(limit))]
+        if let cardID, !cardID.isEmpty {
+            query.append(URLQueryItem(name: "cardId", value: cardID))
+        }
+        if let programID, !programID.isEmpty {
+            query.append(URLQueryItem(name: "programId", value: programID))
+        }
+        let list: List = try await get("surfaces", query: query)
+        return list.surfaces
+    }
 }

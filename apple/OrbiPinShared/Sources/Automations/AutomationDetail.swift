@@ -6,6 +6,7 @@ private struct ProgramSnapshot {
     let program: AutomationProgram
     let lastRun: Event?
     let grants: CredentialGrants?
+    let previewCards: [Card]
 }
 
 struct AutomationDetail: View {
@@ -24,7 +25,11 @@ struct AutomationDetail: View {
             let outputs = program.cards(in: session.cards)
             Form {
                 controls(program)
-                if !outputs.isEmpty { cards(outputs) }
+                if !outputs.isEmpty {
+                    cards(outputs)
+                } else if !snapshot.previewCards.isEmpty {
+                    previewSection(snapshot.previewCards)
+                }
                 notes(program, outputs: outputs)
                 Section {
                     NavigationLink {
@@ -123,6 +128,23 @@ struct AutomationDetail: View {
         }
     }
 
+    private func previewSection(_ cards: [Card]) -> some View {
+        Section(previewText("title")) {
+            ForEach(cards) { card in
+                NavigationLink {
+                    CardPreview(card: card, management: client)
+                } label: {
+                    Label {
+                        Text(verbatim: card.title)
+                    } icon: {
+                        Image(systemName: OrbiSymbol.name(card.primary.cardSymbol, fallback: "rectangle.on.rectangle"))
+                            .foregroundStyle(AppStyle.brand)
+                    }
+                }
+            }
+        }
+    }
+
     @ViewBuilder
     private func notes(_ program: AutomationProgram, outputs: [Card]) -> some View {
         let behaviors = program.behaviors ?? []
@@ -169,12 +191,18 @@ struct AutomationDetail: View {
     private func refresh() async {
         await request.load {
             async let history = try? client.events(programID: programID, limit: 30)
+            async let surfaceHistory = try? client.surfaces(programID: programID, limit: 20)
             let program = try await client.program(id: programID)
             var grants: CredentialGrants?
             if program.permissions.secrets?.isEmpty == false {
                 grants = try? await client.grants(id: program.id)
             }
-            return await ProgramSnapshot(program: program, lastRun: history?.first(where: \.isRun), grants: grants)
+            return await ProgramSnapshot(
+                program: program,
+                lastRun: history?.first(where: \.isRun),
+                grants: grants,
+                previewCards: Card.previewCards(from: surfaceHistory ?? [])
+            )
         }
     }
 

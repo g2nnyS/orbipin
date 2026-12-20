@@ -12,8 +12,9 @@ import (
 )
 
 func (srv *Server) handleListSurfaces(w http.ResponseWriter, r *http.Request, a *authInfo) {
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	surfaces, err := srv.svc.Store.ListSurfaces(r.URL.Query().Get("status"), limit)
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	surfaces, err := srv.svc.Store.ListSurfacesFiltered(q.Get("status"), q.Get("cardId"), q.Get("programId"), limit)
 	if err != nil {
 		srv.writeErr(w, err)
 		return

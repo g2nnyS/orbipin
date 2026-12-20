@@ -53,6 +53,10 @@ func (s *Store) GetSurface(id string) (*model.Surface, error) {
 }
 
 func (s *Store) ListSurfaces(status string, limit int) ([]model.Surface, error) {
+	return s.ListSurfacesFiltered(status, "", "", limit)
+}
+
+func (s *Store) ListSurfacesFiltered(status, cardID, programID string, limit int) ([]model.Surface, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 200
 	}
@@ -61,6 +65,14 @@ func (s *Store) ListSurfaces(status string, limit int) ([]model.Surface, error) 
 	if status != "" {
 		q += ` AND status = ?`
 		args = append(args, status)
+	}
+	if cardID != "" {
+		q += ` AND card_id = ?`
+		args = append(args, cardID)
+	}
+	if programID != "" {
+		q += ` AND program_id = ?`
+		args = append(args, programID)
 	}
 	q += ` ORDER BY updated_at DESC LIMIT ?`
 	args = append(args, limit)

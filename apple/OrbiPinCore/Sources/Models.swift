@@ -67,6 +67,13 @@ public struct Surface: Codable, Equatable, Hashable, Identifiable, Sendable {
 
     public var supportsWidget: Bool { isVisible(in: .widget) && presentations.contains(.widget) }
     public var supportsLiveActivity: Bool { isVisible(in: .liveActivity) && presentations.contains(.liveActivity) }
+    public var hasLiveActivityVariants: Bool {
+        guard let v = view.variants else { return false }
+        return v.lockScreen != nil || v.islandMinimal != nil ||
+            v.islandCompactLeading != nil || v.islandCompactTrailing != nil ||
+            v.islandExpandedLeading != nil || v.islandExpandedTrailing != nil ||
+            v.islandExpandedCenter != nil || v.islandExpandedBottom != nil
+    }
 
     /// The server serializes absent timestamps as either `null` or an empty string.
     public var expiresAtDate: Date? { Self.nonEmpty(expiresAt).flatMap(ServerDate.parse) }
