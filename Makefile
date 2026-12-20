@@ -1,9 +1,12 @@
-.PHONY: build server test test-go run clean apple
+.PHONY: build server release test test-go run clean apple
 
 build: server
 
 server:
 	go build -o bin/orbipin ./server/cmd/orbipin
+
+release:
+	./deploy/build.sh
 
 test: test-go
 
@@ -18,3 +21,4 @@ apple:
 
 clean:
 	rm -f bin/orbipin
+	rm -rf bin/release

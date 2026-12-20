@@ -1,0 +1,37 @@
+[Unit]
+Description=OrbiPin API and scheduler
+After=postgresql.service network-online.target orbipin-sandbox.service
+Wants=postgresql.service network-online.target orbipin-sandbox.service
+
+[Service]
+Type=exec
+User=orbipin
+Group=orbipin
+SupplementaryGroups=orbipin-sandbox
+WorkingDirectory=/opt/orbipin/current
+EnvironmentFile=/etc/orbipin/production.env
+LoadCredential=vault.key:/etc/orbipin/vault.key
+LoadCredential=apple:/etc/orbipin/keys
+ExecStart=/opt/orbipin/current/orbipin
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+Environment=GOMEMLIMIT=180MiB
+MemoryMax=300M
+TasksMax=128
+
+[Install]
+WantedBy=multi-user.target
