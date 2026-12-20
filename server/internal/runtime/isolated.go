@@ -14,12 +14,16 @@ import (
 // even when the socket is misconfigured or the supervisor becomes unavailable.
 func NewIsolated(socket string) *Engine {
 	return &Engine{
-		remote:      &isolated{socket: socket},
+		remote: &isolated{dial: func(ctx context.Context) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
+		}},
 		MemoryLimit: DefaultMemoryLimit, TimeoutMs: DefaultTimeoutMs,
 	}
 }
 
-type isolated struct{ socket string }
+type isolated struct {
+	dial func(context.Context) (net.Conn, error)
+}
 
 var errUnavailable = errors.New("script sandbox unavailable")
 
@@ -34,7 +38,7 @@ func (e *Engine) Ready(ctx context.Context) error {
 func (i *isolated) connect(ctx context.Context, run func(context.Context, *sandbox.Wire) error) error {
 	ctx, cancel := context.WithTimeout(ctx, DefaultTimeoutMs*time.Millisecond)
 	defer cancel()
-	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", i.socket)
+	conn, err := i.dial(ctx)
 	if err != nil {
 		return errUnavailable
 	}
