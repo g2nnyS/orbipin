@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
 	"net/http"
 
 	"github.com/orbipin/orbipin/server/internal/apperr"
@@ -29,7 +28,7 @@ func (srv *Server) writeErr(w http.ResponseWriter, err error) {
 		srv.writeJSON(w, ae.Status, map[string]any{"error": map[string]string{"code": ae.Code, "message": ae.Message}})
 		return
 	}
-	log.Printf("internal error: %v", err)
+	// WithLogging reports the status and request ID without leaking error details.
 	srv.writeJSON(w, 500, map[string]any{"error": map[string]string{"code": "internal_error", "message": "internal error"}})
 }
 

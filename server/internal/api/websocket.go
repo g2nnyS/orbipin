@@ -26,11 +26,17 @@ func (srv *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		srv.writeErr(w, apperr.New(401, "unauthorized", "missing or invalid token"))
 		return
 	}
-	conn, err := srv.upgrader.Upgrade(w, r, nil)
+	// Gorilla writes its own handshake after hijacking the connection.
+	header := http.Header{requestIDHeader: w.Header().Values(requestIDHeader)}
+	conn, err := srv.upgrader.Upgrade(w, r, header)
 	if err != nil {
 		return
 	}
 	defer conn.Close()
+	if rec, ok := w.(*statusRecorder); ok {
+		rec.status = http.StatusSwitchingProtocols
+		rec.logRequest(r, rec.status)
+	}
 	srv.sockets.add(conn, a)
 	defer srv.sockets.remove(conn)
 	// A revoke may have committed between authentication and registration.

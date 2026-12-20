@@ -42,11 +42,11 @@ func expectClosed(t *testing.T, c *websocket.Conn) {
 }
 
 func TestPrivateSkillAndRevocation(t *testing.T) {
-	e := newTestEnv(t)
 	var logs bytes.Buffer
 	saved := log.Writer()
 	log.SetOutput(&logs)
 	defer log.SetOutput(saved)
+	e := newTestEnv(t)
 	created := e.mustStatus(201, "POST", "/api/v1/tokens", testAdminToken, map[string]string{"name": "旅行助手"})
 	key := created["token"].(string)
 	path := "/s/" + key + "/SKILL.md"
