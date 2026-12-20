@@ -1,0 +1,79 @@
+package api_test
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/orbipin/orbipin/server/internal/api"
+)
+
+func TestPublicInformationPages(t *testing.T) {
+	// These pages must work without a session, database, Apple or sandbox.
+	app := api.NewHosted(nil, nil, nil, nil, nil, "https://orbipin.oines.dev")
+	for _, tc := range []struct{ path, accept, lang, title, link, term string }{
+		{"/privacy", "", "en", "Privacy Policy", "/support?lang=en", "Delete Account"},
+		{"/privacy", "zh-Hans-CN,en;q=0.9", "zh-Hans", "隐私政策", "/support?lang=zh", "删除账号"},
+		{"/privacy?lang=zh", "en-US", "zh-Hans", "隐私政策", "/support?lang=zh", "删除账号"},
+		{"/support", "zh;q=0.1,en-US;q=0.8", "en", "Support", "/privacy?lang=en", "GitHub Issues"},
+		{"/support", "fr,zh-TW;q=0.5", "zh-Hans", "使用帮助", "/privacy?lang=zh", "GitHub Issues"},
+		{"/support?lang=en", "zh", "en", "Support", "/privacy?lang=en", "GitHub Issues"},
+		{"/support?lang=%3Cscript%3E", "zh;q=0,en", "en", "Support", "/privacy?lang=en", "GitHub Issues"},
+	} {
+		t.Run(tc.title+"/"+tc.accept, func(t *testing.T) {
+			r := httptest.NewRequest("GET", tc.path, nil)
+			r.Host = "untrusted.example"
+			r.Header.Set("Authorization", "Bearer private-value")
+			r.Header.Set("Accept-Language", tc.accept)
+			w := httptest.NewRecorder()
+			app.ServeHTTP(w, r)
+			h := w.Header()
+			if w.Code != http.StatusOK || h.Get("Content-Language") != tc.lang || h.Get("Content-Type") != "text/html; charset=utf-8" || h.Get("Content-Length") != strconv.Itoa(w.Body.Len()) {
+				t.Fatalf("unexpected page headers %d %v", w.Code, h)
+			}
+			if h.Get("Vary") != "Accept-Language" || h.Get("Referrer-Policy") != "no-referrer" || h.Get("Set-Cookie") != "" || !strings.Contains(h.Get("Content-Security-Policy"), "default-src 'none'") || !strings.Contains(h.Get("Cache-Control"), "no-store") {
+				t.Fatal("missing page privacy headers")
+			}
+			body := w.Body.String()
+			for _, want := range []string{"<h1>" + tc.title + "</h1>", tc.link, tc.term, `lang="` + tc.lang + `"`, "TestFlight", "prefers-color-scheme:dark", "width=device-width"} {
+				if !strings.Contains(body, want) {
+					t.Errorf("missing %q", want)
+				}
+			}
+			for _, forbidden := range []string{"<script", "<form", "<iframe", "private-value", "untrusted.example", "@import", "ZgotmplZ"} {
+				if strings.Contains(body, forbidden) {
+					t.Errorf("unexpected %q", forbidden)
+				}
+			}
+		})
+	}
+}
+func TestPublicPagesAreReadOnly(t *testing.T) {
+	server := httptest.NewServer(api.NewHosted(nil, nil, nil, nil, nil, ""))
+	defer server.Close()
+	for _, path := range []string{"/privacy", "/support"} {
+		resp, err := server.Client().Head(server.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil || resp.StatusCode != 200 || resp.ContentLength < 1 || len(body) != 0 {
+			t.Fatalf("invalid HEAD %s", path)
+		}
+		for _, method := range []string{"POST", "DELETE"} {
+			req, _ := http.NewRequest(method, server.URL+path, nil)
+			resp, err := server.Client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != 405 {
+				t.Errorf("%s %s = %d", method, path, resp.StatusCode)
+			}
+		}
+	}
+}

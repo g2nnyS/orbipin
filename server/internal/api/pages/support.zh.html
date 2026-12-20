@@ -1,0 +1,39 @@
+{{template "head" .}}
+<h2>创建第一张卡片</h2>
+<ol>
+  <li>通过 Apple 登录。其他设备使用同一账号即可同步卡片。</li>
+  <li>打开「设置 → Agent → 接入 Agent」。输入名称，把接入指令发给能读取链接并调用 API 的可信 Agent。</li>
+  <li>告诉它你的需求。试试「帮我做一个 25 分钟的专注倒计时」。</li>
+  <li>卡片出现后，长按 iPhone 主屏幕空白处，添加 OrbiPin 小组件。编辑小组件，选中这张卡片。</li>
+</ol>
+
+<h2>常见问题</h2>
+<details>
+  <summary>小组件没有更新怎么办？</summary>
+  <p>打开 App 对比卡片内容。如果 App 中也没有更新，请在「设置 → 运行记录」查看最近一次结果，并确认自动化已启用。若只有桌面内容较旧，检查小组件选择的卡片。实际刷新时间由系统决定。</p>
+</details>
+<details>
+  <summary>为什么没有出现灵动岛？</summary>
+  <p>先确认 iPhone 支持灵动岛并允许 OrbiPin 使用实时活动，再检查卡片是否包含实时活动、是否已到开始时间。锁屏也可以显示实时活动。网络和系统调度会影响启动时间。</p>
+</details>
+<details>
+  <summary>接入指令发错了怎么办？</summary>
+  <p>立即打开「设置 → Agent」，吊销对应的 Agent。检查它创建或改动的自动化，停用可疑程序并核对凭据授权。若第三方密钥也已泄露，请到对应服务更换密钥。</p>
+</details>
+<details>
+  <summary>移除卡片后如何找回或停止更新？</summary>
+  <p>在「设置 → 已移除卡片」中恢复。移除只会隐藏卡片，若要停止自动化，请在「设置 → 自动化」里停用对应程序。</p>
+</details>
+<details>
+  <summary>自动化有哪些限制？</summary>
+  <p>一个账号最多有 10 个程序、5 条定时规则、32 个排队或运行中的任务，固定间隔最短 5 分钟。每个程序最多有 8 个触发条件，最多保存 128 项状态，合计 1 MiB。每个账号最多保存 128 条展示记录，含历史记录。让 Agent 更新已有卡片可以避免重复创建。</p>
+</details>
+<details>
+  <summary>如何删除账号？</summary>
+  <p>打开「设置 → 删除账号」，用同一 Apple 账号再次验证。此操作不可撤销。若只想退出一台设备，请点「退出登录」。<a href="/privacy?lang=zh#delete">了解删除范围</a></p>
+</details>
+
+<h2 id="feedback">联系开发者</h2>
+<p>测试期间，打开 TestFlight，选择 OrbiPin，点「发送 Beta 版反馈」。请说明系统版本、App 版本、复现步骤和发生时间。</p>
+<p>公开问题和建议也可以发到 <a href="https://github.com/oines/orbipin/issues">GitHub Issues</a>。任何人都能看到这些内容。请先遮住截图中的个人信息，不要发送接入指令、私密链接、密钥、完整日志或订阅地址。</p>
+{{template "foot" .}}

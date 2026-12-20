@@ -37,6 +37,8 @@ func NewHosted(db *store.Postgres, apple AppleVerifier, revoke AppleRevoker, pus
 		Server: &Server{svc: &core.Service{PublicURL: base, APNs: push, Runtime: rt}, mux: http.NewServeMux()},
 		db:     db, apple: apple, revoke: revoke, accounts: make(map[string]*Server), wake: make(chan string, 256),
 	}
+	h.mux.HandleFunc("GET /privacy", publicPage("privacy", "隐私政策", "Privacy Policy"))
+	h.mux.HandleFunc("GET /support", publicPage("support", "使用帮助", "Support"))
 	h.mux.HandleFunc("GET /api/v1/health", h.handleHealth)
 	h.mux.HandleFunc("GET /skill.md", h.handleSkill)
 	h.mux.HandleFunc("GET /SKILL.md", h.handleSkill)

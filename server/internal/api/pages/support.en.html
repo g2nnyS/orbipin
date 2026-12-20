@@ -1,0 +1,39 @@
+{{template "head" .}}
+<h2>Create your first card</h2>
+<ol>
+  <li>Sign in with Apple. Use the same Apple Account on other devices to see your cards there.</li>
+  <li>Go to Settings → Agents → Connect an Agent. Enter a name and send the connection prompt to a trusted Agent that can open links and make HTTP requests.</li>
+  <li>Describe what you want. Try “Make me a 25-minute focus timer card.”</li>
+  <li>Check the card in OrbiPin. Touch and hold an empty area of your iPhone Home Screen, add OrbiPin from the widget gallery, then edit the widget to choose your card.</li>
+</ol>
+
+<h2>Common questions</h2>
+<details>
+  <summary>Why hasn’t my widget updated?</summary>
+  <p>Open OrbiPin to check the card. If the app is also out of date, check Settings → Run history and make sure the automation is enabled. If only the widget is stale, check which card it displays. The system schedules widget refreshes.</p>
+</details>
+<details>
+  <summary>Why don’t I see the Dynamic Island?</summary>
+  <p>Check that your iPhone supports the Dynamic Island and allows Live Activities for OrbiPin. Make sure your card includes a Live Activity and its start time has arrived. Live Activities can also appear on the Lock Screen. Network conditions and system scheduling affect timing.</p>
+</details>
+<details>
+  <summary>What if I shared my connection prompt by mistake?</summary>
+  <p>Immediately revoke the Agent in Settings → Agents. Check the automations it created or changed, disable suspicious programs and review credential grants. If an external key was exposed, replace it with the service that issued it.</p>
+</details>
+<details>
+  <summary>How do I restore a card or stop updates?</summary>
+  <p>Restore hidden cards in Settings → Removed cards. Removing a card hides it. To stop its automation, disable the program in Settings → Automations.</p>
+</details>
+<details>
+  <summary>What are the automation limits?</summary>
+  <p>Each account supports 10 programs, 5 scheduled rules and 32 queued or running jobs. Fixed intervals start at 5 minutes. Each program can have 8 triggers and 128 state entries totaling up to 1 MiB. Each account can store 128 display records, including history. Ask your Agent to update existing cards to avoid duplicates.</p>
+</details>
+<details>
+  <summary>How do I delete my account?</summary>
+  <p>Go to Settings → Delete Account and confirm with the same Apple Account. Deletion is permanent. To leave just one device, choose Sign Out. <a href="/privacy?lang=en#delete">See what gets deleted</a>.</p>
+</details>
+
+<h2 id="feedback">Contact the developer</h2>
+<p>During beta testing, open TestFlight, select OrbiPin and choose Send Beta Feedback. Include your system and app versions, steps to reproduce the issue and when it happened.</p>
+<p>For public questions and suggestions, use <a href="https://github.com/oines/orbipin/issues">GitHub Issues</a>. Anyone can read these posts. Redact personal details in screenshots and never send connection prompts, private links, credentials, full logs or subscription URLs.</p>
+{{template "foot" .}}

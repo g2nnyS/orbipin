@@ -1,0 +1,31 @@
+{{template "head" .}}
+<time datetime="2026-12-20">Updated December 20, 2026</time>
+<p>OrbiPin runs your automations on a server and syncs cards across devices on your account. This policy covers the OrbiPin apps, widgets and hosted service.</p>
+
+<h2>Sign-in and device sync</h2>
+<p>When you sign in with Apple, we verify Apple’s credentials and store a hash of your account identifier to retrieve your workspace. OrbiPin does not need your Apple Account password.</p>
+<p>To identify your devices and sync cards, we store device names, models, system versions, supported features, recent connection times and push tokens. The device stores session credentials in Keychain and may cache cards and images.</p>
+
+<h2>Cards and automations</h2>
+<p>We store card content, display preferences, scripts and their versions, schedules, program state and permissions. Scripts may save data returned by other services. Button parameters, webhook requests and run logs may also contain information you provide.</p>
+<p>We encrypt external API keys saved in Settings → Credentials. With your approval, the server can attach a key to HTTPS requests from a specific program version to an approved domain. This protection does not cover secrets pasted into scripts, cards or subscription URLs.</p>
+
+<h2>Who receives data</h2>
+<p><strong>Agents you connect.</strong> A connection prompt contains a private link. Anyone with the link can view and change cards and scripts in your workspace and read run history. Share it only with an Agent you trust. Its provider’s privacy policy applies to information you share with it.</p>
+<p><strong>External services.</strong> Scripts can send data to permitted services. When a device loads a remote image, the image host may receive its IP address and the request path. Check the script and destination before granting access.</p>
+<p><strong>Cloudflare.</strong> Our traffic passes through Cloudflare. Your device’s encrypted connection ends at Cloudflare, which can process IP addresses, paths, headers and content, including private links and authorization data. Requests continue to our server over HTTPS.</p>
+<p><strong>Apple.</strong> To update widgets and Live Activities, Apple Push Notification service (APNs) receives push tokens and payloads. Live Activities may include card titles and display data. Avoid placing sensitive content on your Lock Screen.</p>
+
+<h2>Diagnostics, metrics and retention</h2>
+<p>To troubleshoot the service, we log timestamps, request IDs, route types, response codes, durations and associated job IDs. These logs rotate with system logs. We usually keep completed jobs and run history for about three days. High-volume records may expire sooner. Button jobs may be kept for about 30 days to prevent duplicate actions. Pending work, unresolved external writes and active push receipts may remain longer.</p>
+<p>We use existing records to count first cards, job outcomes and push attempts so we can improve the product and its reliability. Daily reports omit user identifiers, card content, scripts and links. We normally keep them for 30 days. OrbiPin does not integrate ad tracking or third-party behavioral analytics SDKs.</p>
+<p>During beta testing, Apple shares usage information, crash reports and submitted feedback with the developer through TestFlight. These can include contact information, device details and screenshots. We use them to investigate issues. See <a href="https://www.apple.com/legal/privacy/data/en/test-flight/">TestFlight &amp; Privacy</a>.</p>
+
+<h2 id="delete">Control access and delete your account</h2>
+<p>In Settings, you can revoke an Agent, remove a device or delete credentials. Existing automations keep running after you revoke an Agent. Removing a card hides it. To stop processing, disable or delete the program in Automations.</p>
+<p>To <strong>delete your account</strong>, open Settings → Delete Account in OrbiPin. Confirm with the same Apple Account. The server deletes your workspace, cards, automations, credentials and associated records. Devices and Agents lose access. You can also review Sign in with Apple in your Apple Account settings.</p>
+<p>Offline devices may temporarily retain cached content. Previously generated aggregate reports stay unchanged. System logs and existing backups expire as they rotate. External services manage information they already received. Apple and GitHub separately manage TestFlight feedback and public posts.</p>
+
+<h2>Privacy questions</h2>
+<p>Use our <a href="/support?lang=en#feedback">feedback channels</a> to contact the OrbiPin developer. Keep personal details, credentials and private links out of public discussions.</p>
+{{template "foot" .}}
