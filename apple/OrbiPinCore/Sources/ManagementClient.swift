@@ -49,7 +49,10 @@ extension ManagementClient {
 
     public func createAgent(name: String) async throws -> String {
         struct Response: Decodable { let prompt: String }
-        let response: Response = try await post("tokens", body: JSONEncoder().encode(["name": name]))
+        var req = try request("POST", "tokens", body: JSONEncoder().encode(["name": name]))
+        let language = Locale.current.language.languageCode?.identifier == "zh" ? "zh-Hans" : "en"
+        req.setValue(language, forHTTPHeaderField: "Accept-Language")
+        let response = try await http.send(req, as: Response.self, expecting: [201])
         return response.prompt
     }
 

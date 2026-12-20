@@ -50,7 +50,8 @@ func TestPrivateSkillAndRevocation(t *testing.T) {
 	created := e.mustStatus(201, "POST", "/api/v1/tokens", testAdminToken, map[string]string{"name": "旅行助手"})
 	key := created["token"].(string)
 	path := "/s/" + key + "/SKILL.md"
-	if !strings.HasSuffix(created["prompt"].(string), e.httpSrv.URL+path) {
+	if !strings.HasPrefix(created["prompt"].(string), "Install this private OrbiPin Skill") ||
+		!strings.HasSuffix(created["prompt"].(string), e.httpSrv.URL+path) {
 		t.Fatal("invalid installation prompt")
 	}
 	resp, err := http.Get(e.httpSrv.URL + path)
