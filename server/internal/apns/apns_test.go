@@ -123,15 +123,20 @@ func TestLiveActivityPayloads(t *testing.T) {
 	}
 }
 
-type failedTransport struct{}
+type failedTransport struct{ observed *string }
 
-func (failedTransport) RoundTrip(*http.Request) (*http.Response, error) {
+func (f failedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	*f.observed = req.Header.Get("apns-id")
 	return nil, errors.New("connection lost")
 }
 func TestAPNsErrorDoesNotExposePushRoute(t *testing.T) {
-	c := &Client{http: &http.Client{Transport: failedTransport{}}}
+	var id string
+	c := &Client{http: &http.Client{Transport: failedTransport{observed: &id}}}
 	const route = "not-public"
-	_, _, err := c.post(t.Context(), route, nil, SendOptions{}, "")
+	_, _, err := c.post(t.Context(), route, nil, SendOptions{NotificationID: "test-id"}, "")
+	if id != "test-id" {
+		t.Fatal("missing APNs ID")
+	}
 	if err == nil || strings.Contains(err.Error(), route) {
 		t.Fatal("push token leaked in transport error")
 	}

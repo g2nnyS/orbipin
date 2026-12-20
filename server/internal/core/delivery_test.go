@@ -20,8 +20,9 @@ type pushCall struct {
 }
 
 type fakePush struct {
-	calls   []pushCall
-	respond func(context.Context, int) error
+	lastNotificationID string
+	calls              []pushCall
+	respond            func(context.Context, int) error
 }
 
 func (*fakePush) Configured() bool          { return true }
@@ -29,6 +30,7 @@ func (*fakePush) WidgetTopic() string       { return "widgets.test" }
 func (*fakePush) LiveActivityTopic() string { return "live.test" }
 
 func (f *fakePush) Send(ctx context.Context, token string, payload []byte, opts apns.SendOptions) error {
+	f.lastNotificationID = opts.NotificationID
 	call := pushCall{phase: opts.PushType, token: token}
 	if opts.PushType == "liveactivity" {
 		var envelope struct {
@@ -380,5 +382,22 @@ func TestPauseAndResumeStartFreshActivityCycles(t *testing.T) {
 	want := []string{"start:device-token", "end:first-token", "start:device-token", "end:second-token", "start:device-token"}
 	if !slices.Equal(transitions, want) {
 		t.Fatalf("sent %v, want %v", transitions, want)
+	}
+}
+
+func TestAPNsIDOnDeliveryEvent(t *testing.T) {
+	s, push, _ := deliveryFixture(t, "live_activity_start")
+	publishLive(t, s)
+	s.delivery.drain(t.Context())
+	events, err := s.Store.ListEvents(model.EventFilter{Type: "delivery"})
+	if err != nil || len(events) != 1 {
+		t.Fatalf("expected one push event: %d %v", len(events), err)
+	}
+	var data map[string]any
+	if err = json.Unmarshal(events[0].Data, &data); err != nil {
+		t.Fatal(err)
+	}
+	if len(push.lastNotificationID) != 36 || data["apnsId"] != push.lastNotificationID || data["token"] != nil {
+		t.Fatal("missing or invalid APNs correlation")
 	}
 }

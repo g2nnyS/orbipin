@@ -128,9 +128,10 @@ func signJWT(teamID, keyID string, key *ecdsa.PrivateKey, now time.Time) (string
 
 // SendOptions controls APNs headers.
 type SendOptions struct {
-	PushType string
-	Topic    string
-	Priority string
+	NotificationID string
+	PushType       string
+	Topic          string
+	Priority       string
 }
 
 // Send posts one notification to APNs. It returns the APNs response status.
@@ -175,6 +176,9 @@ func (c *Client) post(ctx context.Context, deviceToken string, payload []byte, o
 		return 0, "", errors.New("invalid APNs request")
 	}
 	req.Header.Set("authorization", "bearer "+bearer)
+	if opts.NotificationID != "" {
+		req.Header.Set("apns-id", opts.NotificationID)
+	}
 	req.Header.Set("apns-topic", opts.Topic)
 	req.Header.Set("apns-push-type", opts.PushType)
 	if opts.Priority != "" {

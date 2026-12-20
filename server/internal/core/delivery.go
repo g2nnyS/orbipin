@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/orbipin/orbipin/server/internal/apns"
 	"github.com/orbipin/orbipin/server/internal/model"
 	"github.com/orbipin/orbipin/server/internal/store"
@@ -188,6 +189,9 @@ func (d *dispatcher) deliver(ctx context.Context, deviceID string, sf *model.Sur
 	status, msg, level := "skipped", "APNs not configured", "info"
 	var sendErr error
 	if d.push.Configured() {
+		// A provider-assigned APNs ID correlates this attempt without logging
+		// the device token or request URL.
+		opts.NotificationID = uuid.NewString()
 		req, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 		if sendErr = d.push.Send(req, token, payload, opts); sendErr != nil {
@@ -203,6 +207,9 @@ func (d *dispatcher) deliver(ctx context.Context, deviceID string, sf *model.Sur
 	// actually read, so consumers can match the exact surface revision.
 	data := map[string]any{"kind": kind, "status": status, "payloadBytes": len(payload),
 		"version": sf.Version, "cycle": sf.Cycle}
+	if opts.NotificationID != "" {
+		data["apnsId"] = opts.NotificationID
+	}
 	if msg != "" {
 		data["error"] = msg
 	}
