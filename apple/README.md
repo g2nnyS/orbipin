@@ -77,10 +77,31 @@ App、小组件和实时活动按钮都以原始 `surfaceId` 和 `actionId` 提�
 1. 在 Identifiers 为 `com.orbipin.app` 启用 Sign in with Apple、App Groups 和 Push Notifications。为 `com.orbipin.app.widgets` 启用 App Groups 和 Push Notifications，两个目标都关联 `group.com.orbipin.app`。
 2. 如果也签发 Mac 版，把 `com.orbipin.mac` 的 Sign in with Apple 与 iOS 主 App 分组，确保同一账号对应相同身份。Mac 和 `com.orbipin.mac.widgets` 也加入同一 App Group。仅 iOS 目标参与下述发布。
 3. 在 App Store Connect 创建与主 App 匹配的应用记录。配置服务端允许的 Apple 客户端 ID、Sign in with Apple 撤销凭据与 APNs 生产凭据。TestFlight 走生产推送。登录授权密钥和推送密钥均留在服务端。
-4. 在 Apple Developer 为 iOS 主 App 和小组件分别创建 App Store Connect 分发描述文件，使用同一张 Apple Distribution 证书。用钥匙串访问导出包含私钥、受密码保护的 `.p12` 文件。更改能力或轮换证书后需重新生成描述文件。
+4. 本机发布时，在 Xcode → Settings → Accounts 登录有分发权限的团队账号。GitHub Actions 使用下文的手动签名流程。
 5. 在真机验证首次登录、另一台设备登录、移除设备、注销、重新登录、删除账号，并在实际锁屏与桌面检查活动和推送。模拟器构建和单元测试无法替代这些验证。
 
-## 手动发布 iOS
+## 发布到 TestFlight
+
+请先在 App Store Connect 核对最新构建号。1.0 (1) 已经用于内部测试，同一版本请使用新的构建号。[内测专用包](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/)只能分配给内部测试组。要邀请外部用户或提交 App Review，需重新上传一个普通 TestFlight 构建，不能把内测包直接转为正式版。
+
+第一次上传使用 iOS 26.2 SDK，Apple 已给出升级提醒。按 [Apple 提交要求](https://developer.apple.com/app-store/submitting/)，2027 年 4 月起上传的 iOS 构建需要 iOS 27 或更新的 SDK。请在此之前升级本机和 CI 使用的 Xcode，用 `xcrun --sdk iphoneos --show-sdk-version` 核对。最低支持系统仍为 iOS 17。
+
+### 本机自动签名
+
+在仓库根目录运行[本机发布脚本](scripts/local_release.py)。脚本使用已登录的 Xcode 账号，团队 ID 也可通过 `--team-id` 指定。
+
+```sh
+export ORBIPIN_APPLE_TEAM_ID='<你的开发团队 ID>'
+python3 -B apple/scripts/local_release.py 1.0 2 --upload
+```
+
+`--upload` 会在归档后上传内测专用包及调试符号。省略该参数只生成本机归档。前两个参数分别是版本号和构建号。脚本不会自动改号，并校验主 App、小组件的标识、版本和 dSYM。归档与调试符号留在 `~/Library/Developer/Xcode/Archives/日期/`，可通过 Xcode → Window → Organizer 找到。
+
+脚本拒绝覆盖已有归档，并检查本机其他日期的同版本、同构建号记录。其他机器和 CI 上的上传记录仍以 App Store Connect 为准。若已经归档或上传中断，先查 Apple 的处理状态。确认未收到时，可从 Organizer 选择对应归档，用 TestFlight Internal Only 重试。
+
+### GitHub Actions 手动签名
+
+为 iOS 主 App 和小组件分别创建 App Store Connect 分发描述文件，使用同一张 Apple Distribution 证书。用钥匙串访问导出包含私钥、受密码保护的 `.p12` 文件。更改能力或轮换证书后需重新生成描述文件。
 
 [发布工作流](../.github/workflows/apple-release.yml)只接受 `main` 上的手动触发。在 GitHub 的 Settings → Environments 创建 `testflight` 和 `appstore`，两者都只允许 `main` 分支，`appstore` 设置必选审核人。独立开发者自己审核时保留自审。合入前特别检查工作流、Xcode 工程和构建脚本的修改。
 
@@ -98,14 +119,24 @@ App、小组件和实时活动按钮都以原始 `surfaceId` 和 `actionId` 提�
 
 在本机用 `base64 < "$FILE" | gh secret set ASC_KEY_P8_BASE64 --env testflight` 可直接从文件写入对应环境。替换文件、名称和环境即可录入其他 Base64 凭据。不要把私钥、证书、令牌、签名包放进仓库、工作流输入或公开制品。
 
-### TestFlight
+在 Actions → iOS release → Run workflow 选择 `main`，输入版本号、构建号，并选择发布目标。
 
-在 Actions → iOS release → Run workflow 选择 `main` 和 `testflight`，填写版本号和未使用的构建号，例如 `1.0`、`42`。工作流使用仓库中的 Xcode 工程，在一次性 macOS Runner 的临时钥匙串导入签名身份，归档主 App 及小组件，直接[上传 App Store Connect](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/)。工作流不会把签名包作为 GitHub 制品上传。Apple 处理完成后，在 App Store Connect 配置测试组、出口合规和外部测试审核。
+| 目标 | 操作 |
+| --- | --- |
+| `internal`（默认） | 上传内测专用包，仅限内部 TestFlight 测试组 |
+| `testflight` | 上传可供内测、外测或后续提审的包。此步骤不自动邀请用户或提审 |
+| `appstore` | 选择已上传、可提审且完成测试的同一构建，提交 App Review |
+
+两个上传选项都使用 `testflight` 环境。在一次性 macOS Runner 的临时钥匙串中导入签名身份，归档主 App 和小组件，直接[上传 App Store Connect](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/)。签名包不发布为 GitHub 制品。Apple 处理完成后，在 App Store Connect 配置测试组、出口合规和外部测试审核。
 
 ### 正式提审
 
-在 App Store Connect 准备同版本的 iOS 页面、截图、隐私政策、隐私申报和审核信息，将发布方式设为手动。仓库的 `PrivacyInfo.xcprivacy` 声明本地偏好访问原因。实际收集的数据及用途需按上线配置在 App Store Connect 填写。
+在 App Store Connect 准备对应版本的页面、截图、[隐私政策](https://orbipin.oines.dev/privacy)、[支持页面](https://orbipin.oines.dev/support)和审核信息，将发布方式设为手动。选择 `appstore` 后，审批通过才会按 Bundle ID、iOS 平台、版本号和构建号查找有效、未过期且[可正式送审的构建](https://developer.apple.com/documentation/appstoreconnectapi/buildaudiencetype)。脚本只将目标版本加入新建的[审核提交](https://developer.apple.com/documentation/appstoreconnectapi/review-submissions)，不会重打包或替换已选的其他构建。若提交中断，先检查审核草稿。通过审核后手动发布。
 
-在同一工作流选择 `appstore`，输入测试通过的版本号和构建号。审批后，脚本按 Bundle ID、iOS 平台、版本号、构建号定位已通过处理且未过期的构建。它仅将这个版本加入新建的[审核提交](https://developer.apple.com/documentation/appstoreconnectapi/review-submissions)，不会重新打包，也不会覆盖已选的其他构建。若提交中断，先检查 App Store Connect 中的草稿，避免重复创建。通过审核后由你手动发布。
+### 隐私与加密
 
-发布工具的离线测试可在 `apple/` 下执行 `python3 -B -m unittest discover -s scripts`，无需 Apple 凭据。
+[隐私清单](OrbiPinShared/PrivacyInfo.xcprivacy)声明使用 UserDefaults 的原因，并列出与账号关联的数据。用户 ID 和产品交互用于 App 功能与分析，设备 ID、其他用户内容和其他诊断数据用于 App 功能。当前未声明跨应用跟踪。发布前还需按实际服务和第三方 SDK 在 App Store Connect 核对[隐私申报](https://developer.apple.com/app-store/app-privacy-details/)。
+
+iOS App 仅使用系统提供的加密功能，`ITSAppUsesNonExemptEncryption` 设为 `false`。引入其他加密实现前请重新核对 [Apple 加密文档要求](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/)。
+
+发布工具的离线测试可在仓库根目录执行 `python3 -B -m unittest discover -s apple/scripts`，无需 Apple 凭据。
