@@ -41,10 +41,18 @@ func ParseTime(s string) (int64, error) {
 // Permissions ---------------------------------------------------------------
 
 type Permissions struct {
-	HTTP     []string `json:"http"`
-	State    bool     `json:"state"`
-	Surfaces bool     `json:"surfaces"`
-	Secrets  []string `json:"secrets"`
+	HTTP          []string `json:"http"`
+	State         bool     `json:"state"`
+	Surfaces      bool     `json:"surfaces"`
+	Notifications bool     `json:"notifications"`
+	Secrets       []string `json:"secrets"`
+}
+
+// Notification describes an alert staged by a program for this invocation.
+type Notification struct {
+	Key   string `json:"key"`
+	Title string `json:"title"`
+	Body  string `json:"body"`
 }
 
 func DefaultPermissions() Permissions {
@@ -53,10 +61,11 @@ func DefaultPermissions() Permissions {
 
 func (p *Permissions) UnmarshalJSON(b []byte) error {
 	type alias struct {
-		HTTP     []string `json:"http"`
-		State    *bool    `json:"state"`
-		Surfaces *bool    `json:"surfaces"`
-		Secrets  []string `json:"secrets"`
+		HTTP          []string `json:"http"`
+		State         *bool    `json:"state"`
+		Surfaces      *bool    `json:"surfaces"`
+		Notifications bool     `json:"notifications"`
+		Secrets       []string `json:"secrets"`
 	}
 	var a alias
 	if err := json.Unmarshal(b, &a); err != nil {
@@ -66,6 +75,7 @@ func (p *Permissions) UnmarshalJSON(b []byte) error {
 	p.Secrets = normalizeTrimmed(a.Secrets, false)
 	p.State = true
 	p.Surfaces = true
+	p.Notifications = a.Notifications
 	if a.State != nil {
 		p.State = *a.State
 	}
