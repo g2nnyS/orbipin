@@ -21,6 +21,39 @@ type EnqueueJobData struct {
 
 // EnqueueJob inserts a job unless its idempotency key already exists.
 func (s *Store) EnqueueJob(d EnqueueJobData) (string, bool, error) {
+	return enqueueJob(s.db, d)
+}
+
+// AdvanceSchedule claims exactly one scheduled slot and inserts its job in the
+// same transaction. A concurrently removed or disabled trigger cannot fire.
+func (s *Store) AdvanceSchedule(d EnqueueJobData, slot, next int64) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.Exec(`UPDATE triggers SET next_run_at = ?
+		WHERE id = ? AND program_id = ? AND next_run_at = ? AND enabled = 1
+		AND EXISTS (SELECT 1 FROM programs WHERE id = ? AND enabled = 1)`,
+		next, d.TriggerID, d.ProgramID, slot, d.ProgramID)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil || n == 0 {
+		return err
+	}
+	if _, _, err := enqueueJob(tx, d); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+type jobWriter interface {
+	Exec(query string, args ...any) (sql.Result, error)
+	QueryRow(query string, args ...any) *sql.Row
+}
+
+func enqueueJob(db jobWriter, d EnqueueJobData) (string, bool, error) {
 	now := model.NowMs()
 	if d.MaxAttempts <= 0 {
 		d.MaxAttempts = 3
@@ -33,17 +66,21 @@ func (s *Store) EnqueueJob(d EnqueueJobData) (string, bool, error) {
 	if d.ExpiresAtMs != nil {
 		expires = *d.ExpiresAtMs
 	}
-	res, err := s.db.Exec(`INSERT OR IGNORE INTO jobs(id, program_id, trigger_id, kind, payload, idempotency_key, run_at, expires_at, status, attempts, max_attempts, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?)`,
+	res, err := db.Exec(`INSERT INTO jobs(id, program_id, trigger_id, kind, payload, idempotency_key, run_at, expires_at, status, attempts, max_attempts, created_at, updated_at)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?) ON CONFLICT(idempotency_key) DO NOTHING`,
 		id, d.ProgramID, d.TriggerID, d.Kind, string(d.Payload), d.IdempotencyKey, d.RunAtMs, expires, d.MaxAttempts, now, now)
 	if err != nil {
 		return "", false, err
 	}
-	n, _ := res.RowsAffected()
+	n, err := res.RowsAffected()
+	if err != nil {
+		return "", false, err
+	}
 	if n == 1 {
 		return id, true, nil
 	}
 	var existing string
-	if err := s.db.QueryRow(`SELECT id FROM jobs WHERE idempotency_key = ?`, d.IdempotencyKey).Scan(&existing); err != nil {
+	if err := db.QueryRow(`SELECT id FROM jobs WHERE idempotency_key = ?`, d.IdempotencyKey).Scan(&existing); err != nil {
 		return "", false, err
 	}
 	return existing, false, nil
@@ -85,10 +122,21 @@ func (s *Store) ClaimDueJobs(nowMs int64, leaseMs int64, limit int) ([]model.Job
 		return nil, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.Query(`SELECT id, program_id, trigger_id, kind, payload, idempotency_key, run_at, expires_at, status, attempts, max_attempts, lease_until, last_error
+	// Take one due job per idle program. A lease protects the whole program
+	// while JavaScript awaits a network call. rowid settles ties at the same
+	// millisecond in stable insertion order. Expired leases recover first.
+	rows, err := tx.Query(`WITH due AS (
+		SELECT rowid AS seq, program_id, run_at,
+			ROW_NUMBER() OVER (PARTITION BY program_id ORDER BY status = 'running' DESC, run_at, rowid) AS priority
 		FROM jobs
-		WHERE (status = 'pending' AND run_at <= ?) OR (status = 'running' AND lease_until IS NOT NULL AND lease_until <= ?)
-		ORDER BY run_at ASC LIMIT ?`, nowMs, nowMs, limit)
+		WHERE (status = 'pending' AND run_at <= ?) OR (status = 'running' AND lease_until <= ?)
+	)
+	SELECT id, program_id, trigger_id, kind, payload, idempotency_key, run_at, expires_at, status, attempts, max_attempts, lease_until, last_error
+	FROM jobs WHERE rowid IN (SELECT seq FROM due WHERE priority = 1 AND NOT EXISTS (
+		SELECT 1 FROM jobs busy WHERE busy.program_id = due.program_id
+		AND busy.status = 'running' AND busy.lease_until > ?
+	)
+	ORDER BY run_at, seq LIMIT ?) ORDER BY run_at, rowid`, nowMs, nowMs, nowMs, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -118,24 +166,4 @@ func (s *Store) ClaimDueJobs(nowMs int64, leaseMs int64, limit int) ([]model.Job
 		return nil, err
 	}
 	return jobs, nil
-}
-
-func (s *Store) MarkJobDone(id string) error {
-	_, err := s.db.Exec(`UPDATE jobs SET status = 'done', lease_until = NULL, updated_at = ? WHERE id = ?`, model.NowMs(), id)
-	return err
-}
-
-func (s *Store) MarkJobRetry(id string, nextRunAtMs int64, errMsg string) error {
-	_, err := s.db.Exec(`UPDATE jobs SET status = 'pending', run_at = ?, lease_until = NULL, last_error = ?, updated_at = ? WHERE id = ?`, nextRunAtMs, errMsg, model.NowMs(), id)
-	return err
-}
-
-func (s *Store) MarkJobFailed(id string, errMsg string) error {
-	_, err := s.db.Exec(`UPDATE jobs SET status = 'failed', lease_until = NULL, last_error = ?, updated_at = ? WHERE id = ?`, errMsg, model.NowMs(), id)
-	return err
-}
-
-func (s *Store) MarkJobSkipped(id string, reason string) error {
-	_, err := s.db.Exec(`UPDATE jobs SET status = 'skipped', lease_until = NULL, last_error = ?, updated_at = ? WHERE id = ?`, reason, model.NowMs(), id)
-	return err
 }

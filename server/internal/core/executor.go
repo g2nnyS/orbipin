@@ -1,0 +1,169 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/orbipin/orbipin/server/internal/model"
+	"github.com/orbipin/orbipin/server/internal/runtime"
+	"github.com/orbipin/orbipin/server/internal/store"
+)
+
+type executionStore interface {
+	LoadExecution(model.Job) (store.ExecutionProgram, error)
+	CommitExecution(model.Job, string, store.StateChanges, []store.SurfaceChange) error
+	FailAttempt(model.Job, int64, string) error
+	SkipAttempt(model.Job, string) error
+}
+
+type scriptRunner interface {
+	Run(context.Context, runtime.RunSpec, runtime.Host) error
+}
+
+type executor struct {
+	jobs          executionStore
+	runner        scriptRunner
+	newHost       func(model.Job, store.ExecutionProgram) *programHost
+	afterSurfaces func([]store.SurfaceChange)
+	record        func(model.Event) model.Event
+	now           func() int64
+	timeout       time.Duration
+}
+
+func (s *Service) runTimeout() time.Duration {
+	ms := s.Runtime.TimeoutMs
+	if ms <= 0 {
+		ms = runtime.DefaultTimeoutMs
+	}
+	return time.Duration(ms) * time.Millisecond
+}
+
+// ExecuteJob is also used by tooling to execute a single claimed attempt.
+func (s *Service) ExecuteJob(ctx context.Context, job model.Job) error {
+	e := executor{
+		jobs: s.Store, runner: s.Runtime, newHost: s.newProgramHost,
+		afterSurfaces: s.afterSurfaces, record: s.recordEvent, now: s.now, timeout: s.runTimeout(),
+	}
+	err := e.execute(ctx, job)
+	// A newer lease or deletion already settled this attempt's ownership.
+	if errors.Is(err, store.ErrAttemptSuperseded) {
+		return nil
+	}
+	return err
+}
+
+func (e executor) execute(ctx context.Context, job model.Job) error {
+	now := e.now()
+	program, err := e.jobs.LoadExecution(job)
+	if err != nil {
+		return e.handleError(job, err, errors.Is(err, store.ErrExternalWritePending), 0)
+	}
+	if job.ExpiresAtMs != nil && now >= *job.ExpiresAtMs {
+		return e.skip(job, "expired")
+	}
+	input, err := jobInput(job, now)
+	if err != nil {
+		return e.handleError(job, err, false, 0)
+	}
+
+	host := e.newHost(job, program)
+	start := time.Now()
+	runCtx, cancel := context.WithTimeout(ctx, e.timeout)
+	defer cancel()
+	err = e.runner.Run(runCtx, runtime.RunSpec{
+		ProgramID: job.ProgramID, VersionID: program.VersionID, Source: program.Source, Hook: "run", Input: input,
+	}, host)
+	duration := time.Since(start).Milliseconds()
+	if err != nil {
+		return e.handleError(job, err, host.externalWrite, duration)
+	}
+
+	changes := host.surfaces.Changes()
+	if err := e.jobs.CommitExecution(job, program.VersionID, host.changes, changes); err != nil {
+		return e.handleError(job, err, host.externalWrite, duration)
+	}
+	e.afterSurfaces(changes)
+	e.record(model.Event{
+		Type: "program.run", Level: "info", ProgramID: &job.ProgramID, Message: "completed",
+		Data: mustJSON(map[string]any{"jobId": job.ID, "kind": job.Kind, "attempt": job.Attempts, "durationMs": duration}),
+	})
+	return nil
+}
+
+// The persisted scheduled job is an envelope, not user input. Keep its timing
+// rules out of event.payload so a periodic tick cannot overwrite app config.
+func jobInput(job model.Job, now int64) (map[string]any, error) {
+	trigger := map[string]any{"kind": job.Kind, "id": "", "config": map[string]any{}}
+	if job.TriggerID != nil {
+		trigger["id"] = *job.TriggerID
+	}
+	payload := map[string]any{}
+	if len(job.Payload) > 0 {
+		if err := json.Unmarshal(job.Payload, &payload); err != nil {
+			return nil, err
+		}
+	}
+	if job.Kind == "trigger" {
+		if id, ok := payload["triggerId"].(string); ok {
+			trigger["id"] = id
+		}
+		if kind, ok := payload["kind"].(string); ok {
+			trigger["kind"] = kind
+		}
+		if config, ok := payload["config"].(map[string]any); ok {
+			trigger["config"] = config
+		}
+		payload = map[string]any{"scheduledAtMs": payload["scheduledAtMs"]}
+	}
+	return map[string]any{
+		"trigger": trigger,
+		"event":   map[string]any{"id": job.ID, "type": job.Kind, "payload": payload},
+		"jobId":   job.ID, "now": model.FormatMs(now),
+	}, nil
+}
+
+func (e executor) skip(job model.Job, reason string) error {
+	if err := e.jobs.SkipAttempt(job, reason); err != nil {
+		return err
+	}
+	e.record(model.Event{
+		Type: "job.skipped", Level: "info", ProgramID: &job.ProgramID,
+		Message: reason, Data: mustJSON(map[string]any{"jobId": job.ID}),
+	})
+	return nil
+}
+
+func (e executor) handleError(job model.Job, cause error, externalWrite bool, duration int64) error {
+	if errors.Is(cause, store.ErrAttemptSuperseded) {
+		return cause
+	}
+	if errors.Is(cause, store.ErrProgramDisabled) && !externalWrite {
+		return e.skip(job, "program disabled")
+	}
+
+	reason := strings.TrimSpace(cause.Error())
+	if externalWrite {
+		reason = "external write may have succeeded, automatic retry disabled: " + reason
+	}
+	if len(reason) > 2000 {
+		reason = reason[:2000]
+	}
+	data := map[string]any{"jobId": job.ID, "attempt": job.Attempts, "durationMs": duration, "error": reason}
+	event := model.Event{Type: "program.failed", Level: "error", ProgramID: &job.ProgramID, Message: "run failed"}
+	var nextRun int64
+	if !externalWrite && job.Attempts < job.MaxAttempts {
+		backoff := min(int64(30_000), int64(1000)<<min(5, max(0, job.Attempts-1)))
+		nextRun = e.now() + backoff
+		data["retryInMs"] = backoff
+		event.Type, event.Level, event.Message = "program.run", "warn", "retry scheduled"
+	}
+	if err := e.jobs.FailAttempt(job, nextRun, reason); err != nil {
+		return err
+	}
+	event.Data = mustJSON(data)
+	e.record(event)
+	return nil
+}

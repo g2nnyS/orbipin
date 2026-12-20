@@ -1,0 +1,82 @@
+package store
+
+import (
+	"database/sql"
+	"encoding/json"
+	"strings"
+
+	"github.com/orbipin/orbipin/server/internal/model"
+)
+
+func (s *Store) InsertEvent(e *model.Event) error {
+	if e.ID == "" {
+		e.ID = NewID("evt")
+	}
+	now := model.NowMs()
+	e.CreatedAt = model.FormatMs(now)
+	if len(e.Data) == 0 {
+		e.Data = json.RawMessage(`{}`)
+	}
+	if e.Level == "" {
+		e.Level = "info"
+	}
+	_, err := s.db.Exec(`INSERT INTO events(id, type, level, program_id, surface_id, device_id, message, data, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		e.ID, e.Type, e.Level, e.ProgramID, e.SurfaceID, e.DeviceID, e.Message, string(e.Data), now)
+	return err
+}
+
+func (s *Store) ListEvents(f model.EventFilter) ([]model.Event, error) {
+	if f.Limit <= 0 || f.Limit > 500 {
+		f.Limit = 100
+	}
+	var where []string
+	var args []any
+	if f.Type != "" {
+		where = append(where, "type = ?")
+		args = append(args, f.Type)
+	}
+	if f.ProgramID != "" {
+		where = append(where, "program_id = ?")
+		args = append(args, f.ProgramID)
+	}
+	if f.SurfaceID != "" {
+		where = append(where, "surface_id = ?")
+		args = append(args, f.SurfaceID)
+	}
+	if f.BeforeID != "" {
+		var before int64
+		err := s.db.QueryRow(`SELECT created_at FROM events WHERE id = ?`, f.BeforeID).Scan(&before)
+		if err == nil {
+			where = append(where, "(created_at < ? OR (created_at = ? AND id < ?))")
+			args = append(args, before, before, f.BeforeID)
+		}
+	}
+	q := `SELECT id, type, level, program_id, surface_id, device_id, message, data, created_at FROM events`
+	if len(where) > 0 {
+		q += " WHERE " + strings.Join(where, " AND ")
+	}
+	q += " ORDER BY created_at DESC, id DESC LIMIT ?"
+	args = append(args, f.Limit)
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.Event{}
+	for rows.Next() {
+		var e model.Event
+		var pid, sid, did sql.NullString
+		var data string
+		var created int64
+		if err := rows.Scan(&e.ID, &e.Type, &e.Level, &pid, &sid, &did, &e.Message, &data, &created); err != nil {
+			return nil, err
+		}
+		e.ProgramID = nullStr(pid)
+		e.SurfaceID = nullStr(sid)
+		e.DeviceID = nullStr(did)
+		e.Data = json.RawMessage(data)
+		e.CreatedAt = model.FormatMs(created)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}

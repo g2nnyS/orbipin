@@ -72,6 +72,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go svc.Run(ctx)
+	go svc.RunDelivery(ctx)
 
 	httpServer := &http.Server{
 		Addr:              *addr,

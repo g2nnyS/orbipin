@@ -1,0 +1,144 @@
+package core
+
+import (
+	"errors"
+	"regexp"
+	"strings"
+
+	"github.com/orbipin/orbipin/server/internal/apperr"
+	"github.com/orbipin/orbipin/server/internal/model"
+	"github.com/orbipin/orbipin/server/internal/store"
+)
+
+const MaxSourceBytes = 64 * 1024
+
+var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,63}$`)
+var secretPattern = regexp.MustCompile(`^[A-Za-z0-9_]{1,64}$`)
+var hostPattern = regexp.MustCompile(`^\.?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$`)
+
+func validatePermissions(p model.Permissions) (model.Permissions, error) {
+	p = p.Normalize()
+	for _, h := range p.HTTP {
+		if h == "*" || !hostPattern.MatchString(h) {
+			return p, apperr.BadRequest("invalid_permissions", "invalid http host %q (use host or .suffix, wildcards and schemes are not allowed)", h)
+		}
+	}
+	for _, sec := range p.Secrets {
+		if !secretPattern.MatchString(sec) {
+			return p, apperr.BadRequest("invalid_permissions", "invalid secret name %q", sec)
+		}
+	}
+	return p, nil
+}
+
+// A patch omits fields it should leave alone. Both create and update run
+// supplied fields through the same validation and trigger normalization.
+func programPatch(in model.ProgramInput, now int64) (store.UpdateProgramData, error) {
+	data := store.UpdateProgramData{Enabled: in.Enabled, Source: in.Source, Name: in.Name}
+	if in.ExpectedUpdatedAt != nil {
+		ms, err := model.ParseTime(*in.ExpectedUpdatedAt)
+		if err != nil {
+			return data, apperr.BadRequest("invalid_timestamp", "expectedUpdatedAt must be an RFC 3339 timestamp")
+		}
+		data.ExpectedUpdatedAt = &ms
+	}
+	if in.Name != nil && !namePattern.MatchString(*in.Name) {
+		return data, apperr.BadRequest("invalid_name", "name must match [a-z0-9][a-z0-9-]{1,63}")
+	}
+	if in.Source != nil {
+		if strings.TrimSpace(*in.Source) == "" {
+			return data, apperr.BadRequest("invalid_source", "source cannot be empty")
+		}
+		if len(*in.Source) > MaxSourceBytes {
+			return data, apperr.BadRequest("invalid_source", "source exceeds %d bytes", MaxSourceBytes)
+		}
+	}
+	if in.Permissions != nil {
+		perms, err := validatePermissions(*in.Permissions)
+		if err != nil {
+			return data, err
+		}
+		data.Permissions = &perms
+	}
+	if in.Triggers != nil {
+		triggers, err := normalizeTriggers(*in.Triggers, now)
+		if err != nil {
+			return data, err
+		}
+		data.Triggers = &triggers
+	}
+	return data, nil
+}
+
+func (s *Service) CreateProgram(in model.ProgramInput) (*model.ProgramDetail, error) {
+	if in.Name == nil {
+		return nil, apperr.BadRequest("invalid_name", "name is required")
+	}
+	if in.Source == nil {
+		return nil, apperr.BadRequest("invalid_source", "source is required")
+	}
+	patch, err := programPatch(in, s.now())
+	if err != nil {
+		return nil, err
+	}
+	data := store.CreateProgramData{Name: *patch.Name, Source: *patch.Source, Permissions: model.DefaultPermissions(), Enabled: true}
+	if patch.Enabled != nil {
+		data.Enabled = *patch.Enabled
+	}
+	if patch.Permissions != nil {
+		data.Permissions = *patch.Permissions
+	}
+	if patch.Triggers != nil {
+		data.Triggers = *patch.Triggers
+	}
+	return s.programResult(s.Store.CreateProgram(data))
+}
+
+func (s *Service) UpdateProgram(id string, in model.ProgramInput) (*model.ProgramDetail, error) {
+	patch, err := programPatch(in, s.now())
+	if err != nil {
+		return nil, err
+	}
+	return s.programResult(s.Store.UpdateProgram(id, patch))
+}
+
+func (s *Service) programResult(detail *model.ProgramDetail, err error) (*model.ProgramDetail, error) {
+	if errors.Is(err, store.ErrProgramNotFound) {
+		return nil, apperr.NotFound("program_not_found", "program not found")
+	}
+	if errors.Is(err, store.ErrProgramChanged) {
+		return nil, apperr.Conflict("version_changed", "program was edited by another client")
+	}
+	if errors.Is(err, store.ErrNameTaken) {
+		return nil, apperr.Conflict("name_taken", "program name already exists")
+	}
+	if err != nil {
+		return nil, err
+	}
+	s.broadcastProgram(detail)
+	return detail, nil
+}
+
+func (s *Service) DeleteProgram(id string) error {
+	ended, err := s.Store.DeleteProgram(id)
+	if errors.Is(err, store.ErrProgramNotFound) {
+		return apperr.NotFound("program_not_found", "program not found")
+	}
+	if err != nil {
+		return err
+	}
+	for i := range ended {
+		sf := ended[i]
+		pid := id
+		s.recordEvent(model.Event{
+			Type: "surface.ended", Level: "info", ProgramID: &pid, SurfaceID: &sf.ID,
+			Message: sf.Title, Data: mustJSON(map[string]any{"version": sf.Version, "reason": "program_deleted"}),
+		})
+		if current, err := s.Store.PresentedSurface(sf.ID); err == nil && !current.Removed {
+			s.broadcastSurface(current, true)
+		}
+	}
+	s.cardsChanged()
+	s.Bus.Publish(map[string]any{"type": "program.deleted", "programId": id})
+	return nil
+}

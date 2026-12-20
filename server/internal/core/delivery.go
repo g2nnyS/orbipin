@@ -2,59 +2,17 @@ package core
 
 import (
 	"context"
+	"fmt"
+	"log"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/orbipin/orbipin/server/internal/apns"
 	"github.com/orbipin/orbipin/server/internal/model"
+	"github.com/orbipin/orbipin/server/internal/store"
 	"github.com/orbipin/orbipin/server/internal/view"
 )
-
-type deliveryResult struct {
-	Status string
-	Error  string
-	Bytes  int
-}
-
-func (s *Service) deliver(deviceID, surfaceID, kind, token string, payload []byte, opts apns.SendOptions) deliveryResult {
-	res := deliveryResult{Bytes: len(payload)}
-	if !s.APNs.Configured() {
-		res.Status = "skipped"
-		res.Error = "APNs not configured"
-	} else {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		if err := s.APNs.Send(ctx, token, payload, opts); err != nil {
-			res.Status = "failed"
-			res.Error = err.Error()
-		} else {
-			res.Status = "sent"
-		}
-	}
-	if err := s.Store.InsertDelivery(deviceID, surfaceID, kind, token, res.Status, res.Error, res.Bytes); err != nil {
-		// Delivery logging must never block the state transition.
-		_ = err
-	}
-	level := "info"
-	if res.Status == "failed" {
-		level = "warn"
-	}
-	data := map[string]any{"kind": kind, "status": res.Status, "payloadBytes": res.Bytes}
-	if res.Error != "" {
-		data["error"] = res.Error
-	}
-	var did, sid *string
-	if deviceID != "" {
-		did = &deviceID
-	}
-	if surfaceID != "" {
-		sid = &surfaceID
-	}
-	s.recordEvent(model.Event{
-		Type: "delivery", Level: level, DeviceID: did, SurfaceID: sid,
-		Message: kind + " " + res.Status, Data: mustJSON(data),
-	})
-	return res
-}
 
 func liveState(sf *model.Surface) apns.LiveActivityContentState {
 	viewRaw := sf.View
@@ -74,112 +32,181 @@ func liveAttrs(sf *model.Surface) apns.LiveActivityAttributes {
 	return apns.LiveActivityAttributes{SurfaceID: sf.ID}
 }
 
-func (s *Service) NotifySurfaceUpdated(sf *model.Surface) {
-	devices, err := s.Store.ListDevices()
-	if err != nil {
+type pushSender interface {
+	Configured() bool
+	Send(context.Context, string, []byte, apns.SendOptions) error
+	LiveActivityTopic() string
+	WidgetTopic() string
+}
+
+type dispatcher struct {
+	db      *store.Store
+	push    pushSender
+	online  func(string) bool
+	record  func(model.Event) model.Event
+	signal  chan struct{}
+	drainMu sync.Mutex
+}
+
+func (s *Service) wakeDelivery() {
+	if !s.delivery.push.Configured() {
+		// Local dry-run reports skipped deliveries deterministically without network I/O.
+		s.delivery.drain(context.Background())
 		return
 	}
-	wantWidget := containsString(sf.Presentations, "widget")
-	wantLive := containsString(sf.Presentations, "live_activity")
-	if !wantWidget && !wantLive {
-		return
-	}
-	var liveRecords []model.LiveActivityRecord
-	if wantLive {
-		liveRecords, _ = s.Store.ActiveLiveActivitiesForSurface(sf.ID)
-	}
-	byDevice := map[string][]model.LiveActivityRecord{}
-	for _, rec := range liveRecords {
-		byDevice[rec.DeviceID] = append(byDevice[rec.DeviceID], rec)
-	}
-	for i := range devices {
-		d := devices[i]
-		if d.RevokedAt != nil {
-			continue
-		}
-		_, widgetTok, startTok, err := s.Store.DevicePushTokens(d.ID)
-		if err != nil {
-			continue
-		}
-		if wantWidget && widgetTok != "" {
-			s.deliver(d.ID, sf.ID, "widget_push", widgetTok, apns.WidgetPayload(), apns.SendOptions{
-				PushType: "widgets", Topic: s.APNs.WidgetTopic(),
-			})
-		}
-		if !wantLive {
-			continue
-		}
-		if recs, ok := byDevice[d.ID]; ok && len(recs) > 0 {
-			payload, perr := apns.LiveActivityPayload("update", liveAttrs(sf), liveState(sf), false, "")
-			if perr == nil {
-				for _, rec := range recs {
-					if rec.PushToken == "" {
-						continue
-					}
-					s.deliver(d.ID, sf.ID, "liveactivity_update", rec.PushToken, payload, apns.SendOptions{
-						PushType: "liveactivity", Topic: s.APNs.LiveActivityTopic(), Priority: "10",
-					})
-				}
-			}
-			continue
-		}
-		// No activity registered yet: push-to-start only for offline devices with a token.
-		if startTok == "" || s.IsDeviceOnline(d.ID) {
-			continue
-		}
-		started, _ := s.Store.HasSentDelivery(d.ID, sf.ID, "liveactivity_start")
-		if started {
-			continue
-		}
-		payload, perr := apns.LiveActivityPayload("start", liveAttrs(sf), liveState(sf), true, sf.Title)
-		if perr != nil {
-			continue
-		}
-		s.deliver(d.ID, sf.ID, "liveactivity_start", startTok, payload, apns.SendOptions{
-			PushType: "liveactivity", Topic: s.APNs.LiveActivityTopic(), Priority: "10",
-		})
+	select {
+	case s.delivery.signal <- struct{}{}:
+	default:
 	}
 }
 
-func (s *Service) NotifySurfaceEnded(sf *model.Surface) {
-	devices, err := s.Store.ListDevices()
-	if err != nil {
-		return
-	}
-	wantWidget := containsString(sf.Presentations, "widget")
-	records, _ := s.Store.ActiveLiveActivitiesForSurface(sf.ID)
-	byDevice := map[string][]model.LiveActivityRecord{}
-	for _, rec := range records {
-		byDevice[rec.DeviceID] = append(byDevice[rec.DeviceID], rec)
-	}
-	for i := range devices {
-		d := devices[i]
-		if d.RevokedAt != nil {
-			continue
+func (s *Service) RunDelivery(ctx context.Context) {
+	d := s.delivery
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	for ctx.Err() == nil {
+		d.drain(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-d.signal:
+		case <-t.C:
 		}
-		_, widgetTok, _, err := s.Store.DevicePushTokens(d.ID)
+	}
+}
+
+func (d *dispatcher) drain(ctx context.Context) {
+	d.drainMu.Lock()
+	defer d.drainMu.Unlock()
+	for i := 0; i < 100 && ctx.Err() == nil; i++ {
+		now := model.NowMs()
+		work, err := d.db.NextDelivery(now)
 		if err != nil {
+			log.Printf("read delivery queue: %v", err)
+			return
+		}
+		if work == nil {
+			return
+		}
+		err = d.send(ctx, *work)
+		if ctx.Err() != nil {
+			return
+		}
+		var retry int64
+		if err != nil {
+			if work.Attempts < 2 {
+				retry = model.NowMs() + 1000<<work.Attempts
+			}
+			log.Printf("delivery %d attempt %d failed: %v", work.Sequence, work.Attempts+1, err)
+		}
+		if err := d.db.CompleteDelivery(*work, retry); err != nil {
+			log.Printf("settle delivery: %v", err)
+			return
+		}
+	}
+}
+
+func (d *dispatcher) send(ctx context.Context, w store.Delivery) error {
+	dev, err := d.db.GetDevice(w.DeviceID)
+	if err != nil {
+		return err
+	}
+	if dev.RevokedAt != nil {
+		return nil
+	}
+	sf, err := d.db.PresentedSurface(w.SurfaceID)
+	if err != nil {
+		return err
+	}
+	_, widget, start, err := d.db.DevicePushTokens(w.DeviceID)
+	if err != nil {
+		return err
+	}
+	if w.Channel == "widget" {
+		if widget == "" {
+			return nil
+		}
+		return d.deliver(ctx, w.DeviceID, sf, "widget_push", widget, apns.WidgetPayload(), apns.SendOptions{PushType: "widgets", Topic: d.push.WidgetTopic()})
+	}
+	visible := sf.Status == "active" && !sf.Removed && !sf.Paused && slices.Contains(sf.Presentations, "live_activity") && slices.Contains(sf.Locations, "live_activity")
+	if sf.ExpiresAt != "" {
+		ms, _ := model.ParseTime(sf.ExpiresAt)
+		visible = visible && ms > model.NowMs()
+	}
+	recs, err := d.db.ActiveLiveActivitiesForSurface(sf.ID)
+	if err != nil {
+		return err
+	}
+	started := false
+	notify := func(phase, token string, cycle int) error {
+		delivery := *sf
+		delivery.Cycle = cycle
+		if phase == "end" && (cycle != sf.Cycle || sf.Paused || sf.Removed) {
+			// An older or hidden activity must never receive the new content.
+			delivery.Title = ""
+			delivery.View = []byte(`{"version":2,"root":{"type":"spacer"}}`)
+		}
+		alert := ""
+		if phase == "start" {
+			alert = sf.Title
+		}
+		payload, err := apns.LiveActivityPayload(phase, liveAttrs(&delivery), liveState(&delivery), phase == "start", alert)
+		if err != nil {
+			return err
+		}
+		return d.deliver(ctx, w.DeviceID, &delivery, "liveactivity_"+phase, token, payload, apns.SendOptions{PushType: "liveactivity", Topic: d.push.LiveActivityTopic(), Priority: "10"})
+	}
+	for _, rec := range recs {
+		if rec.DeviceID != w.DeviceID {
 			continue
 		}
-		if wantWidget && widgetTok != "" {
-			s.deliver(d.ID, sf.ID, "widget_push", widgetTok, apns.WidgetPayload(), apns.SendOptions{
-				PushType: "widgets", Topic: s.APNs.WidgetTopic(),
-			})
+		if !visible || rec.Cycle != sf.Cycle {
+			if rec.PushToken != "" {
+				if err = notify("end", rec.PushToken, rec.Cycle); err != nil {
+					return err
+				}
+			}
+			if err = d.db.EndLiveActivity(w.DeviceID, rec.ActivityID); err != nil {
+				return err
+			}
+			continue
 		}
-		for _, rec := range byDevice[d.ID] {
-			if rec.PushToken == "" {
-				continue
+		started = true
+		if rec.PushToken != "" {
+			if err = notify("update", rec.PushToken, rec.Cycle); err != nil {
+				return err
 			}
-			payload, perr := apns.LiveActivityPayload("end", liveAttrs(sf), liveState(sf), false, "")
-			if perr != nil {
-				continue
-			}
-			s.deliver(d.ID, sf.ID, "liveactivity_end", rec.PushToken, payload, apns.SendOptions{
-				PushType: "liveactivity", Topic: s.APNs.LiveActivityTopic(), Priority: "10",
-			})
 		}
 	}
-	if s.APNs.Configured() {
-		_ = s.Store.MarkLiveActivitiesEnded(sf.ID)
+	if !visible || started || start == "" || d.online(w.DeviceID) {
+		return nil
 	}
+	sent, err := d.db.Started(w.DeviceID, sf.ID, sf.Cycle)
+	if err != nil || sent {
+		return err
+	}
+	return notify("start", start, sf.Cycle)
+}
+
+func (d *dispatcher) deliver(ctx context.Context, deviceID string, sf *model.Surface, kind, token string, payload []byte, opts apns.SendOptions) error {
+	status, msg, level := "skipped", "APNs not configured", "info"
+	var sendErr error
+	if d.push.Configured() {
+		req, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		if sendErr = d.push.Send(req, token, payload, opts); sendErr != nil {
+			status, msg, level = "failed", sendErr.Error(), "warn"
+		} else {
+			status, msg = "sent", ""
+		}
+	}
+	if err := d.db.RecordDelivery(deviceID, sf.ID, sf.Cycle, kind, token, status, msg, len(payload)); err != nil {
+		return fmt.Errorf("record delivery: %w", err)
+	}
+	data := map[string]any{"kind": kind, "status": status, "payloadBytes": len(payload)}
+	if msg != "" {
+		data["error"] = msg
+	}
+	d.record(model.Event{Type: "delivery", Level: level, DeviceID: &deviceID, SurfaceID: &sf.ID, ProgramID: sf.ProgramID, Message: kind + " " + status, Data: mustJSON(data)})
+	return sendErr
 }

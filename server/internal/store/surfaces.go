@@ -10,34 +10,16 @@ import (
 
 var (
 	ErrSurfaceNotFound = errors.New("surface not found")
-	ErrSurfaceEnded    = errors.New("surface has ended")
 )
 
-type PublishSurfaceData struct {
-	ProgramID     *string
-	Key           *string
-	Title         string
-	Presentations []string
-	View          json.RawMessage
-	ExpiresAtMs   *int64
-}
-
-type UpdateSurfaceData struct {
-	Title         *string
-	Presentations []string
-	View          json.RawMessage
-	ExpiresAtSet  bool
-	ExpiresAtMs   *int64
-}
-
-const surfaceCols = `id, program_id, key, title, presentations, view, status, version, created_at, updated_at, ended_at, expires_at`
+const surfaceCols = `id, program_id, key, title, presentations, view, status, version, created_at, updated_at, ended_at, expires_at, card_id, card_key, card_title, card_symbol, cycle`
 
 func scanSurface(row rowScanner) (*model.Surface, error) {
 	var sf model.Surface
 	var pid, key sql.NullString
 	var presentations, viewJSON string
 	var created, updated, ended, expires sql.NullInt64
-	if err := row.Scan(&sf.ID, &pid, &key, &sf.Title, &presentations, &viewJSON, &sf.Status, &sf.Version, &created, &updated, &ended, &expires); err != nil {
+	if err := row.Scan(&sf.ID, &pid, &key, &sf.Title, &presentations, &viewJSON, &sf.Status, &sf.Version, &created, &updated, &ended, &expires, &sf.CardID, &sf.CardKey, &sf.CardTitle, &sf.CardSymbol, &sf.Cycle); err != nil {
 		return nil, err
 	}
 	if pid.Valid {
@@ -60,154 +42,6 @@ func scanSurface(row rowScanner) (*model.Surface, error) {
 		sf.ExpiresAt = model.FormatMs(expires.Int64)
 	}
 	return &sf, nil
-}
-
-func (s *Store) PublishSurface(d PublishSurfaceData) (*model.Surface, bool, error) {
-	now := model.NowMs()
-	presJSON, _ := json.Marshal(d.Presentations)
-	tx, err := s.db.Begin()
-	if err != nil {
-		return nil, false, err
-	}
-	defer tx.Rollback()
-
-	var existing *model.Surface
-	if d.Key != nil && *d.Key != "" {
-		var row *sql.Row
-		if d.ProgramID == nil {
-			row = tx.QueryRow(`SELECT `+surfaceCols+` FROM surfaces WHERE program_id IS NULL AND key = ? ORDER BY created_at DESC LIMIT 1`, *d.Key)
-		} else {
-			row = tx.QueryRow(`SELECT `+surfaceCols+` FROM surfaces WHERE program_id = ? AND key = ? ORDER BY created_at DESC LIMIT 1`, *d.ProgramID, *d.Key)
-		}
-		sf, err := scanSurface(row)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return nil, false, err
-		}
-		existing = sf
-	}
-
-	var id string
-	created := false
-	if existing != nil {
-		id = existing.ID
-		var expires any
-		if d.ExpiresAtMs != nil {
-			expires = *d.ExpiresAtMs
-		}
-		if _, err := tx.Exec(`UPDATE surfaces SET title = ?, presentations = ?, view = ?, status = 'active', version = version + 1, updated_at = ?, ended_at = NULL, expires_at = ? WHERE id = ?`,
-			d.Title, string(presJSON), string(d.View), now, expires, id); err != nil {
-			return nil, false, err
-		}
-	} else {
-		id = NewID("srf")
-		created = true
-		var expires any
-		if d.ExpiresAtMs != nil {
-			expires = *d.ExpiresAtMs
-		}
-		if _, err := tx.Exec(`INSERT INTO surfaces(id, program_id, key, title, presentations, view, status, version, created_at, updated_at, expires_at) VALUES(?, ?, ?, ?, ?, ?, 'active', 1, ?, ?, ?)`,
-			id, d.ProgramID, d.Key, d.Title, string(presJSON), string(d.View), now, now, expires); err != nil {
-			return nil, false, err
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, false, err
-	}
-	sf, err := s.GetSurface(id)
-	if err != nil {
-		return nil, false, err
-	}
-	return sf, created, nil
-}
-
-func (s *Store) UpdateSurface(id string, d UpdateSurfaceData) (*model.Surface, error) {
-	now := model.NowMs()
-	tx, err := s.db.Begin()
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	cur, err := scanSurface(tx.QueryRow(`SELECT `+surfaceCols+` FROM surfaces WHERE id = ?`, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrSurfaceNotFound
-	}
-	if err != nil {
-		return nil, err
-	}
-	if cur.Status == "ended" {
-		return nil, ErrSurfaceEnded
-	}
-	title := cur.Title
-	if d.Title != nil {
-		title = *d.Title
-	}
-	pres := cur.Presentations
-	if len(d.Presentations) > 0 {
-		pres = d.Presentations
-	}
-	viewJSON := string(cur.View)
-	if len(d.View) > 0 {
-		viewJSON = string(d.View)
-	}
-	expires := cur.ExpiresAt
-	var expiresArg any
-	if expires != "" {
-		if ms, err := model.ParseTime(expires); err == nil {
-			expiresArg = ms
-		}
-	}
-	if d.ExpiresAtSet {
-		if d.ExpiresAtMs == nil {
-			expiresArg = nil
-		} else {
-			expiresArg = *d.ExpiresAtMs
-		}
-	}
-	presJSON, _ := json.Marshal(pres)
-	if _, err := tx.Exec(`UPDATE surfaces SET title = ?, presentations = ?, view = ?, version = version + 1, updated_at = ?, expires_at = ? WHERE id = ?`,
-		title, string(presJSON), viewJSON, now, expiresArg, id); err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	return s.GetSurface(id)
-}
-
-func (s *Store) EndSurface(id string, finalView json.RawMessage) (*model.Surface, bool, error) {
-	now := model.NowMs()
-	tx, err := s.db.Begin()
-	if err != nil {
-		return nil, false, err
-	}
-	defer tx.Rollback()
-	cur, err := scanSurface(tx.QueryRow(`SELECT `+surfaceCols+` FROM surfaces WHERE id = ?`, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, false, ErrSurfaceNotFound
-	}
-	if err != nil {
-		return nil, false, err
-	}
-	if cur.Status == "ended" {
-		return cur, false, nil
-	}
-	if len(finalView) > 0 {
-		if _, err := tx.Exec(`UPDATE surfaces SET status = 'ended', ended_at = ?, updated_at = ?, version = version + 1, view = ? WHERE id = ?`, now, now, string(finalView), id); err != nil {
-			return nil, false, err
-		}
-	} else {
-		if _, err := tx.Exec(`UPDATE surfaces SET status = 'ended', ended_at = ?, updated_at = ?, version = version + 1 WHERE id = ?`, now, now, id); err != nil {
-			return nil, false, err
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, false, err
-	}
-	sf, err := s.GetSurface(id)
-	if err != nil {
-		return nil, false, err
-	}
-	return sf, true, nil
 }
 
 func (s *Store) GetSurface(id string) (*model.Surface, error) {
@@ -302,6 +136,9 @@ func (s *Store) ExpireSurfaces(nowMs int64) ([]model.Surface, error) {
 		expired = append(expired, *sf)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	for i := range expired {
 		if _, err := tx.Exec(`UPDATE surfaces SET status = 'ended', ended_at = ?, updated_at = ?, version = version + 1 WHERE id = ?`, nowMs, nowMs, expired[i].ID); err != nil {
 			return nil, err
@@ -311,8 +148,89 @@ func (s *Store) ExpireSurfaces(nowMs int64) ([]model.Surface, error) {
 		expired[i].UpdatedAt = model.FormatMs(nowMs)
 		expired[i].Version++
 	}
+	for _, sf := range expired {
+		if err := QueueDelivery(tx, sf); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	return expired, nil
+}
+
+// SurfaceChange is an optimistic, validated write. The same commit path is
+// used by a direct HTTP operation and by a complete JS execution.
+type SurfaceChange struct {
+	Surface         model.Surface
+	PreviousVersion int
+}
+
+var ErrSurfaceConflict = errors.New("surface changed before commit")
+
+func (s *Store) FindSurface(programID *string, key string) (*model.Surface, error) {
+	sf, err := scanSurface(s.db.QueryRow(`SELECT `+surfaceCols+` FROM surfaces WHERE program_id IS ? AND key=? ORDER BY created_at DESC LIMIT 1`, programID, key))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return sf, err
+}
+
+func (s *Store) CommitSurfaces(changes []SurfaceChange) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = ApplySurfaces(tx, changes); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func optionalTime(iso string) any {
+	if iso == "" {
+		return nil
+	}
+	n, _ := model.ParseTime(iso)
+	return n
+}
+
+func ApplySurfaces(tx *sql.Tx, changes []SurfaceChange) error {
+	for _, change := range changes {
+		sf := change.Surface
+		pres, err := json.Marshal(sf.Presentations)
+		if err != nil {
+			return err
+		}
+		if change.PreviousVersion == 0 {
+			if sf.Key != nil {
+				var exists bool
+				if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM surfaces WHERE program_id IS ? AND key=?)", sf.ProgramID, sf.Key).Scan(&exists); err != nil {
+					return err
+				}
+				if exists {
+					return ErrSurfaceConflict
+				}
+			}
+			_, err = tx.Exec(`INSERT INTO surfaces(`+surfaceCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+				sf.ID, sf.ProgramID, sf.Key, sf.Title, string(pres), string(sf.View), sf.Status, sf.Version, optionalTime(sf.CreatedAt), optionalTime(sf.UpdatedAt), optionalTime(sf.EndedAt), optionalTime(sf.ExpiresAt), sf.CardID, sf.CardKey, sf.CardTitle, sf.CardSymbol, sf.Cycle)
+		} else {
+			res, updateErr := tx.Exec(`UPDATE surfaces SET title=?, presentations=?,view=?,status=?,version=?,updated_at=?,ended_at=?,expires_at=?,card_id=?,card_key=?,card_title=?,card_symbol=?,cycle=?
+    WHERE id=? AND version=? AND program_id IS ?`, sf.Title, string(pres), string(sf.View), sf.Status, sf.Version, optionalTime(sf.UpdatedAt), optionalTime(sf.EndedAt), optionalTime(sf.ExpiresAt), sf.CardID, sf.CardKey, sf.CardTitle, sf.CardSymbol, sf.Cycle, sf.ID, change.PreviousVersion, sf.ProgramID)
+			if updateErr != nil {
+				return updateErr
+			}
+			if n, _ := res.RowsAffected(); n != 1 {
+				return ErrSurfaceConflict
+			}
+		}
+		if err != nil {
+			return err
+		}
+		if err = QueueDelivery(tx, sf); err != nil {
+			return err
+		}
+	}
+	return nil
 }

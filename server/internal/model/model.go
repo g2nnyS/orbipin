@@ -143,11 +143,12 @@ type ProgramDetail struct {
 }
 
 type ProgramInput struct {
-	Name        *string         `json:"name"`
-	Source      *string         `json:"source"`
-	Permissions *Permissions    `json:"permissions"`
-	Triggers    *[]TriggerInput `json:"triggers"`
-	Enabled     *bool           `json:"enabled"`
+	ExpectedUpdatedAt *string         `json:"expectedUpdatedAt"`
+	Name              *string         `json:"name"`
+	Source            *string         `json:"source"`
+	Permissions       *Permissions    `json:"permissions"`
+	Triggers          *[]TriggerInput `json:"triggers"`
+	Enabled           *bool           `json:"enabled"`
 }
 
 type TriggerInput struct {
@@ -157,7 +158,30 @@ type TriggerInput struct {
 
 // Surfaces ------------------------------------------------------------------
 
+// CardMetadata describes the common owner and display policy of multiple native surfaces.
+type CardMetadata struct {
+	CardID          string       `json:"cardId"`
+	CardKey         string       `json:"cardKey,omitempty"`
+	CardTitle       string       `json:"cardTitle,omitempty"`
+	CardSymbol      string       `json:"cardSymbol,omitempty"`
+	Paused          bool         `json:"paused"`
+	ProgramDisabled bool         `json:"programDisabled,omitempty"`
+	Removed         bool         `json:"removed,omitempty"`
+	Locations       []string     `json:"locations"`
+	ProgramName     string       `json:"programName,omitempty"`
+	Rule            string       `json:"rule,omitempty"`
+	Permissions     *Permissions `json:"permissions,omitempty"`
+}
+
+type CardPatch struct {
+	Paused    *bool     `json:"paused"`
+	Locations *[]string `json:"locations"`
+	Removed   *bool     `json:"removed"`
+}
+
 type Surface struct {
+	CardMetadata
+	Cycle         int             `json:"cycle"`
 	ID            string          `json:"id"`
 	ProgramID     *string         `json:"programId"`
 	Key           *string         `json:"key"`
@@ -173,6 +197,9 @@ type Surface struct {
 }
 
 type SurfaceInput struct {
+	CardKey       *string         `json:"cardKey"`
+	CardTitle     *string         `json:"cardTitle"`
+	CardSymbol    *string         `json:"cardSymbol"`
 	Key           *string         `json:"key"`
 	Title         *string         `json:"title"`
 	Presentations []string        `json:"presentations"`
@@ -219,7 +246,17 @@ type DevicePush struct {
 	UpdatedAt         *string `json:"updatedAt"`
 }
 
+// Pairing credentials are returned only by POST /pair, never in a device list or event.
+type Pairing struct {
+	Device          *Device `json:"device"`
+	Token           string  `json:"token"`
+	ManagementToken string  `json:"managementToken"`
+	Recovered       bool    `json:"-"`
+}
+
 type Device struct {
+	IsAdmin      bool               `json:"isAdmin"`
+	CanManage    bool               `json:"canManage"`
 	ID           string             `json:"id"`
 	Name         string             `json:"name"`
 	Platform     string             `json:"platform"`
@@ -234,12 +271,13 @@ type Device struct {
 }
 
 type TokenMeta struct {
-	ID        string  `json:"id"`
-	Name      string  `json:"name"`
-	Kind      string  `json:"kind"`
-	DeviceID  *string `json:"deviceId,omitempty"`
-	CreatedAt string  `json:"createdAt"`
-	RevokedAt *string `json:"revokedAt"`
+	LastUsedAt *string `json:"lastUsedAt"`
+	ID         string  `json:"id"`
+	Name       string  `json:"name"`
+	Kind       string  `json:"kind"`
+	DeviceID   *string `json:"deviceId,omitempty"`
+	CreatedAt  string  `json:"createdAt"`
+	RevokedAt  *string `json:"revokedAt"`
 }
 
 type SecretMeta struct {
@@ -248,6 +286,7 @@ type SecretMeta struct {
 }
 
 type LiveActivityRecord struct {
+	Cycle      int
 	ID         string
 	DeviceID   string
 	SurfaceID  string

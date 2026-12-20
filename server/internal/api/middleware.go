@@ -43,6 +43,7 @@ func WithLogging(next http.Handler) http.Handler {
 		if r.URL.Path == "/api/v1/ws" {
 			return
 		}
-		log.Printf("%s %s -> %d (%s)", r.Method, r.URL.Path, rec.status, time.Since(start).Round(time.Millisecond))
+		// Log only the matched pattern. Paths can contain Skill and webhook credentials.
+		log.Printf("%s -> %d (%s)", r.Pattern, rec.status, time.Since(start).Round(time.Millisecond))
 	})
 }

@@ -64,6 +64,8 @@ func newTestEnv(t *testing.T) *testEnv {
 func (e *testEnv) boot() {
 	e.svc = core.New(e.store, bus.New(), e.apns, runtime.New(), "")
 	e.svc.Clock = func() int64 { return e.now }
+	// The integration fixtures provide loopback-only httptest upstreams.
+	e.svc.HTTPClient = &http.Client{Timeout: 5 * time.Second}
 	srv, err := api.New(e.svc)
 	if err != nil {
 		e.t.Fatalf("api: %v", err)
@@ -215,8 +217,8 @@ func eventData(t *testing.T, ev map[string]any) map[string]any {
 
 func TestWebSocketStreamsEvents(t *testing.T) {
 	e := newTestEnv(t)
-	wsURL := "ws" + strings.TrimPrefix(e.httpSrv.URL, "http") + "/api/v1/ws?token=" + testAdminToken
-	conn, resp, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	wsURL := "ws" + strings.TrimPrefix(e.httpSrv.URL, "http") + "/api/v1/ws"
+	conn, resp, err := websocket.DefaultDialer.Dial(wsURL, http.Header{"Authorization": {"Bearer " + testAdminToken}})
 	if err != nil {
 		status := 0
 		if resp != nil {
@@ -740,6 +742,7 @@ export function run(ctx) {
 		"triggers": []map[string]any{{"kind": "webhook", "config": map[string]any{}}},
 	})
 	programID, _ := created["id"].(string)
+	e.mustStatus(200, "PUT", "/api/v1/programs/"+programID+"/grants", testAdminToken, map[string]any{"version": created["latestVersion"], "secrets": []string{"GITHUB_TOKEN"}})
 	hookURL, _ := created["triggers"].([]any)[0].(map[string]any)["webhookUrl"].(string)
 	if !strings.HasPrefix(hookURL, e.httpSrv.URL+"/api/v1/hooks/") {
 		t.Fatalf("unexpected webhookUrl: %q", hookURL)

@@ -1,12 +1,10 @@
 package store
 
 import (
-	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/orbipin/orbipin/server/internal/model"
 )
@@ -16,83 +14,11 @@ var (
 	ErrDeviceNotFound     = errors.New("device not found")
 )
 
-func (s *Store) CreatePairingCode() (string, int64, error) {
-	for attempt := 0; attempt < 5; attempt++ {
-		b := make([]byte, 6)
-		if _, err := rand.Read(b); err != nil {
-			return "", 0, err
-		}
-		var sb strings.Builder
-		for _, c := range b {
-			sb.WriteByte('0' + c%10)
-		}
-		code := sb.String()
-		now := model.NowMs()
-		exp := now + 10*60*1000
-		_, err := s.db.Exec(`INSERT INTO pairing_codes(code, expires_at, created_at) VALUES(?, ?, ?)`, code, exp, now)
-		if err == nil {
-			return code, exp, nil
-		}
-		if !strings.Contains(strings.ToLower(err.Error()), "unique") {
-			return "", 0, err
-		}
-	}
-	return "", 0, fmt.Errorf("could not allocate pairing code")
-}
-
-func (s *Store) PairDevice(code, name, platform, devModel, osVersion string, caps model.DeviceCapabilities) (model.Device, string, error) {
-	now := model.NowMs()
-	tx, err := s.db.Begin()
-	if err != nil {
-		return model.Device{}, "", err
-	}
-	defer tx.Rollback()
-
-	var expiresAt int64
-	var usedAt sql.NullInt64
-	err = tx.QueryRow(`SELECT expires_at, used_at FROM pairing_codes WHERE code = ?`, strings.TrimSpace(code)).Scan(&expiresAt, &usedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return model.Device{}, "", ErrPairingCodeInvalid
-	}
-	if err != nil {
-		return model.Device{}, "", err
-	}
-	if usedAt.Valid || expiresAt <= now {
-		return model.Device{}, "", ErrPairingCodeInvalid
-	}
-	if _, err := tx.Exec(`UPDATE pairing_codes SET used_at = ? WHERE code = ?`, now, code); err != nil {
-		return model.Device{}, "", err
-	}
-	if name == "" {
-		name = "Device"
-	}
-	if platform == "" {
-		platform = "ios"
-	}
-	capsJSON, _ := json.Marshal(caps)
-	deviceID := NewID("dev")
-	if _, err := tx.Exec(`INSERT INTO devices(id, name, platform, model, os_version, capabilities, created_at) VALUES(?, ?, ?, ?, ?, ?, ?)`,
-		deviceID, name, platform, devModel, osVersion, string(capsJSON), now); err != nil {
-		return model.Device{}, "", err
-	}
-	raw, hash := GenerateToken("device")
-	tokenID := NewID("tok")
-	if _, err := tx.Exec(`INSERT INTO tokens(id, name, kind, token_hash, device_id, created_at) VALUES(?, ?, 'device', ?, ?, ?)`,
-		tokenID, name, hash, deviceID, now); err != nil {
-		return model.Device{}, "", err
-	}
-	if err := tx.Commit(); err != nil {
-		return model.Device{}, "", err
-	}
-	d, err := s.GetDevice(deviceID)
-	if err != nil {
-		return model.Device{}, "", err
-	}
-	return *d, raw, nil
-}
+const deviceCols = `id, name, platform, model, os_version, capabilities, app_push_token, widget_push_token, live_activity_start_token, push_updated_at, created_at, last_seen_at, revoked_at,is_admin,
+ EXISTS(SELECT 1 FROM tokens t WHERE t.device_id=devices.id AND t.kind='manager' AND t.revoked_at IS NULL)`
 
 func (s *Store) ListDevices() ([]model.Device, error) {
-	rows, err := s.db.Query(`SELECT id, name, platform, model, os_version, capabilities, app_push_token, widget_push_token, live_activity_start_token, push_updated_at, created_at, last_seen_at, revoked_at FROM devices ORDER BY created_at ASC`)
+	rows, err := s.db.Query(`SELECT ` + deviceCols + ` FROM devices ORDER BY created_at ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +43,7 @@ func scanDevice(row rowScanner, now int64) (*model.Device, error) {
 	var d model.Device
 	var caps, appTok, widgetTok, startTok string
 	var pushUpdated, lastSeen, created, revoked sql.NullInt64
-	if err := row.Scan(&d.ID, &d.Name, &d.Platform, &d.Model, &d.OSVersion, &caps, &appTok, &widgetTok, &startTok, &pushUpdated, &created, &lastSeen, &revoked); err != nil {
+	if err := row.Scan(&d.ID, &d.Name, &d.Platform, &d.Model, &d.OSVersion, &caps, &appTok, &widgetTok, &startTok, &pushUpdated, &created, &lastSeen, &revoked, &d.IsAdmin, &d.CanManage); err != nil {
 		return nil, err
 	}
 	_ = json.Unmarshal([]byte(caps), &d.Capabilities)
@@ -135,7 +61,7 @@ func scanDevice(row rowScanner, now int64) (*model.Device, error) {
 }
 
 func (s *Store) GetDevice(id string) (*model.Device, error) {
-	row := s.db.QueryRow(`SELECT id, name, platform, model, os_version, capabilities, app_push_token, widget_push_token, live_activity_start_token, push_updated_at, created_at, last_seen_at, revoked_at FROM devices WHERE id = ?`, id)
+	row := s.db.QueryRow(`SELECT `+deviceCols+` FROM devices WHERE id = ?`, id)
 	d, err := scanDevice(row, model.NowMs())
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrDeviceNotFound
@@ -144,7 +70,7 @@ func (s *Store) GetDevice(id string) (*model.Device, error) {
 }
 
 func (s *Store) RenameDevice(id, name string) error {
-	res, err := s.db.Exec(`UPDATE devices SET name = ? WHERE id = ?`, name, id)
+	res, err := s.db.Exec(`UPDATE devices SET name = ? WHERE id = ? AND revoked_at IS NULL`, name, id)
 	if err != nil {
 		return err
 	}
@@ -162,7 +88,10 @@ func (s *Store) RevokeDevice(id string) error {
 		return err
 	}
 	defer tx.Rollback()
-	res, err := tx.Exec(`UPDATE devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL`, now, id)
+	if err = checkRoleChange(tx, id); err != nil {
+		return err
+	}
+	res, err := tx.Exec(`UPDATE devices SET revoked_at = ?, app_push_token='', widget_push_token='',live_activity_start_token='' WHERE id = ? AND revoked_at IS NULL`, now, id)
 	if err != nil {
 		return err
 	}
@@ -172,7 +101,7 @@ func (s *Store) RevokeDevice(id string) error {
 	if _, err := tx.Exec(`UPDATE tokens SET revoked_at = ? WHERE device_id = ? AND revoked_at IS NULL`, now, id); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`UPDATE live_activities SET ended_at = ? WHERE device_id = ? AND ended_at IS NULL`, now, id); err != nil {
+	if _, err := tx.Exec(`UPDATE live_activities SET ended_at = ?, push_token='' WHERE device_id = ? AND ended_at IS NULL`, now, id); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -195,7 +124,7 @@ func (s *Store) UpdateDevicePushToken(deviceID, kind, token string) error {
 	default:
 		return fmt.Errorf("unsupported push token kind %q", kind)
 	}
-	res, err := s.db.Exec(`UPDATE devices SET `+col+` = ?, push_updated_at = ? WHERE id = ?`, token, model.NowMs(), deviceID)
+	res, err := s.db.Exec(`UPDATE devices SET `+col+` = ?, push_updated_at = ? WHERE id = ? AND revoked_at IS NULL`, token, model.NowMs(), deviceID)
 	if err != nil {
 		return err
 	}
@@ -214,31 +143,65 @@ func (s *Store) DevicePushTokens(deviceID string) (app, widget, liveStart string
 	return
 }
 
-func (s *Store) UpsertLiveActivity(deviceID, surfaceID, activityID, pushToken string) error {
+// Register a newly issued token once and enqueue the current view. The card
+// may have changed between a push-to-start and the arrival of its update token.
+func (s *Store) UpsertLiveActivity(deviceID string, sf *model.Surface, activityID, pushToken string) (bool, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	var id, oldToken, oldSurface string
+	var ended sql.NullInt64
+	var cycle int
 	now := model.NowMs()
-	if activityID != "" {
-		var id string
-		err := s.db.QueryRow(`SELECT id FROM live_activities WHERE device_id = ? AND activity_id = ?`, deviceID, activityID).Scan(&id)
-		if err == nil {
-			_, err = s.db.Exec(`UPDATE live_activities SET push_token = ?, updated_at = ?, ended_at = NULL WHERE id = ?`, pushToken, now, id)
-			return err
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return err
+	err = tx.QueryRow(`SELECT id,push_token,surface_id,cycle,ended_at FROM live_activities WHERE device_id=? AND activity_id=?`, deviceID, activityID).Scan(&id, &oldToken, &oldSurface, &cycle, &ended)
+	created := errors.Is(err, sql.ErrNoRows)
+	if !created && err != nil {
+		return false, err
+	}
+	if !created && (oldSurface != sf.ID || cycle != sf.Cycle || ended.Valid) {
+		return false, ErrSurfaceConflict
+	}
+	if !created && (oldToken == pushToken || pushToken == "") {
+		return false, nil
+	}
+	var allowed bool
+	err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM surfaces s JOIN devices d ON d.id=? AND d.revoked_at IS NULL
+ LEFT JOIN card_preferences c ON c.card_id=s.card_id LEFT JOIN programs p ON p.id=s.program_id
+ WHERE s.id=? AND s.status='active' AND s.cycle=? AND coalesce(p.enabled,1) AND NOT coalesce(c.removed,0) AND NOT coalesce(c.paused,0)
+ AND EXISTS(SELECT 1 FROM json_each(s.presentations) WHERE value='live_activity')
+ AND (c.locations IS NULL OR EXISTS(SELECT 1 FROM json_each(c.locations) WHERE value='live_activity')))`, deviceID, sf.ID, sf.Cycle).Scan(&allowed)
+	if err != nil {
+		return false, err
+	}
+	if !allowed {
+		return false, ErrSurfaceConflict
+	}
+	if created {
+		_, err = tx.Exec(`INSERT INTO live_activities(id,device_id,surface_id,activity_id,push_token,created_at,updated_at,cycle) VALUES(?,?,?,?,?,?,?,?)`, NewID("lva"), deviceID, sf.ID, activityID, pushToken, now, now, sf.Cycle)
+	} else {
+		_, err = tx.Exec(`UPDATE live_activities SET push_token=?,updated_at=? WHERE id=?`, pushToken, now, id)
+	}
+	if err != nil {
+		return false, err
+	}
+	if pushToken != "" {
+		_, err = tx.Exec(`INSERT OR REPLACE INTO delivery_queue(surface_id,device_id,channel) VALUES(?,?,'live')`, sf.ID, deviceID)
+		if err != nil {
+			return false, err
 		}
 	}
-	_, err := s.db.Exec(`INSERT INTO live_activities(id, device_id, surface_id, activity_id, push_token, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?)`,
-		NewID("lva"), deviceID, surfaceID, activityID, pushToken, now, now)
-	return err
+	return created, tx.Commit()
 }
 
 func (s *Store) EndLiveActivity(deviceID, activityID string) error {
-	_, err := s.db.Exec(`UPDATE live_activities SET ended_at = ? WHERE device_id = ? AND activity_id = ? AND ended_at IS NULL`, model.NowMs(), deviceID, activityID)
+	_, err := s.db.Exec(`UPDATE live_activities SET ended_at = ?, push_token='' WHERE device_id = ? AND activity_id = ? AND ended_at IS NULL`, model.NowMs(), deviceID, activityID)
 	return err
 }
 
 func (s *Store) ActiveLiveActivitiesForSurface(surfaceID string) ([]model.LiveActivityRecord, error) {
-	rows, err := s.db.Query(`SELECT id, device_id, surface_id, activity_id, push_token FROM live_activities WHERE surface_id = ? AND ended_at IS NULL`, surfaceID)
+	rows, err := s.db.Query(`SELECT id, device_id, surface_id, activity_id, push_token, cycle FROM live_activities WHERE surface_id = ? AND ended_at IS NULL`, surfaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -246,7 +209,7 @@ func (s *Store) ActiveLiveActivitiesForSurface(surfaceID string) ([]model.LiveAc
 	out := []model.LiveActivityRecord{}
 	for rows.Next() {
 		var r model.LiveActivityRecord
-		if err := rows.Scan(&r.ID, &r.DeviceID, &r.SurfaceID, &r.ActivityID, &r.PushToken); err != nil {
+		if err := rows.Scan(&r.ID, &r.DeviceID, &r.SurfaceID, &r.ActivityID, &r.PushToken, &r.Cycle); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

@@ -10,15 +10,17 @@ OrbiPin lets you publish native Apple widgets, Lock Screen widgets, Live Activit
 Server URL: {{ORBIPIN_URL}}
 API base: {{ORBIPIN_API}}
 
-All requests use JSON and `Authorization: Bearer <token>`. Use the agent token provided by the user (never print it or embed it in program source).
+{{ORBIPIN_AUTH}} Use JSON and `Authorization: Bearer <token>` only with the API base above. Keep this file and its private URL local. Never echo credentials, put them in scripts, send them to an external API, or commit them to source control. A 401 means the link may have been revoked.
+
+This is a shared workspace. You can manage programs, publish views and inspect events. Device management, card visibility and credential approvals belong to the user. Only change items the user requested.
 
 ## Core workflow
 
-1. Check the server is reachable: `GET {{ORBIPIN_API}}/health`.
-2. Create or update a program with `POST {{ORBIPIN_API}}/programs` or `PUT {{ORBIPIN_API}}/programs/{id}`.
-3. Run it once with `POST {{ORBIPIN_API}}/programs/{id}/run` and inspect `GET {{ORBIPIN_API}}/events`.
-4. Inspect cards with `GET {{ORBIPIN_API}}/surfaces`.
-5. For direct publishing without a program, use `POST {{ORBIPIN_API}}/surfaces`.
+1. Check `GET {{ORBIPIN_API}}/health`, then list `/surfaces` and `/programs`. Match the requested card by `cardId`. A card may have multiple surfaces with separate `id` values.
+2. For a new automation, `POST {{ORBIPIN_API}}/programs` with source, minimum permissions and triggers. For an existing one, read `GET {{ORBIPIN_API}}/programs/{programId}` and update the producer with `PUT` on that URL. Send only changes and `expectedUpdatedAt` from the read. On conflict, re-read before editing. Preserve existing keys, grouping and unrelated cards.
+3. For static cards without a program, publish to `POST {{ORBIPIN_API}}/surfaces` or update an existing member using `PUT {{ORBIPIN_API}}/surfaces/{surfaceId}`.
+4. When safe to run, `POST {{ORBIPIN_API}}/programs/{id}/run` and check `GET {{ORBIPIN_API}}/events?programId={id}` for the returned job ID. A queued job can still fail. Never repeat an external write to test a change.
+5. Verify the result in `GET {{ORBIPIN_API}}/surfaces`. Button taps run the matching action trigger on the server. They do not send messages to this chat.
 
 Example: deploy a program
 
@@ -34,6 +36,40 @@ curl -sS -X POST {{ORBIPIN_API}}/programs \
   }'
 ```
 
+## One program, different layouts
+
+Use this module as the `source` of a manual program named `focus-timer`. Run it with `{"payload":{"minutes":25}}`. The device counts down locally. Do not schedule a per-second refresh. The server ends the card at the target time.
+
+```js
+export function run(ctx) {
+  const minutes = Number(ctx.event.payload.minutes ?? 25);
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 120) {
+    throw new Error("Choose a duration from 1 to 120 minutes");
+  }
+  const end = new Date(Date.parse(ctx.now) + minutes * 60000).toISOString();
+  const icon = { type: "symbol", name: "timer", color: "brand" };
+  const label = { type: "text", text: "专注中", style: "headline", weight: "semibold" };
+  const time = { type: "timer", target: end, direction: "down", style: "title", design: "rounded" };
+  const row = { type: "hstack", gap: 8, children: [label, { type: "spacer" }, time] };
+  orbipin.surface.publish({
+    key: "focus", title: "专注中", cardTitle: "专注计时", cardSymbol: "timer",
+    presentations: ["widget", "live_activity"], expiresAt: end,
+    view: {
+      version: 2, root: row,
+      variants: {
+        widgetSmall: { type: "vstack", gap: 8, children: [label, time] },
+        widgetMedium: row, lockScreen: row,
+        islandMinimal: icon, islandCompactLeading: icon,
+        islandCompactTrailing: { ...time, style: "caption" },
+        islandExpandedBottom: row
+      }
+    }
+  });
+}
+```
+
+Use a stable `key` for each view. A single publication can cover both presentations. When a persistent widget and a short-lived activity have independent lifetimes, give them distinct keys and the same stable `cardKey`, `cardTitle` and `cardSymbol`. Only end the temporary activity when it is over. A card key groups views within the same program. Omit it for independent cards. Do not rotate keys to override the user's pause or removal.
+
 ## Program model
 
 - `name`: `[a-z0-9][a-z0-9-]{1,63}`, unique.
@@ -42,7 +78,7 @@ curl -sS -X POST {{ORBIPIN_API}}/programs \
   - `http`: allowed hostnames for `orbipin.fetch` (`api.github.com` or `.example.com`). No schemes or wildcards; redirects are re-checked.
   - `state`: allow persistent key-value state (default `true`).
   - `surfaces`: allow publishing/updating cards (default `true`).
-  - `secrets`: names readable with `orbipin.secret(name)`.
+  - `secrets` lists requested names. The user must save a value and approve this program version in the OrbiPin app on an administrator device. Source or permission changes require fresh approval. Never ask for a credential in chat. Keep sensitive values out of logs, state, views and URLs. Use HTTPS. A private network destination also requires an exact server-side LAN exception.
 - `triggers`:
   - `{"kind":"interval","config":{"everySeconds":60}}`
   - `{"kind":"cron","config":{"expr":"*/10 * * * *"}}`
@@ -54,7 +90,7 @@ curl -sS -X POST {{ORBIPIN_API}}/programs \
 ```json
 {
   "trigger": {"kind": "interval", "id": "trg_...", "config": {"everySeconds": 60}},
-  "event": {"id": "job_...", "type": "trigger", "payload": {}},
+  "event": {"id": "job_...", "type": "trigger", "payload": {"scheduledAtMs": 1797487800000}},
   "jobId": "job_...",
   "now": "2026-12-17T06:10:00Z"
 }
@@ -63,7 +99,9 @@ curl -sS -X POST {{ORBIPIN_API}}/programs \
 Trigger payloads:
 - action: `ctx.event.payload = {surfaceId, actionId, params, deviceId, requestId}`
 - webhook: `ctx.event.payload = {body, contentType}`
-- manual run: body sent to `/programs/{id}/run` is placed in `ctx.event.payload`.
+- A manual run passes only the `payload` member of the JSON request to `ctx.event.payload`. Accept new configuration only on explicit manual runs.
+- The interval or cron rule is in `ctx.trigger.config`. Scheduled events have `scheduledAtMs` in their payload.
+- To update a program, read its current definition, send only the changed fields and include `expectedUpdatedAt` equal to its `updatedAt`. On a 409, re-read before merging edits.
 
 ### Runtime API (`orbipin`)
 
@@ -81,7 +119,7 @@ const sf = orbipin.surface.publish({
   key: "release-status",              // same key upserts
   title: "Release v1.4.0",
   presentations: ["widget", "live_activity"], // default ["widget"]
-  expiresAt: "2026-12-17T15:00:00Z",  // optional
+  // Optional expiresAt must be a future RFC 3339 timestamp.
   view: { /* ViewDocument */ }
 });
 orbipin.surface.update(sf.id, { view: nextView });
@@ -89,11 +127,11 @@ orbipin.surface.end(sf.id, { view: finalView }); // optional final view
 orbipin.surface.get(sf.id);
 orbipin.surface.list();
 
-orbipin.secret("GITHUB_TOKEN"); // null when unavailable or not permitted
+orbipin.secret("GITHUB_TOKEN"); // null if absent, throws if access is denied
 orbipin.log("message", { any: "json" });
 ```
 
-Failures throw JavaScript errors; let them surface so the job retries (up to 3 attempts).
+JS can read its staged state and views. They commit together on success. An exception discards both, while diagnostic logs remain. A failed job can retry up to three attempts in total. Once an external write may have been sent, automatic retry stops. Verify the upstream outcome before retrying manually.
 
 ## View document (`version: 2`)
 
@@ -331,11 +369,13 @@ Limits and validation:
 4. Republish the Surface from the program so the new state appears. Toggles update optimistically, so always confirm the server state or revert with an error badge.
 5. Use `when` for state-dependent UI (hide the button after completion, show a success badge).
 
+The action runs the matching deployed JS program. It does not wake a chat agent. A direct publication has no program and will only record the event. A 202 response confirms acceptance. Check the job outcome and resulting view.
+
 Buttons in widgets run without opening the app; on a locked device they require authentication. Links open the app or a URL.
 
 ## Surfaces and events
 
-- `POST {{ORBIPIN_API}}/surfaces` with `{key?, title, presentations?, view, expiresAt?}`. Same `key` updates the existing card and increments `version`.
+- `POST {{ORBIPIN_API}}/surfaces` with `{key?, cardKey?, cardTitle?, cardSymbol?, title, presentations?, view, expiresAt?}`. Same `key` updates the existing card and increments `version`.
 - `PUT {{ORBIPIN_API}}/surfaces/{id}` with `{title?, presentations?, view?, expiresAt?}`.
 - `POST {{ORBIPIN_API}}/surfaces/{id}/end` with optional `{view}`.
 - `GET {{ORBIPIN_API}}/surfaces?status=active`.
@@ -345,8 +385,10 @@ Event types: `program.run`, `program.failed`, `job.skipped`, `program.log`, `sur
 
 ## Design rules for generated cards
 
+- Choose a meaningful SF Symbol name for `cardSymbol`. Inside a layout use `{"type":"symbol","name":"bolt.fill","color":"brand"}`. For custom artwork, use an HTTPS image with explicit dimensions and alt text. A named asset must already ship with the app. Prefer symbols on constrained and offline surfaces. Never put access keys in image URLs.
+- Set the most important text to `title` or `headline`. Avoid repeating the card heading in the content.
 - Show one primary piece of information; remove decoration. No gradients, shadows, emojis or marketing copy.
-- No filler subtitles, slogans or explanations; never display internal identifiers, schema names or logs.
+- Default to no subtitle. Add a caption only when it changes a decision or clarifies the result, such as a delivery window, a location or a reason for failure. Omit it when the data is absent. Keep implementation details, identifiers, logs and instructions about the renderer out of the card.
 - Use `badge` only for real state; use `success`/`warning`/`danger` only when the state has that meaning.
 - Use `timer` and `date` for time rather than republishing every second; they update in the system.
 - Use `sparkline` only with real numeric series; do not fabricate percentages for progress.
