@@ -27,6 +27,9 @@ var initialSchema string
 //go:embed postgres_retention.sql
 var retentionSchema string
 
+//go:embed postgres_push.sql
+var pushOwnership string
+
 func OpenPostgres(ctx context.Context, dsn string) (*Postgres, error) {
 	if strings.TrimSpace(dsn) == "" {
 		return nil, errors.New("PostgreSQL DSN is required")
@@ -87,6 +90,17 @@ func (p *Postgres) migrate(ctx context.Context) error {
 		version++
 		if _, err = tx.ExecContext(ctx, "INSERT INTO orbipin_migrations VALUES($1)", version); err != nil {
 			return err
+		}
+	}
+	// A compatible addition to schema 2. Keep enforcing exclusive ownership
+	// inside PostgreSQL even if an older application binary is restored.
+	var hasPushGuard bool
+	if err = tx.QueryRowContext(ctx, "SELECT to_regprocedure('public.orbipin_claim_push_route()') IS NOT NULL").Scan(&hasPushGuard); err != nil {
+		return err
+	}
+	if !hasPushGuard {
+		if _, err = tx.ExecContext(ctx, pushOwnership); err != nil {
+			return fmt.Errorf("protect push routes: %w", err)
 		}
 	}
 	return tx.Commit()

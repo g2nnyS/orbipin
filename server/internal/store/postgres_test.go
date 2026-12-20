@@ -298,3 +298,89 @@ func TestPostgresRetentionKeepsLeasesReceiptsAndIdempotency(t *testing.T) {
 		t.Fatalf("event backlog retained: %d", kept)
 	}
 }
+
+func TestPostgresPushTransferDoesNotRevokeSession(t *testing.T) {
+	p := pgDirectory(t)
+	a, _ := account(t, p)
+	b, _ := account(t, p)
+	register := func(db *Store) (*model.Pairing, *model.Surface) {
+		session, err := db.RegisterDevice(model.Device{Name: "Phone", Platform: "ios"})
+		mustPG(t, err)
+		sf := model.Surface{ID: NewID("sf"), Status: "active", Cycle: 1, Version: 1, Presentations: []string{"widget", "live_activity"}, View: []byte("{}"), CreatedAt: model.FormatMs(100), UpdatedAt: model.FormatMs(100)}
+		mustPG(t, db.CommitSurfaces([]SurfaceChange{{Surface: sf}}))
+		return session, &sf
+	}
+	original, oldSurface := register(a)
+	replacement, newSurface := register(b)
+	oldID, newID := original.Device.ID, replacement.Device.ID
+	token := NewID("app")
+	mustPG(t, a.UpdateDevicePushToken(oldID, "app", token))
+	mustPG(t, a.UpdateDevicePushToken(oldID, "widget", NewID("widget")))
+	mustPG(t, a.UpdateDevicePushToken(oldID, "live_activity_start", NewID("start")))
+	_, err := a.UpsertLiveActivity(oldID, oldSurface, "activity", NewID("update"))
+	mustPG(t, err)
+	mustPG(t, b.UpdateDevicePushToken(newID, "app", token+"0"))
+	if app, _, _, err := a.DevicePushTokens(oldID); err != nil || app != token {
+		t.Fatalf("partial match affected unrelated installation: %v", err)
+	}
+	mustPG(t, b.UpdateDevicePushToken(newID, "app", token))
+	if app, widget, start, err := a.DevicePushTokens(oldID); err != nil || app != "" || widget != "" || start != "" {
+		t.Fatalf("old installation still routed: %v", err)
+	}
+	if app, _, _, err := b.DevicePushTokens(newID); err != nil || app != token {
+		t.Fatalf("new installation not routed: %v", err)
+	}
+	if records, err := a.ActiveLiveActivitiesForSurface(oldSurface.ID); err != nil || len(records) != 0 {
+		t.Fatal("old activity can still be updated")
+	}
+	if work, err := a.NextDelivery(model.NowMs()); err != nil || work != nil {
+		t.Fatal("old queue was not cleared")
+	}
+	// An activity can re-register before the installation's app token arrives.
+	update := NewID("update")
+	_, err = a.UpsertLiveActivity(oldID, oldSurface, "next", update)
+	mustPG(t, err)
+	_, err = b.UpsertLiveActivity(newID, newSurface, "new", update)
+	mustPG(t, err)
+	if records, err := a.ActiveLiveActivitiesForSurface(oldSurface.ID); err != nil || len(records) != 0 {
+		t.Fatal("activity token still routed to two accounts")
+	}
+	if id, err := p.TokenWorkspace(t.Context(), HashToken(original.ManagementToken)); err != nil || id != a.WorkspaceID() {
+		t.Fatal("a push token changed management authority")
+	}
+}
+
+func TestPostgresCompetingPushOwners(t *testing.T) {
+	p := pgDirectory(t)
+	a, _ := account(t, p)
+	b, _ := account(t, p)
+	sessions := make(map[*Store]string)
+	for _, db := range []*Store{a, b} {
+		session, err := db.RegisterDevice(model.Device{Name: "Phone", Platform: "ios"})
+		mustPG(t, err)
+		sessions[db] = session.Device.ID
+	}
+	token := NewID("start")
+	start := make(chan struct{})
+	done := make(chan error, 2)
+	for db, id := range sessions {
+		go func() {
+			<-start
+			done <- db.UpdateDevicePushToken(id, "live_activity_start", token)
+		}()
+	}
+	close(start)
+	mustPG(t, <-done)
+	mustPG(t, <-done)
+	owners := 0
+	for db, id := range sessions {
+		_, _, route, err := db.DevicePushTokens(id)
+		mustPG(t, err)
+		if route == token {
+			owners++
+		}
+	}
+	if owners != 1 {
+		t.Fatalf("found %d owners after concurrent registration", owners)
+	}
+}
