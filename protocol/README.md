@@ -20,9 +20,15 @@
 {"error":{"code":"unauthorized","message":"missing or invalid token"}}
 ```
 
+## 独立小组件与设备请求
+
+管理和 Agent 令牌可以调用 [Widget API](../skills/references/widgets.md)。独立小组件保留原有 Surface 标识和桌面选择配置，新增可选 localWidget 字段。服务端同时给旧客户端保留 v2 的 view。新客户端执行脚本产生 [View v3](../skills/references/ui.md)，点击后只把本机状态存入 App Group。自动化可通过 orbipin.widget.update(key, data) 替换关联小组件的外部数据，不能读写设备的本机状态。
+
+[系统操作](../docs/system-apis.md)按 local、remote、最低系统版本和前台要求区分。远程调用一律走[设备请求](../docs/requests.md)。新设备通过原子领取避免重复执行。
+
 ## View 文档
 
-声明式原生界面（当前 `version: 2`）。客户端预置渲染器只解释以下原语，不执行任何下发代码；数据绑定与条件显示均为静态声明，不含表达式或脚本。
+原有云端展示面和实时活动使用 `version: 2`。下列原语的数据绑定与条件显示为静态声明。
 
 ```json
 {
@@ -216,7 +222,7 @@
 - 单文档序列化后 ≤32 KB；节点总数 ≤256；嵌套深度 ≤12；单容器子节点 ≤24；`params` ≤16 项。
 - Surface 含 `live_activity` 时，服务端按 Apple 推送格式计算 `content-state` 与 `attributes` 的序列化体积（含过滤后的 `root`、`data`、`onTap`、锁屏与灵动岛变体）；超过 4096 字节返回 `view_too_large_for_live_activity`（含实际字节数）。
 - 未知 `type`/字段、枚举越界、绑定缺失或解析后类型不符、条件类型不符、帧约束非法、`image`/`shape` 缺少 `frame` 等均返回 `invalid_view`。
-- 交互只传递 URL 或由 `actionId` 和字符串参数描述的动作。客户端不执行任何下发脚本。
+- 交互只传递 URL 或由 `actionId` 和字符串参数描述的动作。v2 展示面本身不包含可执行脚本。独立小组件另有本地脚本字段。
 
 完整 JSON Schema 见 [view.schema.json](schema/view.schema.json)，示例见 [sample-surface.json](examples/sample-surface.json)。
 
@@ -240,6 +246,7 @@
 | --- | --- | --- |
 | `PATCH /api/v1/cards/{cardId}` | 设备、管理员 | `{paused?, locations?}` 至少传一项，位置不重复。返回 `200 {"ok":true}` |
 | `DELETE /api/v1/cards/{cardId}` | 设备、管理员 | 永久删除独立卡片，返回 204。程序生成的卡片返回 `409 program_card` |
+| `DELETE /api/v1/cards/{cardId}?scope=widget` | 设备、管理员 | 用户明确删除一个小组件，兼容传入旧版 surface ID。独立组件直接删除。自动化的该项输出从所有设备移除，保留自动化及其他输出，后续同标识更新不再展示。成功返回 204 |
 
 卡片偏好在同一账号的设备间共享。暂停卡片会隐藏展示并拒绝按钮请求。程序仍可更新内容和发送通知。要停止运行，停用程序即可。要让程序不再生成某个展示面，结束那个 Surface 并从程序中移除对应发布逻辑。
 

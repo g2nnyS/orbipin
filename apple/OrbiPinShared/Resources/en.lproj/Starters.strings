@@ -1,14 +1,6 @@
 "browse" = "Explore Examples";
-"title" = "Example Programs";
+"title" = "Example Widgets";
 "preview" = "Preview";
 "add" = "Add";
 "open" = "Open";
-"start" = "Start 25 min";
-"unavailable" = "Examples unavailable";
-"paused" = "Open this card in its program to resume it.";
-"disabled" = "Open this program and turn it on first.";
-"conflict" = "A program with this name already exists.";
-"limit" = "You’ve reached the program limit.";
-"busy" = "Try again in a moment.";
-"failed" = "Couldn’t start the program. Check its run history.";
-"pending" = "Program added. Waiting to run.";
+"unavailable" = "Couldn’t run this example.";
